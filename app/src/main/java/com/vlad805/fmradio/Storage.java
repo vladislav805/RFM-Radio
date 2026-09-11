@@ -47,6 +47,8 @@ public final class Storage {
 		public static final String NOTIFICATION_SHOW_RDS = "notification_show_ps";
 		public static final String NOTIFICATION_SEEK_BY_FAVORITES = "notification_seek_by_favorites";
 
+		public static final String DIAGNOSTICS_LOGGING = "diagnostics_logging";
+
 		private Key() {}
 	}
 
@@ -92,6 +94,8 @@ public final class Storage {
 
 		static final boolean NOTIFICATION_SHOW_RDS = true;
 		static final boolean NOTIFICATION_SEEK_BY_FAVORITES = false;
+
+		static final boolean DIAGNOSTICS_LOGGING = false;
 
 		static final String FAVORITES_LIST_CURRENT = DEFAULT_FAVORITES_LIST;
 
@@ -237,6 +241,10 @@ public final class Storage {
 				Key.NOTIFICATION_SEEK_BY_FAVORITES,
 				Default.NOTIFICATION_SEEK_BY_FAVORITES
 		);
+	}
+
+	public boolean isDiagnosticLoggingEnabled() {
+		return getPrefBoolean(Key.DIAGNOSTICS_LOGGING, Default.DIAGNOSTICS_LOGGING);
 	}
 
 	// --- Internal state (non-UI, native types) ---

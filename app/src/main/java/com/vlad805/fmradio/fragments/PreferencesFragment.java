@@ -2,6 +2,7 @@ package com.vlad805.fmradio.fragments;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -11,19 +12,25 @@ import android.graphics.Paint;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.os.LocaleListCompat;
 import androidx.preference.EditTextPreference;
@@ -51,6 +58,8 @@ import com.vlad805.fmradio.RFMApplication;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.Utils;
 import com.vlad805.fmradio.activity.AboutActivity;
+import com.vlad805.fmradio.diagnostics.DiagnosticLogCollector;
+import com.vlad805.fmradio.diagnostics.DiagnosticLogExporter;
 import com.vlad805.fmradio.enums.AppTheme;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.ProgressDialog;
@@ -58,10 +67,14 @@ import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.preferences.BandUtils;
 import com.vlad805.fmradio.preferences.DescriptionPreference;
 import com.vlad805.fmradio.preferences.RecordingPathInfoPreference;
+import com.vlad805.fmradio.service.FMService;
 import com.vlad805.fmradio.service.recording.RecordingStorage;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -72,15 +85,25 @@ import static com.vlad805.fmradio.Utils.fetch;
  */
 public class PreferencesFragment extends PreferenceFragmentCompat implements Preference.OnPreferenceClickListener {
 	/** Permission request used when enabling continuous FM capture. */
+	private static final String TAG = "PreferencesFragment";
 	private static final int REQUEST_RECORD_AUDIO_FOR_PRE_ROLL = 1001;
 	private static final String KEY_ABOUT = "pref_about";
 	private static final String KEY_INFO_VERSION = "pref_info_version";
+	private static final String KEY_DIAGNOSTICS_SAVE = "pref_diagnostics_save";
+	private static final String KEY_INFO_DIAGNOSTICS = "pref_info_diagnostics";
 	private static final String KEY_APP_LANGUAGE = "app_language";
 	private static final String LANGUAGE_SYSTEM = "system";
 	private static final String KEY_RECORDING_PATH_DESCRIPTION = "recording_path_description";
 	private static final int PREVIEW_FREQUENCY_KHZ = 103400;
 
+	private final Handler mHandler = new Handler(Looper.getMainLooper());
+	private final ActivityResultLauncher<String> mSaveDiagnosticLauncher = registerForActivityResult(
+			new ActivityResultContracts.CreateDocument("application/zip"),
+			this::onDiagnosticSaveUriSelected
+	);
 	private ProgressDialog mProgress;
+	private ProgressDialog mDiagnosticProgress;
+	private boolean mDiagnosticExportInProgress;
 
 	@Override
 	public void onCreatePreferences(final Bundle savedInstanceState, final String rootKey) {
@@ -478,6 +501,52 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			));
 			version.setOnPreferenceClickListener(this);
 		}
+
+		final Preference diagnosticsSave = findPreference(KEY_DIAGNOSTICS_SAVE);
+		final Preference diagnosticsShare = findPreference(KEY_INFO_DIAGNOSTICS);
+		final SwitchPreferenceCompat diagnosticsLogging = findPreference(Storage.Key.DIAGNOSTICS_LOGGING);
+		final boolean loggingEnabled = Storage.get(requireContext()).isDiagnosticLoggingEnabled();
+
+		if (diagnosticsSave != null) {
+			diagnosticsSave.setVisible(loggingEnabled);
+			diagnosticsSave.setOnPreferenceClickListener(this);
+		}
+
+		if (diagnosticsShare != null) {
+			diagnosticsShare.setVisible(loggingEnabled);
+			diagnosticsShare.setOnPreferenceClickListener(this);
+		}
+
+		if (diagnosticsLogging != null) {
+			diagnosticsLogging.setOnPreferenceChangeListener((preference, newValue) -> {
+				final boolean enabled = (boolean) newValue;
+
+				if (diagnosticsSave != null) {
+					diagnosticsSave.setVisible(enabled);
+				}
+
+				if (diagnosticsShare != null) {
+					diagnosticsShare.setVisible(enabled);
+				}
+
+				return true;
+			});
+		}
+	}
+
+	@Override
+	public void onDestroyView() {
+		if (mDiagnosticProgress != null) {
+			mDiagnosticProgress.hide();
+			mDiagnosticProgress = null;
+		}
+
+		if (mProgress != null) {
+			mProgress.hide();
+			mProgress = null;
+		}
+
+		super.onDestroyView();
 	}
 
 	private void updateRecordingPathPreview(
@@ -575,15 +644,170 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 
 	@Override
 	public boolean onPreferenceClick(@NonNull final Preference preference) {
-		if (KEY_ABOUT.equals(preference.getKey())) {
-			startActivity(new Intent(requireContext(), AboutActivity.class));
-			return true;
+		final String key = preference.getKey();
+
+		if (key == null) {
+			return false;
 		}
-		if (KEY_INFO_VERSION.equals(preference.getKey())) {
-			checkVersion();
-			return true;
+
+		switch (key) {
+			case KEY_ABOUT:
+				startActivity(new Intent(requireContext(), AboutActivity.class));
+				return true;
+
+			case KEY_INFO_VERSION:
+				checkVersion();
+				return true;
+
+			case KEY_DIAGNOSTICS_SAVE:
+				if (!mDiagnosticExportInProgress) {
+					mSaveDiagnosticLauncher.launch(DiagnosticLogExporter.defaultArchiveName());
+				}
+
+				return true;
+
+			case KEY_INFO_DIAGNOSTICS:
+				exportDiagnosticLogs();
+				return true;
+
+			default:
+				return false;
 		}
-		return false;
+	}
+
+	private void onDiagnosticSaveUriSelected(@Nullable final Uri uri) {
+		if (uri == null || mDiagnosticExportInProgress) {
+			return;
+		}
+
+		final Context context = getContext();
+
+		if (context == null) {
+			return;
+		}
+
+		mDiagnosticExportInProgress = true;
+		mDiagnosticProgress = ProgressDialog.create(context)
+				.text(R.string.pref_info_diagnostics_progress)
+				.show();
+
+		final Context appContext = context.getApplicationContext();
+		final DiagnosticLogCollector collector = FMService.getActiveDiagnosticCollector();
+
+		final Thread saver = new Thread(() -> {
+			try (OutputStream output = appContext.getContentResolver().openOutputStream(uri, "w")) {
+				if (output == null) {
+					throw new IOException("Cannot open destination document");
+				}
+
+				DiagnosticLogExporter.exportArchiveToStream(appContext, collector, output);
+				mHandler.post(this::onDiagnosticArchiveSaved);
+			} catch (final IOException | SecurityException e) {
+				Log.e(TAG, "Failed to save diagnostic logs", e);
+				mHandler.post(this::onDiagnosticExportFailed);
+			}
+		}, "DiagnosticLogSave");
+		saver.setDaemon(true);
+		saver.start();
+	}
+
+	private void onDiagnosticArchiveSaved() {
+		mDiagnosticExportInProgress = false;
+
+		if (mDiagnosticProgress != null) {
+			mDiagnosticProgress.hide();
+			mDiagnosticProgress = null;
+		}
+
+		final Context context = getContext();
+
+		if (!isAdded() || context == null) {
+			return;
+		}
+
+		Toast.makeText(context, R.string.pref_diagnostics_saved, Toast.LENGTH_LONG).show();
+	}
+
+	private void exportDiagnosticLogs() {
+		if (mDiagnosticExportInProgress) {
+			return;
+		}
+
+		final Context context = getContext();
+
+		if (context == null) {
+			return;
+		}
+
+		mDiagnosticExportInProgress = true;
+		mDiagnosticProgress = ProgressDialog.create(context)
+				.text(R.string.pref_info_diagnostics_progress)
+				.show();
+
+		final Context appContext = context.getApplicationContext();
+		final DiagnosticLogCollector collector = FMService.getActiveDiagnosticCollector();
+
+		final Thread exporter = new Thread(() -> {
+			try {
+				final File archive = DiagnosticLogExporter.exportArchive(appContext, collector);
+				mHandler.post(() -> onDiagnosticArchiveReady(archive));
+			} catch (final IOException | SecurityException e) {
+				Log.e(TAG, "Failed to export diagnostic logs", e);
+				mHandler.post(this::onDiagnosticExportFailed);
+			}
+		}, "DiagnosticLogExport");
+		exporter.setDaemon(true);
+		exporter.start();
+	}
+
+	private void onDiagnosticArchiveReady(@NonNull final File archive) {
+		mDiagnosticExportInProgress = false;
+
+		if (mDiagnosticProgress != null) {
+			mDiagnosticProgress.hide();
+			mDiagnosticProgress = null;
+		}
+
+		final Context context = getContext();
+
+		if (!isAdded() || context == null) {
+			return;
+		}
+
+		try {
+			final Uri uri = FileProvider.getUriForFile(
+					context,
+					BuildConfig.APPLICATION_ID + ".fileprovider",
+					archive
+			);
+			final Intent shareIntent = new Intent(Intent.ACTION_SEND);
+			shareIntent.setType("application/zip");
+			shareIntent.putExtra(Intent.EXTRA_STREAM, uri);
+			shareIntent.putExtra(Intent.EXTRA_SUBJECT, archive.getName());
+			shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			shareIntent.setClipData(ClipData.newRawUri(archive.getName(), uri));
+			startActivity(Intent.createChooser(shareIntent, getString(R.string.pref_info_diagnostics_share)));
+		} catch (final RuntimeException e) {
+			Log.e(TAG, "Failed to share diagnostic archive", e);
+			Toast.makeText(context, R.string.pref_info_diagnostics_error, Toast.LENGTH_LONG).show();
+		}
+	}
+
+	private void onDiagnosticExportFailed() {
+		mDiagnosticExportInProgress = false;
+
+		if (mDiagnosticProgress != null) {
+			mDiagnosticProgress.hide();
+			mDiagnosticProgress = null;
+		}
+
+		final Context context = getContext();
+
+		if (!isAdded() || context == null) {
+			return;
+		}
+
+		Toast.makeText(context, R.string.pref_info_diagnostics_error, Toast.LENGTH_LONG).show();
 	}
 
 	private void checkVersion() {

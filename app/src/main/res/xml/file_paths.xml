@@ -3,4 +3,7 @@
     <external-path
         name="music_recordings"
         path="Music/RFM-Recordings/" />
+    <cache-path
+        name="diagnostics"
+        path="diagnostics/" />
 </paths>

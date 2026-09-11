@@ -37,7 +37,10 @@ public class StorageTest {
             new HashSet<>(Arrays.asList(
                     "tuner_rds_description",
                     "recording_path_description",
+                    "diagnostics_description",
                     "pref_info_version",
+                    "pref_diagnostics_save",
+                    "pref_info_diagnostics",
                     "pref_about",
                     "app_language"
             ))
@@ -100,6 +103,7 @@ public class StorageTest {
         assertEquals(Storage.Default.APP_THEME, storage.getAppTheme());
         assertEquals(Storage.Default.NOTIFICATION_SHOW_RDS, storage.isNotificationShowRds());
         assertEquals(Storage.Default.NOTIFICATION_SEEK_BY_FAVORITES, storage.isNotificationSeekByFavorites());
+        assertEquals(Storage.Default.DIAGNOSTICS_LOGGING, storage.isDiagnosticLoggingEnabled());
 
         assertEquals(Storage.Default.LAST_FREQUENCY, storage.getLastFrequency());
         assertEquals("", storage.getDetectedBackend());
@@ -148,6 +152,10 @@ public class StorageTest {
                 Storage.Key.NOTIFICATION_SEEK_BY_FAVORITES,
                 String.valueOf(storage.isNotificationSeekByFavorites())
         );
+        storageDefaults.put(
+                Storage.Key.DIAGNOSTICS_LOGGING,
+                String.valueOf(storage.isDiagnosticLoggingEnabled())
+        );
 
         assertEquals(
                 "Persisted keys in preferences.xml must match Storage.Key.*",
@@ -185,6 +193,7 @@ public class StorageTest {
                 .putString(Storage.Key.APP_THEME, AppTheme.DARK.getPreferenceValue())
                 .putBoolean(Storage.Key.NOTIFICATION_SHOW_RDS, false)
                 .putBoolean(Storage.Key.NOTIFICATION_SEEK_BY_FAVORITES, true)
+                .putBoolean(Storage.Key.DIAGNOSTICS_LOGGING, true)
                 .apply();
 
         assertEquals(4, storage.getRegion());
@@ -207,6 +216,7 @@ public class StorageTest {
         assertEquals(AppTheme.DARK, storage.getAppTheme());
         assertFalse(storage.isNotificationShowRds());
         assertTrue(storage.isNotificationSeekByFavorites());
+        assertTrue(storage.isDiagnosticLoggingEnabled());
 
         // setRegion must persist as String so AndroidX ListPreference never throws ClassCastException.
         storage.setRegion(2);

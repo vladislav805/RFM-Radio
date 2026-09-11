@@ -564,6 +564,7 @@ inside `Storage.java`.
 | `app_auto_startup` | false | start audio on app launch |
 | `notification_show_ps` | true | PS in the notification title |
 | `notification_seek_by_favorites` | false | notification seek steps through favorites |
+| `diagnostics_logging` | false | opt-in 16 MB RAM logcat ring buffer (`screen_diagnostics`) |
 | `frequency_last` | 87500 | internal native `int`, restored on enable |
 | `detected_backend` | `""` | internal `String`, persisted `TunerDriver` name |
 | `bin_version_native` | — | internal native `int`, installed fmbin version |
@@ -571,7 +572,8 @@ inside `Storage.java`.
 
 `SharedPreferences` changes reach `FMService` through its strong-referenced
 `OnSharedPreferenceChangeListener` → `setupTunerByPreferences` (when `ENABLED`),
-notification refresh (`notification_show_ps`), and pre-roll toggle.
+notification refresh (`notification_show_ps`), pre-roll toggle, and diagnostic
+log collector start/stop (`diagnostics_logging`).
 
 ## Build
 
@@ -614,7 +616,8 @@ type round-trips, `ClassCastException` safety, and `preferences.xml` ↔
 `PcmRecorderSessionTest` (pre-roll wrap, partial history, live-only, RDS
 ordering, signal throttling, backpressure), `RfmMetadataCodecTest` (RFM1 delta encoding,
 zlib round-trip, slicing), `WaveformAccumulatorTest`, `RecordingMetadataIOTest`
-(WAV/MP3/Opus container round-trips + Ogg CRC32), `RecordingStorageTest` (path containment).
+(WAV/MP3/Opus container round-trips + Ogg CRC32), `RecordingStorageTest` (path containment),
+`ByteRingBufferTest` (16 MB RAM diagnostic log ring buffer wrapping/tail retention).
 No instrumented tests.
 
 ## Dead Code and Traps Inventory

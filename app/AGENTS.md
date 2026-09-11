@@ -83,9 +83,23 @@ Key flows:
   marshaled to main thread in `FMService` → `EventListener.onTunerError(...)` +
   `stopPlaybackSession(false)`.
 - `onDestroy()`: tears down any active playback session, ensures
-  `mTunerDriver.kill()`, releases `MediaSessionCompat`, unregisters `Storage`
-  and `FavoriteController` listeners, clears `StateListener`/`EventListener`
-  sets.
+  `mTunerDriver.kill()`, stops and clears `DiagnosticLogCollector`, releases
+  `MediaSessionCompat`, unregisters `Storage` and `FavoriteController`
+  listeners, clears `StateListener`/`EventListener` sets.
+- **Diagnostic logs (`diagnostics/`)**: opt-in via `Storage.Key.DIAGNOSTICS_LOGGING`
+  (default `false`) in the dedicated `screen_diagnostics` settings screen. When
+  enabled, `FMService` starts a 16 MB RAM ring buffer collector
+  (`DiagnosticLogCollector` + `ByteRingBuffer`, root `logcat` filtered to
+  FM/audio/runtime tags) on `LAUNCHED` (or immediately on preference toggle while
+  active), stops the background `logcat` process on `stopPlaybackSession()` while
+  retaining the captured buffer until `onDestroy()`, and releases the buffer
+  immediately when the toggle is turned off. The `pref_diagnostics_save` (SAF
+  `ACTION_CREATE_DOCUMENT`, streaming ZIP via `exportArchiveToStream()`) and
+  `pref_info_diagnostics` (Share sheet via `exportArchive()` + `FileProvider`
+  `<cache-path name="diagnostics" />`) buttons are visible only when
+  `diagnostics_logging` is enabled; both pack `metadata.txt` + `fm-log.txt`
+  (falling back to a one-shot root `logcat -d` snapshot when the ring buffer
+  is empty).
 - `MediaSessionCompat`: created in `FMService.onCreate()`, active while
   `ENABLED` (`speed = 1f`), handles Play/Pause/Stop/Skip/Record actions and
   deduplicated station metadata for headset/Bluetooth keys and AVRCP. Intentionally

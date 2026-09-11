@@ -269,6 +269,37 @@
 
     </PreferenceScreen>
 
+    <PreferenceScreen
+        app:icon="@drawable/ic_diagnostics"
+        app:key="screen_diagnostics"
+        app:title="@string/pref_header_diagnostics">
+
+        <com.vlad805.fmradio.preferences.DescriptionPreference
+            app:key="diagnostics_description"
+            app:summary="@string/pref_diagnostics_description" />
+
+        <SwitchPreferenceCompat
+            app:defaultValue="false"
+            app:icon="@drawable/ic_diagnostics"
+            app:key="diagnostics_logging"
+            app:summaryOff="@string/pref_diagnostics_logging_off"
+            app:summaryOn="@string/pref_diagnostics_logging_on"
+            app:title="@string/pref_diagnostics_logging" />
+
+        <Preference
+            app:icon="@drawable/ic_directory"
+            app:key="pref_diagnostics_save"
+            app:summary="@string/pref_diagnostics_save_summary"
+            app:title="@string/pref_diagnostics_save" />
+
+        <Preference
+            app:icon="@drawable/ic_export"
+            app:key="pref_info_diagnostics"
+            app:summary="@string/pref_info_diagnostics_summary"
+            app:title="@string/pref_info_diagnostics" />
+
+    </PreferenceScreen>
+
     <PreferenceCategory
         app:iconSpaceReserved="false"
         app:key="info"

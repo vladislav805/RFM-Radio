@@ -20,6 +20,7 @@ import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 import androidx.media.VolumeProviderCompat;
@@ -34,6 +35,7 @@ import com.vlad805.fmradio.controller.RadioServiceController;
 import com.vlad805.fmradio.controller.RadioState;
 import com.vlad805.fmradio.controller.StateListener;
 import com.vlad805.fmradio.controller.TunerStatus;
+import com.vlad805.fmradio.diagnostics.DiagnosticLogCollector;
 import com.vlad805.fmradio.recordings.RecordingAudioPlayer;
 import com.vlad805.fmradio.enums.Direction;
 import com.vlad805.fmradio.enums.PowerMode;
@@ -83,9 +85,15 @@ public class FMService extends Service implements RadioServiceController, FMEven
     public static final int NOTIFICATION_RECORD_ID = FMNotificationManager.NOTIFICATION_RECORD_ID;
 
     private static volatile boolean sTunerActive = false;
+    private static volatile DiagnosticLogCollector sActiveDiagnosticCollector;
 
     public static boolean isTunerActive() {
         return sTunerActive;
+    }
+
+    @Nullable
+    public static DiagnosticLogCollector getActiveDiagnosticCollector() {
+        return sActiveDiagnosticCollector;
     }
 
     public final class LocalBinder extends Binder {
@@ -108,6 +116,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
     private TunerDriver mTunerDriverKind;
     private AudioService mAudioService;
     private AudioLifecycle mAudioLifecycle;
+    private DiagnosticLogCollector mDiagnosticLogCollector;
 
     private Storage mStorage;
     private RadioState mState;
@@ -519,8 +528,33 @@ public class FMService extends Service implements RadioServiceController, FMEven
             updateWidget();
         }
 
+        if (mDiagnosticLogCollector != null) {
+            mDiagnosticLogCollector.stop();
+        }
+
         stopForeground(true);
         stopSelf();
+    }
+
+    private void startDiagnosticLogCollector() {
+        if (mDiagnosticLogCollector == null) {
+            mDiagnosticLogCollector = new DiagnosticLogCollector();
+        }
+
+        sActiveDiagnosticCollector = mDiagnosticLogCollector;
+        mDiagnosticLogCollector.start();
+    }
+
+    private void releaseDiagnosticLogCollector() {
+        if (mDiagnosticLogCollector != null) {
+            mDiagnosticLogCollector.stop();
+
+            if (sActiveDiagnosticCollector == mDiagnosticLogCollector) {
+                sActiveDiagnosticCollector = null;
+            }
+
+            mDiagnosticLogCollector = null;
+        }
     }
 
     @Override
@@ -532,6 +566,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
         } else if (mTunerDriver != null) {
             mTunerDriver.kill();
         }
+
+        releaseDiagnosticLogCollector();
 
         if (mStorage != null) {
             mStorage.unregisterOnChangeListener(mPreferenceChangeListener);
@@ -584,6 +620,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 }
 
                 case LAUNCHED: {
+                    if (mStorage.isDiagnosticLoggingEnabled()) {
+                        startDiagnosticLogCollector();
+                    }
+
                     onInternalStateChanged(mState.applyStatus(TunerStatus.LAUNCHED));
                     if (mTunerDriver != null) {
                         mTunerDriverKind = mTunerDriver.getDriverKind();
@@ -610,6 +650,11 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 case ROOT_ACCESS_DENIED:
                 case FATAL_ERROR: {
                     mSessionActive = false;
+
+                    if (mDiagnosticLogCollector != null) {
+                        mDiagnosticLogCollector.stop();
+                    }
+
                     updateMediaSessionState(false, false);
                     if (mAudioLifecycle != null) {
                         mAudioLifecycle.stop();
@@ -974,6 +1019,18 @@ public class FMService extends Service implements RadioServiceController, FMEven
             if (mState != null && mState.getStatus() == TunerStatus.ENABLED) {
                 updateNotification();
             }
+            return;
+        }
+
+        if (Storage.Key.DIAGNOSTICS_LOGGING.equals(key)) {
+            if (mStorage.isDiagnosticLoggingEnabled()) {
+                if (mSessionActive && mState != null && isActiveStatus(mState.getStatus())) {
+                    startDiagnosticLogCollector();
+                }
+            } else {
+                releaseDiagnosticLogCollector();
+            }
+
             return;
         }
 
