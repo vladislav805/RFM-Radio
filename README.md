@@ -1,23 +1,33 @@
 # Real FM Radio [![Releases](https://img.shields.io/github/downloads/vladislav805/RFM-Radio/total)](https://github.com/vladislav805/RFM-Radio/releases/latest)
 
-Real FM hardware radio app for Android Qualcomm Snapdragon based devices.
+<table>
+<tr>
+<td valign="top">
+
+Real FM hardware radio app for rooted Android devices (Qualcomm Snapdragon and Samsung Exynos S610).
 
 [<img alt="IzzyRepo" src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" width="176" />](https://apt.izzysoft.de/fdroid/index/apk/com.vlad805.fmradio)
 
-## Requirements
+### Requirements
 
 - Android 6.0+ (SDK 23+).
 - Root access is required, especially on AOSP-based ROMs.
 
-## Features
+### Features
 
 - Live FM playback using supported hardware backend.
-- RDS metadata: PS, RT, RT+, PTY.
+- RDS metadata: PS, RT, RT+, PTY, TP, ECC.
 - Recording to `.wav`, `.mp3` (128 or 192 kbps stereo), and `.opus` (96 kbps stereo VBR) with embedded RDS, signal telemetry, and waveform metadata.
-- Built-in recordings browser and player with live RDS/signal replay, waveform scrubbing, sharing, deletion, and audio trimming.
-- Favorites (presets) with custom names.
-- Multiple favorite lists.
-- Favorite list manager screen with import/export.
+- Built-in recordings browser, player (live RDS/signal replay, waveform scrubbing), lossless trimmer, and MP4 video export.
+- Favorites (presets) with multiple custom lists stored in SQLite, plus JSON/ZIP import & export.
+- Homescreen widgets (`4×1` and `2×1`) and Material 3 Light/Dark/System themes.
+
+</td>
+<td width="280" align="center" valign="middle">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="260" alt="Main screen"/>
+</td>
+</tr>
+</table>
 
 ## Favorites UX
 
@@ -55,7 +65,20 @@ If the option is enabled, then with the "Enable RDS" option enabled, the Program
 
 ## Screenshots
 
-<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="33%" alt="Main screen"/><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="33%" alt="Searching"/><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="33%" alt="Settings screen"/>
+<table>
+<tr>
+<td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" alt="Scanning stations"/></td>
+<td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" alt="Recordings player"/></td>
+<td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" alt="Recording trimmer"/></td>
+<td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" alt="Settings screen"/></td>
+</tr>
+<tr>
+<td align="center"><sub>Scanning stations</sub></td>
+<td align="center"><sub>Recordings player</sub></td>
+<td align="center"><sub>Recording trimmer</sub></td>
+<td align="center"><sub>Settings</sub></td>
+</tr>
+</table>
 
 ## Building
 
