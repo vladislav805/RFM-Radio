@@ -195,7 +195,7 @@ public final class RecordingsActivity extends AppCompatActivity {
         } else {
             ActivityCompat.requestPermissions(
                     this,
-                    new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
+                    new String[]{getReadStoragePermission()},
                     REQUEST_CODE_STORAGE
             );
         }
@@ -244,7 +244,11 @@ public final class RecordingsActivity extends AppCompatActivity {
                 loadDirectory(mCurrentDir);
             } else {
                 Toast.makeText(this, R.string.recordings_permission_denied, Toast.LENGTH_LONG).show();
-                mEmptyView.setVisibility(View.VISIBLE);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    loadDirectory(mCurrentDir);
+                } else {
+                    mEmptyView.setVisibility(View.VISIBLE);
+                }
             }
         }
     }
@@ -376,14 +380,22 @@ public final class RecordingsActivity extends AppCompatActivity {
     }
 
     private boolean hasReadPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            return true;
-        }
-
         return ContextCompat.checkSelfPermission(
                 this,
-                Manifest.permission.READ_EXTERNAL_STORAGE
+                getReadStoragePermission()
         ) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @NonNull
+    private String getReadStoragePermission() {
+        if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                getApplicationInfo().targetSdkVersion >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            return Manifest.permission.READ_MEDIA_AUDIO;
+        }
+
+        return Manifest.permission.READ_EXTERNAL_STORAGE;
     }
 
     private void loadDirectory(@NonNull final String relativeDir) {

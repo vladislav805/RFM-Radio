@@ -160,6 +160,15 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         DynamicColors.applyToActivityIfAvailable(this);
         super.onCreate(savedInstanceState);
 
+        mStorage = Storage.get(this);
+
+        if (!mStorage.isOnboardingCompleted()) {
+            startActivity(OnboardingActivity.createIntent(this)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            finish();
+            return;
+        }
+
         if (!Utils.isRootEnvironmentAvailable()) {
             startActivity(StartupBlockedActivity.forMissingRoot(this)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -167,7 +176,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             return;
         }
 
-        if (!TunerDriverDetector.isDeviceSupported()) {
+        if (TunerDriverDetector.getTunerDriver(this) == TunerDriver.NONE) {
             startActivity(StartupBlockedActivity.forUnsupportedDevice(this)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
             finish();
@@ -178,7 +187,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         mToast = Toast.create(this);
 
-        mStorage = Storage.get(this);
         mFavoriteController = FavoriteController.get(this);
         mRadioClient = new RadioClient(this, this, mEventListener);
 

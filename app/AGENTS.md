@@ -11,7 +11,7 @@ Debug application id: `com.vlad805.fmradio.dev`.
 | Package | Role |
 | --- | --- |
 | (root) | `C.java` — `RecordFormat` and `Config` constants; `Storage` — typed `SharedPreferences` wrapper, `Storage.Key`, defaults |
-| `activity/` | `MainActivity` (entry, gates), `SettingsActivity`, `AboutActivity`, `RecordingsActivity`, `RecordingDeleteActivity`, `StartupBlockedActivity` |
+| `activity/` | `MainActivity` (entry, gates), `OnboardingActivity` (first-launch 3-step wizard: root, `fmbin --probe`, permissions), `SettingsActivity`, `AboutActivity`, `RecordingsActivity`, `RecordingDeleteActivity`, `StartupBlockedActivity` |
 | `recordings/` | `RecordingsRepository`, `RecordingItem`, `DirectoryListing`, `RecordingsAdapter`, `RecordingPlayerController`, `RecordingPlaybackService`, `RecordingAudioPlayer`, `OggOpusDecoder` (JNI), `RecordingTunerBinder`, `trim/` (`WavTrimmer`, `Mp3Trimmer`, `OpusTrimmer`, `RecordingTrimmer`), `export/` (`RecordingVideoExporter`, `EglSurfaceRenderer`) |
 | `controller/` | `RadioServiceController` (local binder contract), `RadioClient` (`ServiceConnection` wrapper + command queue), `StateListener`, `EventListener`, `FavoriteController` (in-process singleton), `RadioState` (pure reducers + `SET_*` masks), `TunerStatus` |
 | `service/` | `FMService` — the orchestrator (`LocalBinder` + external `ACTION_*` entry points); `FMNotificationManager` — notification channels and playback/recording presentation |
@@ -190,8 +190,11 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 
 ## UI and Settings
 
-- `MainActivity` gates startup: `su` present and tuner supported, else
-  `StartupBlockedActivity`. Binds `RadioClient` in `onStart()` and unbinds in
+- `MainActivity` gates startup: launches `OnboardingActivity` on first run
+  (when `Storage.isOnboardingCompleted()` is false, i.e. neither
+  `onboarding_completed` nor `detected_backend` is set). After
+  onboarding, verifies `su` present and `TunerDriverDetector.getTunerDriver(this)`
+  != `NONE`, else `StartupBlockedActivity`. Binds `RadioClient` in `onStart()` and unbinds in
   `onStop()`. On `SET_INITIAL`, applies `PowerMode.NORMAL` if `ENABLED` and
   runs `app_auto_startup` once only when `IDLE`. In `onStop()`, applies
   `PowerMode.LOW` if `isLowPowerMode()` and `ENABLED`, and cancels/dismisses
@@ -230,7 +233,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `AudioSelectionTest`, `AudioLifecycleTest`, `QualcommRoutedAudioTest`,
   `RoutingAudioServiceTest`, `SamsungS610AudioTest`, `PcmFormatTest`,
   `PcmRecorderSessionTest`, `RfmMetadataCodecTest`, `WaveformAccumulatorTest`,
-  `RecordingMetadataIOTest`, `RecordingStorageTest`.
+  `RecordingMetadataIOTest`, `RecordingStorageTest`, `NativeTunerProbeTest`.
 - Remaining leftovers: `service/streaming/` (empty) and `FavoriteStation`'s JSON constructor defaults frequency to 108100 (outside
   the EU band).
 

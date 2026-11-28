@@ -57,7 +57,10 @@ Device log evidence lives in `tmp/` and `log.log`; `logcat.sh` captures more.
 
 ## Backends
 
-`main()` detects the backend kind for the ready message. The first command that
+`main()` detects the backend kind for the ready message. Passing `--probe`
+prints the backend name (`v4l2_qcom`, `v4l2_exynos`, `hal_helium`, or `none`)
+to stdout and exits immediately without entering the command loop (used by the
+Java onboarding wizard). The first command that
 needs the backend creates its process-global instance. Detection follows this order:
 
 1. `/sys/class/video4linux/radio0/name` contains `iris` or `tavarua` (case-insensitive) with `/dev/radio0` present, or sysfs name node is absent while `/dev/radio0` exists → `kV4l2Qcom`

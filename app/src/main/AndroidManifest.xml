@@ -8,6 +8,7 @@
 	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
 	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
 	<uses-permission android:name="android.permission.READ_PHONE_STATE" />
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
 	<application
 			android:name=".RFMApplication"
@@ -38,6 +39,10 @@
 		<activity
 				android:name=".activity.StartupBlockedActivity"
 				android:label="@string/main_activity_label"/>
+		<activity
+				android:name=".activity.OnboardingActivity"
+				android:label="@string/main_activity_label"
+				android:screenOrientation="portrait"/>
 		<activity
 				android:name=".activity.RecordingDeleteActivity"
 				android:excludeFromRecents="true"

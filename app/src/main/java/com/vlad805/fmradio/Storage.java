@@ -56,6 +56,7 @@ public final class Storage {
 	static final String KEY_BINARY_APK_UPDATE_TIME = "bin_apk_update_time";
 	static final String KEY_FAVORITES_LIST_CURRENT = "favorites_list_current";
 	static final String KEY_RECORDINGS_SORT = "recordings_sort";
+	static final String KEY_ONBOARDING_COMPLETED = "onboarding_completed";
 
 	// Shared defaults needed by external callers.
 	public static final int DEFAULT_LAST_FREQUENCY = 87500;
@@ -280,6 +281,14 @@ public final class Storage {
 
 	public void setRecordingsSort(final int sortOrder) {
 		putInt(KEY_RECORDINGS_SORT, sortOrder);
+	}
+
+	public boolean isOnboardingCompleted() {
+		return getPrefBoolean(KEY_ONBOARDING_COMPLETED, false) || !getDetectedBackend().isEmpty();
+	}
+
+	public void setOnboardingCompleted(final boolean completed) {
+		mPreferences.edit().putBoolean(KEY_ONBOARDING_COMPLETED, completed).apply();
 	}
 
 	// --- Validation & low-level parsing helpers ---

@@ -8,6 +8,7 @@ import android.system.Os;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.vlad805.fmradio.BuildConfig;
 import com.vlad805.fmradio.Storage;
@@ -21,18 +22,78 @@ import com.vlad805.fmradio.service.fm.RadioStatePatch;
 import com.vlad805.fmradio.service.fm.communication.NativeProcessSession;
 import com.vlad805.fmradio.service.fm.communication.Request;
 
+import java.io.BufferedReader;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 public final class NativeTunerController {
     private static final String TAG = "RFM-QCOM";
     @SuppressLint("SdCardPath")
     private static final String APP_ROOT_PATH = "/data/data/" + BuildConfig.APPLICATION_ID + "/files/";
     private static final long DUPLICATE_TUNE_WINDOW_MS = 1500L;
+    private static final long PROBE_TIMEOUT_MS = 5_000L;
+
+    public static final class ProbeResult {
+        public enum Status {
+            OK,
+            UNSUPPORTED,
+            ROOT_DENIED,
+            ERROR
+        }
+
+        private final Status mStatus;
+        private final TunerDriver mDriver;
+        private final String mErrorMessage;
+
+        private ProbeResult(
+                @NonNull final Status status,
+                @NonNull final TunerDriver driver,
+                @Nullable final String errorMessage
+        ) {
+            mStatus = status;
+            mDriver = driver;
+            mErrorMessage = errorMessage;
+        }
+
+        public static ProbeResult ok(@NonNull final TunerDriver driver) {
+            return new ProbeResult(Status.OK, driver, null);
+        }
+
+        public static ProbeResult unsupported() {
+            return new ProbeResult(Status.UNSUPPORTED, TunerDriver.NONE, null);
+        }
+
+        public static ProbeResult rootDenied() {
+            return new ProbeResult(Status.ROOT_DENIED, TunerDriver.NONE, null);
+        }
+
+        public static ProbeResult error(@Nullable final String message) {
+            return new ProbeResult(Status.ERROR, TunerDriver.NONE, message);
+        }
+
+        @NonNull
+        public Status getStatus() {
+            return mStatus;
+        }
+
+        @NonNull
+        public TunerDriver getDriver() {
+            return mDriver;
+        }
+
+        @Nullable
+        public String getErrorMessage() {
+            return mErrorMessage;
+        }
+    }
 
     private interface Callback<T> {
         void onResult(T result);
@@ -787,5 +848,153 @@ public final class NativeTunerController {
         final BandUtils.BandLimit band = BandUtils.getBandLimit(region, TunerDriverDetector.getTunerDriver(mContext));
 
         return Math.max(band.lower, Math.min(savedFrequency, band.upper));
+    }
+
+    /**
+     * Installs {@code fmbin} if needed and executes {@code fmbin --probe} under {@code su}
+     * to detect the FM backend with root privileges. Persists the resolved driver when supported.
+     */
+    @NonNull
+    public static ProbeResult probeDevice(@NonNull final Context context) {
+        final Context appContext = context.getApplicationContext();
+        final NativeTunerController controller = new NativeTunerController(appContext, TunerDriver.NONE);
+
+        final String installError = controller.prepareBinarySync();
+        if (installError != null) {
+            return ProbeResult.error(installError);
+        }
+
+        final String binaryPath = controller.getBinaryPath();
+        Process process = null;
+
+        try {
+            process = new ProcessBuilder("su").start();
+            final Process running = process;
+            final String[] probeLine = new String[1];
+
+            final Thread stderrThread = new Thread(() -> {
+                try (BufferedReader err = new BufferedReader(
+                        new InputStreamReader(running.getErrorStream(), StandardCharsets.UTF_8)
+                )) {
+                    String line;
+                    while ((line = err.readLine()) != null) {
+                        Log.d(TAG, "[probe stderr] " + line);
+                    }
+                } catch (final IOException ignored) {
+                }
+            }, "ProbeStderr");
+            stderrThread.setDaemon(true);
+            stderrThread.start();
+
+            final Thread stdoutThread = new Thread(() -> {
+                try (BufferedReader out = new BufferedReader(
+                        new InputStreamReader(running.getInputStream(), StandardCharsets.UTF_8)
+                )) {
+                    String line;
+                    while ((line = out.readLine()) != null) {
+                        final String trimmed = line.trim();
+                        if (!trimmed.isEmpty()) {
+                            probeLine[0] = trimmed;
+                        }
+                    }
+                } catch (final IOException ignored) {
+                }
+            }, "ProbeStdout");
+            stdoutThread.setDaemon(true);
+            stdoutThread.start();
+
+            try (DataOutputStream os = new DataOutputStream(running.getOutputStream())) {
+                os.writeBytes("exec \"" + binaryPath + "\" --probe\n");
+                os.flush();
+            }
+
+            final long deadline = System.currentTimeMillis() + PROBE_TIMEOUT_MS;
+            int exitCode = -1;
+            boolean exited = false;
+
+            while (System.currentTimeMillis() < deadline) {
+                try {
+                    exitCode = running.exitValue();
+                    exited = true;
+                    break;
+                } catch (final IllegalThreadStateException ignored) {
+                    Thread.sleep(40L);
+                }
+            }
+
+            if (!exited) {
+                running.destroy();
+                return ProbeResult.error("Probe timed out");
+            }
+
+            stdoutThread.join(500L);
+            stderrThread.join(200L);
+
+            final ProbeResult result = parseProbeOutput(probeLine[0], exitCode);
+            if (result.getStatus() == ProbeResult.Status.OK) {
+                Storage.get(appContext).setDetectedBackend(result.getDriver().name());
+            }
+            return result;
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            if (process != null) {
+                process.destroy();
+            }
+            return ProbeResult.error("Probe interrupted");
+        } catch (final IOException | SecurityException e) {
+            Log.e(TAG, "Failed to run fmbin --probe", e);
+            return ProbeResult.rootDenied();
+        }
+    }
+
+    @NonNull
+    static ProbeResult parseProbeOutput(@Nullable final String stdoutLine, final int exitCode) {
+        if (stdoutLine != null && !stdoutLine.trim().isEmpty()) {
+            final String backend = stdoutLine.trim().toLowerCase(Locale.US);
+            if ("none".equals(backend)) {
+                return ProbeResult.unsupported();
+            }
+
+            final TunerDriver driver = TunerDriverDetector.fromNativeBackend(backend);
+            if (driver != null && driver != TunerDriver.NONE) {
+                return ProbeResult.ok(driver);
+            }
+
+            if (exitCode == 0) {
+                return ProbeResult.error("Unknown backend: " + backend);
+            }
+        }
+
+        if (exitCode != 0) {
+            return ProbeResult.rootDenied();
+        }
+
+        return ProbeResult.error("Empty probe output");
+    }
+
+    @Nullable
+    private String prepareBinarySync() {
+        final File binary = new File(getBinaryPath());
+        if (binary.isFile() && !isObsolete()) {
+            if (ensureNativeBinaryExecutable(binary)) {
+                return null;
+            }
+            return "Failed to restore native binary permissions";
+        }
+
+        final String[] errorHolder = new String[1];
+        installNativeBinary(new Callback<>() {
+            @Override
+            public void onResult(final Void result) {
+            }
+
+            @Override
+            public void onError(final Error error) {
+                errorHolder[0] = error.getMessage() != null
+                        ? error.getMessage()
+                        : "Failed to install native binary";
+            }
+        });
+        return errorHolder[0];
     }
 }

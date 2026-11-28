@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstring>
 #include <unistd.h>
 
 #include "backend_factory.h"
@@ -40,11 +41,18 @@ response_t handle_request(const char *request) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
 
     g_backend_kind = detect_backend_kind();
+
+    if (argc > 1 && std::strcmp(argv[1], "--probe") == 0) {
+        std::printf("%s\n", backend_kind_name(g_backend_kind));
+        std::fflush(stdout);
+        return 0;
+    }
+
     const int result = init_server(handle_request, poll_signal_metric, backend_kind_name(g_backend_kind));
     const bool needs_shutdown_settle = (
             g_backend != nullptr &&
