@@ -1,57 +1,67 @@
 package com.vlad805.fmradio.controller;
 
 import android.content.Context;
-import android.os.Environment;
+import android.util.Log;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+
 import com.vlad805.fmradio.Storage;
-import com.vlad805.fmradio.helper.json.JSONFile;
-import com.vlad805.fmradio.models.FavoriteFile;
 import com.vlad805.fmradio.models.FavoriteStation;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.FileInputStream;
-import java.io.InputStream;
-import java.io.FileOutputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * vlad805 (c) 2020
+ * In-process singleton managing favorite station lists backed by SQLite ({@link FavoritesStore}).
  */
-public class FavoriteController extends JSONFile<FavoriteFile> {
+public class FavoriteController {
 	public interface OnFavoritesChangeListener {
 		void onFavoritesChanged(@NonNull String currentListName, @NonNull List<FavoriteStation> stations);
 	}
 
-	private static volatile FavoriteController sInstance;
-
-	private List<FavoriteStation> mList;
-	private Map<Integer, String> mTitleByFrequency = Collections.emptyMap();
-	private final Set<OnFavoritesChangeListener> mListeners = new CopyOnWriteArraySet<>();
-	private final Storage mStorage;
-
+	private static final String TAG = "FavoriteController";
 	private static final String KEY_JSON_ITEMS = "items";
+	private static final String KEY_JSON_FREQUENCY = "frequency";
+	private static final String KEY_JSON_TITLE = "title";
+	private static final String JSON_EXT = ".json";
+	private static final int MAX_LIST_NAME_LENGTH = 64;
+	private static final Pattern INVALID_NAME_CHARS = Pattern.compile("[\\x00-\\x1F\\x7F]");
+	private static final Pattern EXPORT_FILENAME_UNSAFE = Pattern.compile("[\\x00-\\x1F/\\\\:*?\"<>|]+");
+
 	public static final String DEFAULT_NAME = Storage.DEFAULT_FAVORITES_LIST;
 	public static final int MAX_IMPORT_BYTES = 1024 * 1024;
 
-	private static final String JSON_EXT = ".json";
+	private static volatile FavoriteController sInstance;
+
+	private final FavoritesStore mStore;
+	private final Storage mStorage;
+	private final Set<OnFavoritesChangeListener> mListeners = new CopyOnWriteArraySet<>();
+
+	private List<FavoriteStation> mList;
+	private Map<Integer, String> mTitleByFrequency = Collections.emptyMap();
 
 	@NonNull
 	public static FavoriteController get(@NonNull final Context context) {
@@ -70,14 +80,15 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 	}
 
 	FavoriteController(@NonNull final Context context, @NonNull final Storage storage) {
-		super(context);
+		mStore = new FavoritesDatabase(context);
 		mStorage = storage;
-		migrateLegacyFavorites();
+		migrateJsonFilesIfNeeded(context);
 	}
 
-	FavoriteController(@NonNull final File baseDir, @NonNull final Storage storage) {
-		super(baseDir);
+	FavoriteController(@NonNull final FavoritesStore store, @NonNull final Storage storage) {
+		mStore = store;
 		mStorage = storage;
+		mStore.createList(DEFAULT_NAME);
 	}
 
 	public void addOnChangeListener(@NonNull final OnFavoritesChangeListener listener) {
@@ -122,63 +133,31 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 	}
 
 	/**
-	 * Returns all lists
-	 * @return Names of lists
+	 * Returns all favorite list names sorted alphabetically.
 	 */
+	@NonNull
 	public List<String> getFavoriteLists() {
-		final File dir = getFavoritesDirectory();
-		final String[] files = dir.list();
-		if (files == null) {
-			return new ArrayList<>();
-		}
-
-		for (int i = 0; i < files.length; ++i) {
-			files[i] = files[i].replace(JSON_EXT, "");
-		}
-
-		Arrays.sort(files);
-
-		return Arrays.asList(files);
+		return mStore.getListNames();
 	}
 
-	public int getStationsCountInList(final String name) {
-		final File file = new File(getFavoritesDirectory(), name + JSON_EXT);
-		if (!file.exists()) {
-			return 0;
-		}
-
-		try (final FileInputStream input = new FileInputStream(file); final ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-			final byte[] buffer = new byte[8192];
-			int read;
-			while ((read = input.read(buffer)) != -1) {
-				output.write(buffer, 0, read);
-			}
-
-			final JSONObject object = new JSONObject(output.toString());
-			return object.getJSONArray(KEY_JSON_ITEMS).length();
-		} catch (IOException | JSONException e) {
-			return 0;
-		}
+	public int getStationsCountInList(@NonNull final String name) {
+		return mStore.getStationsCount(name);
 	}
 
 	/**
-	 * Returns name of file of current favorite list
-	 * @return filename without extension
+	 * Returns the name of the active favorite list.
 	 */
+	@NonNull
 	public String getCurrentFavoriteList() {
 		return mStorage.getCurrentFavoriteList();
 	}
 
 	/**
-	 * Change current favorite list by name
-	 * @param name Name of favorite list
+	 * Switches the active favorite list by name.
 	 */
-	public void setCurrentFavoriteList(final String name) throws FileNotFoundException {
-		// app                     stat     name   .json
-		// /storage/emulated/0/Android/data/com.vlad805.fmradio/files/favorites/default.json
-		final File file = new File(getFavoritesDirectory(), name + JSON_EXT);
-		if (!file.exists()) {
-			throw new FileNotFoundException("setCurrentFavoriteList: not found list with name '" + name + "'; full path = " + file.getAbsolutePath());
+	public void setCurrentFavoriteList(@NonNull final String name) throws FileNotFoundException {
+		if (!mStore.listExists(name)) {
+			throw new FileNotFoundException("Favorite list not found: '" + name + "'");
 		}
 
 		mStorage.setCurrentFavoriteList(name);
@@ -186,10 +165,10 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 		notifyListeners();
 	}
 
-	/**+
-	 * Returns favorite stations in list of current list
-	 * @return Stations in list
+	/**
+	 * Returns stations in the active favorite list.
 	 */
+	@NonNull
 	public List<FavoriteStation> getStationsInCurrentList() {
 		if (mList == null) {
 			reload();
@@ -199,30 +178,39 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 	}
 
 	/**
-	 * Check name for validity
-	 * @param name Name of list
-	 * @return True if invalid
+	 * Validates a favorite list name.
+	 * @return true if the name is invalid.
 	 */
-	public boolean isInvalidName(final String name) {
-		return !name.matches("[A-Za-z0-9_-]+");
+	public boolean isInvalidName(@Nullable final String name) {
+		if (name == null) {
+			return true;
+		}
+
+		final String trimmed = name.trim();
+		if (trimmed.isEmpty() || trimmed.length() > MAX_LIST_NAME_LENGTH) {
+			return true;
+		}
+
+		return INVALID_NAME_CHARS.matcher(trimmed).find();
 	}
 
 	/**
-	 * Check name for existing
-	 * @param name Name of list
-	 * @return True, if already exists
+	 * Checks whether a list with the given name already exists.
 	 */
-	public boolean isAlreadyExists(final String name) {
-		return new File(getFavoritesDirectory(), name + JSON_EXT).exists();
+	public boolean isAlreadyExists(@Nullable final String name) {
+		if (name == null || name.trim().isEmpty()) {
+			return false;
+		}
+
+		return mStore.listExists(name.trim());
 	}
 
 	/**
-	 * Create new empty list
-	 * @param name Name of list
-	 * @return True, if created successfully
-	 * @throws Error if name is invalid or list with same name already exists
+	 * Creates a new empty favorite list.
 	 */
-	public boolean addList(final String name) {
+	public boolean addList(@NonNull final String rawName) {
+		final String name = rawName.trim();
+
 		if (isInvalidName(name)) {
 			throw new Error("Invalid name");
 		}
@@ -231,22 +219,17 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 			throw new Error("List with this name already exists");
 		}
 
-		final File file = new File(getFavoritesDirectory(), name + JSON_EXT);
-
-		try (final FileOutputStream stream = new FileOutputStream(file)) {
-			stream.write("{\"items\":[]}".getBytes());
-		} catch (IOException e) {
-			e.printStackTrace();
-		}
-
+		mStore.createList(name);
 		notifyListeners();
 		return true;
 	}
 
-	public boolean renameList(final String oldName, final String newName) {
+	public boolean renameList(@NonNull final String oldName, @NonNull final String rawNewName) {
 		if (DEFAULT_NAME.equals(oldName)) {
 			return false;
 		}
+
+		final String newName = rawNewName.trim();
 
 		if (isInvalidName(newName)) {
 			throw new Error("Invalid name");
@@ -256,17 +239,15 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 			return true;
 		}
 
-		if (isAlreadyExists(newName)) {
-			throw new Error("List with this name already exists");
-		}
-
-		final File oldFile = new File(getFavoritesDirectory(), oldName + JSON_EXT);
-		final File newFile = new File(getFavoritesDirectory(), newName + JSON_EXT);
-		if (!oldFile.exists()) {
+		if (!mStore.listExists(oldName)) {
 			throw new Error("List not found");
 		}
 
-		if (!oldFile.renameTo(newFile)) {
+		if (!oldName.equalsIgnoreCase(newName) && isAlreadyExists(newName)) {
+			throw new Error("List with this name already exists");
+		}
+
+		if (!mStore.renameList(oldName, newName)) {
 			throw new Error("Cannot rename list");
 		}
 
@@ -279,63 +260,63 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 		return true;
 	}
 
-	public String importList(final String suggestedName, final InputStream inputStream) throws IOException {
+	@NonNull
+	public String importList(@NonNull final String suggestedName, @NonNull final InputStream inputStream) throws IOException {
 		final String importedJson = readInputStream(inputStream);
-		validateFavoriteListJson(importedJson);
+		final List<FavoriteStation> stations = parseStationsJson(importedJson);
 
 		final String baseName = sanitizeImportedName(suggestedName);
 		final String finalName = makeUniqueListName(baseName);
-		final File file = new File(getFavoritesDirectory(), finalName + JSON_EXT);
 
-		try (final FileOutputStream stream = new FileOutputStream(file)) {
-			stream.write(importedJson.getBytes());
-		}
-
+		mStore.saveStations(finalName, stations);
 		notifyListeners();
 		return finalName;
 	}
 
-	public void exportCurrentList(final OutputStream outputStream) throws IOException {
-		try (final OutputStream output = outputStream) {
-			output.write(readFile().getBytes());
-		}
+	public void exportCurrentList(@NonNull final OutputStream outputStream) throws IOException {
+		exportList(getCurrentFavoriteList(), outputStream);
 	}
 
-	public void exportList(final String listName, final OutputStream outputStream) throws IOException {
-		final File file = new File(getFavoritesDirectory(), listName + JSON_EXT);
-		if (!file.exists()) {
+	public void exportList(@NonNull final String listName, @NonNull final OutputStream outputStream) throws IOException {
+		if (!mStore.listExists(listName)) {
 			throw new FileNotFoundException("List not found: " + listName);
 		}
 
-		try (final FileInputStream inputStream = new FileInputStream(file); final OutputStream output = outputStream) {
-			final byte[] buffer = new byte[8192];
-			int read;
-			while ((read = inputStream.read(buffer)) != -1) {
-				output.write(buffer, 0, read);
-			}
+		final String json = serializeStationsToJson(mStore.getStations(listName));
+		try (OutputStream output = outputStream) {
+			output.write(json.getBytes(StandardCharsets.UTF_8));
 		}
 	}
 
-	public void exportAllLists(final OutputStream outputStream) throws IOException {
+	public void exportAllLists(@NonNull final OutputStream outputStream) throws IOException {
 		exportLists(outputStream, getFavoriteLists());
 	}
 
-	public void exportLists(final OutputStream outputStream, final List<String> listNames) throws IOException {
-		try (final ZipOutputStream zipOutputStream = new ZipOutputStream(outputStream)) {
+	public void exportLists(
+			@NonNull final OutputStream outputStream,
+			@NonNull final List<String> listNames
+	) throws IOException {
+		final Set<String> usedEntries = new HashSet<>();
+
+		try (ZipOutputStream zipOutputStream = new ZipOutputStream(outputStream)) {
 			for (final String listName : listNames) {
-				final File file = new File(getFavoritesDirectory(), listName + JSON_EXT);
-				if (!file.exists()) {
+				if (!mStore.listExists(listName)) {
 					continue;
 				}
 
-				zipOutputStream.putNextEntry(new ZipEntry(file.getName()));
-				try (final FileInputStream inputStream = new FileInputStream(file)) {
-					final byte[] buffer = new byte[8192];
-					int read;
-					while ((read = inputStream.read(buffer)) != -1) {
-						zipOutputStream.write(buffer, 0, read);
-					}
+				final String baseEntryName = sanitizeExportFilename(listName);
+				String entryName = baseEntryName + JSON_EXT;
+				int suffix = 1;
+				while (!usedEntries.add(entryName.toLowerCase(Locale.US))) {
+					entryName = baseEntryName + "_" + suffix + JSON_EXT;
+					suffix++;
 				}
+
+				final byte[] jsonBytes = serializeStationsToJson(mStore.getStations(listName))
+						.getBytes(StandardCharsets.UTF_8);
+
+				zipOutputStream.putNextEntry(new ZipEntry(entryName));
+				zipOutputStream.write(jsonBytes);
 				zipOutputStream.closeEntry();
 			}
 			zipOutputStream.finish();
@@ -343,151 +324,133 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 	}
 
 	/**
-	 * Remove favorite list
-	 * @param name Name of list to remove
-	 * @return True, if successfully
+	 * Removes a favorite list. The default list cannot be removed.
 	 */
-	public boolean removeList(final String name) {
-		if (name.equals(DEFAULT_NAME)) {
+	public boolean removeList(@NonNull final String name) {
+		if (DEFAULT_NAME.equals(name)) {
 			return false;
 		}
 
-		final File file = new File(getFavoritesDirectory(), name + JSON_EXT);
 		final boolean wasCurrent = getCurrentFavoriteList().equals(name);
 		if (wasCurrent) {
-			try {
-				setCurrentFavoriteList(DEFAULT_NAME);
-			} catch (FileNotFoundException e) {
-				mStorage.setCurrentFavoriteList(DEFAULT_NAME);
-				reload();
-				notifyListeners();
-			}
+			mStorage.setCurrentFavoriteList(DEFAULT_NAME);
+			mStore.createList(DEFAULT_NAME);
 		}
 
-		final boolean deleted = file.delete();
-		if (deleted && !wasCurrent) {
+		final boolean deleted = mStore.deleteList(name);
+
+		if (wasCurrent) {
+			reload();
+			notifyListeners();
+		} else if (deleted) {
 			notifyListeners();
 		}
+
 		return deleted;
 	}
 
 	/**
-	 * Load and parse favorite list from file (current list)
+	 * Reloads the active list from persistent storage.
 	 */
 	public void reload() {
-		mList = read().getItems();
+		final String current = getCurrentFavoriteList();
+		if (!mStore.listExists(current)) {
+			mStore.createList(current);
+		}
+		mList = new ArrayList<>(mStore.getStations(current));
 		rebuildTitleCache();
 	}
 
 	/**
-	 * Save local list to file (current list)
+	 * Persists the in-memory active list to storage and notifies listeners.
 	 */
 	public void save() {
 		if (mList == null) {
 			mList = new ArrayList<>();
 		}
-		write(new FavoriteFile(mList));
+		mStore.saveStations(getCurrentFavoriteList(), mList);
 		rebuildTitleCache();
 		notifyListeners();
 	}
 
-	/**
-	 * Name of current favorites list
-	 * @return Filename with extension
-	 */
-	@Override
-	public String getPath() {
-		return "favorites" + File.separator + getCurrentFavoriteList() + JSON_EXT;
-	}
+	@NonNull
+	public static String sanitizeExportFilename(@NonNull final String listName) {
+		String safe = EXPORT_FILENAME_UNSAFE.matcher(listName.trim()).replaceAll("_");
+		safe = safe.replaceAll("^\\.+|\\.+$", "").trim();
 
-	/**
-	 * Read and parse file of list
-	 * @return Struct
-	 */
-	@Override
-	public FavoriteFile read() {
-		try {
-			final String str = readFile();
-			final JSONObject obj = new JSONObject(str);
-			final JSONArray items = obj.getJSONArray(KEY_JSON_ITEMS);
-			final List<FavoriteStation> fs = new ArrayList<>();
-
-			for (int i = 0; i < items.length(); ++i) {
-				fs.add(new FavoriteStation(items.optJSONObject(i)));
-			}
-
-			return new FavoriteFile(fs);
-		} catch (JSONException e) {
-			return new FavoriteFile(new ArrayList<>());
+		if (safe.isEmpty()) {
+			return "favorites";
 		}
+
+		return safe;
 	}
 
-	/**
-	 * Write data to file
-	 * @param data Fresh favorite list
-	 */
-	@Override
-	public void write(final FavoriteFile data) {
-		try {
-			final List<JSONObject> list = new ArrayList<>();
-			final List<FavoriteStation> items = data != null && data.getItems() != null ? data.getItems() : mList;
-			if (items != null) {
-				for (final FavoriteStation station : items) {
-					list.add(station.toJson());
-				}
-			}
+	private void migrateJsonFilesIfNeeded(@NonNull final Context context) {
+		mStore.createList(DEFAULT_NAME);
 
-			final String str = new JSONObject().put(KEY_JSON_ITEMS, new JSONArray(list)).toString();
-
-			writeFile(str);
-		} catch (JSONException e) {
-			e.printStackTrace();
+		final File externalFilesDir = context.getExternalFilesDir(null);
+		if (externalFilesDir != null) {
+			final File appFavoritesDir = new File(externalFilesDir, "favorites");
+			importJsonDirectory(appFavoritesDir);
 		}
+
+		ensureCurrentListExists();
 	}
 
-	private void migrateLegacyFavorites() {
-		final File newDir = getFavoritesDirectory();
-		final String[] currentFiles = newDir.list();
-		if (currentFiles != null && currentFiles.length > 0) {
+	private void importJsonDirectory(@NonNull final File dir) {
+		if (!dir.isDirectory()) {
 			return;
 		}
 
-		final File legacyDir = new File(Environment.getExternalStorageDirectory(), "RFM/favorites");
-		final File[] legacyFiles = legacyDir.listFiles((dir, name) -> name.endsWith(JSON_EXT));
-		if (legacyFiles == null || legacyFiles.length == 0) {
+		final File[] files = dir.listFiles((d, name) -> name.toLowerCase(Locale.US).endsWith(JSON_EXT));
+		if (files == null || files.length == 0) {
 			return;
 		}
 
-		for (final File legacyFile : legacyFiles) {
-			final File targetFile = new File(newDir, legacyFile.getName());
-			if (targetFile.exists()) {
+		for (final File file : files) {
+			final String fileName = file.getName();
+			final String listName = fileName.substring(0, fileName.length() - JSON_EXT.length()).trim();
+			if (isInvalidName(listName)) {
 				continue;
 			}
 
-			try (
-					final FileInputStream input = new FileInputStream(legacyFile);
-					final FileOutputStream output = new FileOutputStream(targetFile)
-			) {
-				final byte[] buffer = new byte[8192];
-				int read;
-				while ((read = input.read(buffer)) != -1) {
-					output.write(buffer, 0, read);
+			try (FileInputStream input = new FileInputStream(file)) {
+				final String json = readInputStream(input);
+				final List<FavoriteStation> stations = parseStationsJson(json);
+
+				if (
+						!mStore.listExists(listName) ||
+						(DEFAULT_NAME.equals(listName) && mStore.getStationsCount(listName) == 0)
+				) {
+					mStore.saveStations(listName, stations);
 				}
-			} catch (IOException ignored) {
+
+				if (!file.delete()) {
+					Log.w(TAG, "Could not delete migrated favorites file: " + file.getAbsolutePath());
+				}
+			} catch (final IOException e) {
+				Log.w(TAG, "Skipping unreadable legacy favorites file: " + file.getName(), e);
 			}
 		}
-	}
 
-	private File getFavoritesDirectory() {
-		final File dir = new File(getBaseApplicationDirectory(), "favorites");
-		if (!dir.exists() && !dir.mkdirs()) {
-			throw new IllegalStateException("Cannot create favorites directory");
+		final String[] remaining = dir.list();
+		if (remaining != null && remaining.length == 0) {
+			//noinspection ResultOfMethodCallIgnored
+			dir.delete();
 		}
-		return dir;
 	}
 
-	private String readInputStream(final InputStream inputStream) throws IOException {
-		try (final InputStream input = inputStream; final ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+	private void ensureCurrentListExists() {
+		final String current = getCurrentFavoriteList();
+
+		if (!mStore.listExists(current)) {
+			mStorage.setCurrentFavoriteList(DEFAULT_NAME);
+		}
+	}
+
+	@NonNull
+	private static String readInputStream(@NonNull final InputStream inputStream) throws IOException {
+		try (InputStream input = inputStream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
 			final byte[] buffer = new byte[8192];
 			int read;
 			while ((read = input.read(buffer)) != -1) {
@@ -496,41 +459,76 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 				}
 				output.write(buffer, 0, read);
 			}
-			return output.toString();
+			return new String(output.toByteArray(), StandardCharsets.UTF_8);
 		}
 	}
 
-	private void validateFavoriteListJson(final String importedJson) throws IOException {
+	@NonNull
+	static List<FavoriteStation> parseStationsJson(@NonNull final String json) throws IOException {
 		try {
-			final JSONObject object = new JSONObject(importedJson);
+			final JSONObject object = new JSONObject(json);
 			final JSONArray items = object.getJSONArray(KEY_JSON_ITEMS);
-			for (int i = 0; i < items.length(); ++i) {
-				new FavoriteStation(items.getJSONObject(i));
+			final List<FavoriteStation> stations = new ArrayList<>(items.length());
+
+			for (int i = 0; i < items.length(); i++) {
+				final JSONObject entry = items.getJSONObject(i);
+				final int frequency = entry.getInt(KEY_JSON_FREQUENCY);
+				final String title = entry.optString(KEY_JSON_TITLE, "");
+
+				stations.add(new FavoriteStation(frequency, title));
 			}
-		} catch (JSONException e) {
+
+			return stations;
+		} catch (final JSONException e) {
 			throw new IOException("Invalid favorites JSON", e);
 		}
 	}
 
-	private String sanitizeImportedName(final String suggestedName) {
+	@NonNull
+	static String serializeStationsToJson(@NonNull final List<FavoriteStation> stations) throws IOException {
+		try {
+			final JSONArray items = new JSONArray();
+
+			for (final FavoriteStation station : stations) {
+				final JSONObject entry = new JSONObject();
+				entry.put(KEY_JSON_FREQUENCY, station.getFrequency());
+				entry.put(KEY_JSON_TITLE, station.getTitle());
+				items.put(entry);
+			}
+
+			return new JSONObject().put(KEY_JSON_ITEMS, items).toString();
+		} catch (final JSONException e) {
+			throw new IOException("Failed to serialize favorites JSON", e);
+		}
+	}
+
+	@NonNull
+	private String sanitizeImportedName(@NonNull final String suggestedName) {
 		String baseName = suggestedName;
+		final int slashIndex = baseName.lastIndexOf('/');
+		if (slashIndex >= 0 && slashIndex + 1 < baseName.length()) {
+			baseName = baseName.substring(slashIndex + 1);
+		}
+
 		final int dotIndex = baseName.lastIndexOf('.');
 		if (dotIndex > 0) {
 			baseName = baseName.substring(0, dotIndex);
 		}
 
-		baseName = baseName.trim().replaceAll("[^A-Za-z0-9_-]+", "_");
-		baseName = baseName.replaceAll("_+", "_");
-		baseName = baseName.replaceAll("^_+|_+$", "");
-
-		if (baseName.isEmpty()) {
-			baseName = "imported";
+		baseName = INVALID_NAME_CHARS.matcher(baseName).replaceAll(" ").trim();
+		if (baseName.length() > MAX_LIST_NAME_LENGTH) {
+			baseName = baseName.substring(0, MAX_LIST_NAME_LENGTH).trim();
 		}
 
-		return baseName.toLowerCase(Locale.ENGLISH);
+		if (baseName.isEmpty() || isInvalidName(baseName)) {
+			return "imported";
+		}
+
+		return baseName;
 	}
 
-	private String makeUniqueListName(final String baseName) {
+	@NonNull
+	private String makeUniqueListName(@NonNull final String baseName) {
 		if (!isAlreadyExists(baseName)) {
 			return baseName;
 		}
@@ -539,6 +537,7 @@ public class FavoriteController extends JSONFile<FavoriteFile> {
 		while (isAlreadyExists(baseName + "_" + suffix)) {
 			suffix++;
 		}
+
 		return baseName + "_" + suffix;
 	}
 }

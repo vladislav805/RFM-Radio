@@ -57,7 +57,7 @@
 	<string name="popup_favorite_list_create">Stwórz ulubioną listę</string>
 	<string name="popup_favorite_list_rename">Zmień nazwę ulubionej listy</string>
 	<string name="favorite_list_create_error_already_exists">Lista z taką nazwą już istnieje</string>
-	<string name="favorite_list_create_error_invalid_name">Nieprawidłowa nazwa. Tylko A–Z, a–z, \'–\', \'_\' i 0–9 mogą być użyte.</string>
+	<string name="favorite_list_create_error_invalid_name">Nieprawidłowa nazwa listy.</string>
 	<string name="favorite_list_rename_default_error">Nie można zmienić nazwy listy domyślnej.</string>
 	<string name="favorite_list_import_success">Zaimportowano listę \"%s\"</string>
 	<string name="favorite_list_import_success_many">Zaimportowano list: %d</string>

@@ -1,56 +1,38 @@
 package com.vlad805.fmradio.models;
 
-import com.vlad805.fmradio.helper.json.IJsonable;
-import org.json.JSONException;
-import org.json.JSONObject;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 /**
- * vlad805 (c) 2020
+ * Favorite FM station entry (frequency in kHz and user-defined title).
  */
-public class FavoriteStation implements IJsonable {
-	private int frequency;
-	private String title;
+public class FavoriteStation {
+	private int mFrequency;
+	private String mTitle;
 
-	public static final String KEY_FREQUENCY = "frequency";
-	public static final String KEY_TITLE = "title";
-
-	public FavoriteStation(int frequency, String title) {
-		this.frequency = frequency;
-		this.title = title;
+	public FavoriteStation(final int frequency, @Nullable final String title) {
+		mFrequency = frequency;
+		mTitle = title != null ? title : "";
 	}
 
-	public FavoriteStation(int frequency) {
+	public FavoriteStation(final int frequency) {
 		this(frequency, "");
 	}
 
-	public FavoriteStation(JSONObject json) {
-		this(json.optInt(KEY_FREQUENCY, 108100), json.optString(KEY_TITLE, ""));
-	}
-
 	public int getFrequency() {
-		return frequency;
+		return mFrequency;
 	}
 
+	@NonNull
 	public String getTitle() {
-		return title;
+		return mTitle;
 	}
 
-	public void setFrequency(int frequency) {
-		this.frequency = frequency;
+	public void setFrequency(final int frequency) {
+		mFrequency = frequency;
 	}
 
-	public void setTitle(String title) {
-		this.title = title;
+	public void setTitle(@Nullable final String title) {
+		mTitle = title != null ? title : "";
 	}
-
-	@Override
-	public JSONObject toJson() {
-		try {
-			return new JSONObject().put(KEY_FREQUENCY, frequency).put(KEY_TITLE, title);
-		} catch (JSONException e) {
-			return null;
-		}
-	}
-
-
 }

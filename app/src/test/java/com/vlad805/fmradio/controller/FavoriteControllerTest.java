@@ -1,42 +1,43 @@
 package com.vlad805.fmradio.controller;
 
 import android.content.SharedPreferences;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import com.vlad805.fmradio.Storage;
-import com.vlad805.fmradio.models.FavoriteFile;
-import com.vlad805.fmradio.models.FavoriteStation;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
 
-import java.io.File;
+import com.vlad805.fmradio.Storage;
+import com.vlad805.fmradio.models.FavoriteStation;
+
+import org.junit.Before;
+import org.junit.Test;
+
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class FavoriteControllerTest {
-    @Rule
-    public final TemporaryFolder tempFolder = new TemporaryFolder();
-
     private Storage storage;
-    private TestFavoriteController controller;
+    private InMemoryFavoritesStore store;
+    private FavoriteController controller;
 
     @Before
     public void setUp() {
         storage = new Storage(new InMemorySharedPreferences());
-        controller = new TestFavoriteController(tempFolder.getRoot(), storage);
+        store = new InMemoryFavoritesStore();
+        controller = new FavoriteController(store, storage);
     }
 
     @Test
@@ -113,35 +114,52 @@ public class FavoriteControllerTest {
         controller.replaceCurrentListStations(Collections.singletonList(new FavoriteStation(100000, "DefaultOne")));
         assertEquals("DefaultOne", controller.getFavoriteTitle(100000));
 
-        // Create and switch to second list
-        controller.addList("city");
+        // Create and switch to second list (supports spaces & non-ASCII names)
+        controller.addList("Москва FM");
         events.clear();
 
-        controller.setCurrentFavoriteList("city");
+        controller.setCurrentFavoriteList("Москва FM");
         assertEquals(1, events.size());
-        assertEquals("city", events.get(0).listName);
+        assertEquals("Москва FM", events.get(0).listName);
         assertTrue(events.get(0).stations.isEmpty());
         assertNull(controller.getFavoriteTitle(100000));
 
         controller.replaceCurrentListStations(Collections.singletonList(new FavoriteStation(102500, "CityFM")));
         assertEquals("CityFM", controller.getFavoriteTitle(102500));
+        assertEquals(1, controller.getStationsCountInList("Москва FM"));
 
         // Rename active list
         events.clear();
-        assertTrue(controller.renameList("city", "metro"));
-        assertEquals("metro", controller.getCurrentFavoriteList());
+        assertTrue(controller.renameList("Москва FM", "Metro Stations"));
+        assertEquals("Metro Stations", controller.getCurrentFavoriteList());
         assertEquals("CityFM", controller.getFavoriteTitle(102500));
         assertEquals(1, events.size());
-        assertEquals("metro", events.get(0).listName);
+        assertEquals("Metro Stations", events.get(0).listName);
 
         // Remove active list -> falls back to default
         events.clear();
-        assertTrue(controller.removeList("metro"));
+        assertTrue(controller.removeList("Metro Stations"));
         assertEquals(FavoriteController.DEFAULT_NAME, controller.getCurrentFavoriteList());
         assertEquals("DefaultOne", controller.getFavoriteTitle(100000));
         assertNull(controller.getFavoriteTitle(102500));
         assertEquals(1, events.size());
         assertEquals(FavoriteController.DEFAULT_NAME, events.get(0).listName);
+    }
+
+    @Test
+    public void listNameValidationAndExportSanitization() {
+        assertFalse(controller.isInvalidName("My Stations"));
+        assertFalse(controller.isInvalidName("Дорога 2026"));
+        assertFalse(controller.isInvalidName("Rock / Pop"));
+        assertTrue(controller.isInvalidName(""));
+        assertTrue(controller.isInvalidName("   "));
+        assertTrue(controller.isInvalidName("line\nbreak"));
+        assertTrue(controller.isInvalidName("null\0byte"));
+
+        assertEquals("My_Stations", FavoriteController.sanitizeExportFilename("My:Stations"));
+        assertEquals("Rock _ Pop", FavoriteController.sanitizeExportFilename("Rock / Pop"));
+        assertEquals("Дорога 2026", FavoriteController.sanitizeExportFilename("Дорога 2026"));
+        assertEquals("favorites", FavoriteController.sanitizeExportFilename("..."));
     }
 
     private static final class ChangeEvent {
@@ -154,49 +172,89 @@ public class FavoriteControllerTest {
         }
     }
 
-    /**
-     * Uses real files in TemporaryFolder with a simple line format so JVM unit tests
-     * avoid Android's unmocked org.json stubs while still exercising file/list transitions.
-     */
-    private static final class TestFavoriteController extends FavoriteController {
-        TestFavoriteController(@NonNull final File baseDir, @NonNull final Storage storage) {
-            super(baseDir, storage);
+    private static final class InMemoryFavoritesStore implements FavoritesStore {
+        private final Map<String, List<FavoriteStation>> lists = new LinkedHashMap<>();
+
+        @Nullable
+        private String findKey(@NonNull final String name) {
+            for (final String key : lists.keySet()) {
+                if (key.equalsIgnoreCase(name)) {
+                    return key;
+                }
+            }
+            return null;
+        }
+
+        @NonNull
+        @Override
+        public List<String> getListNames() {
+            final List<String> names = new ArrayList<>(lists.keySet());
+            names.sort((a, b) -> a.toLowerCase(Locale.US).compareTo(b.toLowerCase(Locale.US)));
+            return names;
         }
 
         @Override
-        public FavoriteFile read() {
-            final String content = readFile();
-            final List<FavoriteStation> result = new ArrayList<>();
-            if (content == null || content.trim().isEmpty() || content.trim().startsWith("{")) {
-                return new FavoriteFile(result);
-            }
-            for (final String line : content.split("\n")) {
-                if (line.isEmpty()) {
-                    continue;
-                }
-                final int sep = line.indexOf('\t');
-                if (sep <= 0) {
-                    continue;
-                }
-                final int freq = Integer.parseInt(line.substring(0, sep));
-                final String title = line.substring(sep + 1);
-                result.add(new FavoriteStation(freq, title));
-            }
-            return new FavoriteFile(result);
+        public boolean listExists(@NonNull final String name) {
+            return findKey(name) != null;
         }
 
         @Override
-        public void write(final FavoriteFile data) {
-            final StringBuilder sb = new StringBuilder();
-            if (data != null && data.getItems() != null) {
-                for (final FavoriteStation station : data.getItems()) {
-                    sb.append(station.getFrequency())
-                            .append('\t')
-                            .append(station.getTitle() != null ? station.getTitle() : "")
-                            .append('\n');
-                }
+        public int getStationsCount(@NonNull final String listName) {
+            final String key = findKey(listName);
+            return key != null ? lists.get(key).size() : 0;
+        }
+
+        @NonNull
+        @Override
+        public List<FavoriteStation> getStations(@NonNull final String listName) {
+            final String key = findKey(listName);
+            if (key == null) {
+                return new ArrayList<>();
             }
-            writeFile(sb.toString());
+            final List<FavoriteStation> copy = new ArrayList<>();
+            for (final FavoriteStation station : lists.get(key)) {
+                copy.add(new FavoriteStation(station.getFrequency(), station.getTitle()));
+            }
+            return copy;
+        }
+
+        @Override
+        public void saveStations(@NonNull final String listName, @NonNull final List<FavoriteStation> stations) {
+            final String existing = findKey(listName);
+            final String key = existing != null ? existing : listName;
+            final List<FavoriteStation> copy = new ArrayList<>(stations.size());
+            for (final FavoriteStation station : stations) {
+                copy.add(new FavoriteStation(station.getFrequency(), station.getTitle()));
+            }
+            lists.put(key, copy);
+        }
+
+        @Override
+        public void createList(@NonNull final String name) {
+            if (findKey(name) == null) {
+                lists.put(name, new ArrayList<>());
+            }
+        }
+
+        @Override
+        public boolean renameList(@NonNull final String oldName, @NonNull final String newName) {
+            final String key = findKey(oldName);
+            if (key == null) {
+                return false;
+            }
+            final List<FavoriteStation> items = lists.remove(key);
+            lists.put(newName, items);
+            return true;
+        }
+
+        @Override
+        public boolean deleteList(@NonNull final String name) {
+            final String key = findKey(name);
+            if (key == null) {
+                return false;
+            }
+            lists.remove(key);
+            return true;
         }
     }
 

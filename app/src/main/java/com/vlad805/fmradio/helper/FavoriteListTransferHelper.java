@@ -68,10 +68,11 @@ public final class FavoriteListTransferHelper {
 
 	@NonNull
 	public static Intent createExportSingleIntent(@NonNull final String listName) {
+		final String safeName = FavoriteController.sanitizeExportFilename(listName);
 		return new Intent(Intent.ACTION_CREATE_DOCUMENT)
 				.addCategory(Intent.CATEGORY_OPENABLE)
 				.setType("application/json")
-				.putExtra(Intent.EXTRA_TITLE, listName + ".json");
+				.putExtra(Intent.EXTRA_TITLE, safeName + ".json");
 	}
 
 	@NonNull

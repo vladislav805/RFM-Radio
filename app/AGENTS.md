@@ -13,7 +13,7 @@ Debug application id: `com.vlad805.fmradio.dev`.
 | (root) | `C.java` — `RecordFormat` and `Config` constants; `Storage` — typed `SharedPreferences` wrapper, `Storage.Key`, defaults |
 | `activity/` | `MainActivity` (entry, gates), `OnboardingActivity` (first-launch 3-step wizard: root, `fmbin --probe`, permissions), `SettingsActivity`, `AboutActivity`, `RecordingsActivity`, `RecordingDeleteActivity`, `StartupBlockedActivity` |
 | `recordings/` | `RecordingsRepository`, `RecordingItem`, `DirectoryListing`, `RecordingsAdapter`, `RecordingPlayerController`, `RecordingPlaybackService`, `RecordingAudioPlayer`, `OggOpusDecoder` (JNI), `RecordingTunerBinder`, `trim/` (`WavTrimmer`, `Mp3Trimmer`, `OpusTrimmer`, `RecordingTrimmer`), `export/` (`RecordingVideoExporter`, `EglSurfaceRenderer`) |
-| `controller/` | `RadioServiceController` (local binder contract), `RadioClient` (`ServiceConnection` wrapper + command queue), `StateListener`, `EventListener`, `FavoriteController` (in-process singleton), `RadioState` (pure reducers + `SET_*` masks), `TunerStatus` |
+| `controller/` | `RadioServiceController` (local binder contract), `RadioClient` (`ServiceConnection` wrapper + command queue), `StateListener`, `EventListener`, `FavoriteController` (in-process singleton), `FavoritesStore`, `FavoritesDatabase` (SQLite), `RadioState` (pure reducers + `SET_*` masks), `TunerStatus` |
 | `service/` | `FMService` — the orchestrator (`LocalBinder` + external `ACTION_*` entry points); `FMNotificationManager` — notification channels and playback/recording presentation |
 | `service/audio/` | `AudioOutput`, `AudioSelection`, `AudioLifecycle`, `RoutedAudioPolicy`, `QualcommRoutedAudio`, `SamsungS610Audio`, `AudioService` (abstract), `RoutingAudioService` (API ≥ 26), `LightAudioService` |
 | `service/fm/` | Contract: `FMEventCallback` (typed), `RadioStatePatch`, `RecordError` |
@@ -173,14 +173,19 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 
 ## Favorites
 
-- JSON files at `getExternalFilesDir()/favorites/<name>.json`; the current
-  list name lives in `SharedPreferences`. No SQLite.
-- `FavoriteController` (in-process singleton via `FavoriteController.get(context)`,
-  extends `JSONFile<FavoriteFile>`): `OnFavoritesChangeListener`
-  (`CopyOnWriteArraySet`), cached `getFavoriteTitle(int kHz)`,
-  `replaceCurrentListStations(List<FavoriteStation>)`, rename/remove (never for
-  `default`), import (JSON/ZIP, 1 MB limit, name sanitizing), export (single
-  list or ZIP).
+- Stored in SQLite (`favorites.db` via `FavoritesDatabase` implementing
+  `FavoritesStore`): tables `favorite_list` (`id`, `name UNIQUE COLLATE NOCASE`)
+  and `favorite_station` (`id`, `list_id` with `ON DELETE CASCADE`, `frequency`,
+  `title`, `position`). Current list name lives in `SharedPreferences`.
+- On startup, `FavoriteController` migrates any leftover JSON files from
+  `<externalFilesDir>/favorites/*.json` into SQLite and deletes the migrated
+  `.json` files.
+- `FavoriteController` (in-process singleton via `FavoriteController.get(context)`):
+  `OnFavoritesChangeListener` (`CopyOnWriteArraySet`), cached
+  `getFavoriteTitle(int kHz)`, `replaceCurrentListStations(List<FavoriteStation>)`,
+  arbitrary non-empty list names (spaces/Unicode/slashes allowed, no control chars,
+  max 64 chars), rename/remove (never for `default`), JSON/ZIP import (1 MB limit)
+  and export (with filename sanitization).
 - `MainActivity`, `FavoritesView`, `FavoriteListsBottomSheet`, and `FMService`
   all share `FavoriteController.get(...)` and subscribe to changes directly.
 - `FavoritesRecyclerView` delegates station selection and add-current-station
@@ -234,8 +239,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `RoutingAudioServiceTest`, `SamsungS610AudioTest`, `PcmFormatTest`,
   `PcmRecorderSessionTest`, `RfmMetadataCodecTest`, `WaveformAccumulatorTest`,
   `RecordingMetadataIOTest`, `RecordingStorageTest`, `NativeTunerProbeTest`.
-- Remaining leftovers: `service/streaming/` (empty) and `FavoriteStation`'s JSON constructor defaults frequency to 108100 (outside
-  the EU band).
+- Remaining leftovers: `service/streaming/` (empty).
 
 ## Critical Android Bridge Traps
 
