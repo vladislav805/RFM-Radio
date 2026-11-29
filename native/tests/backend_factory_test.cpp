@@ -10,9 +10,12 @@ TEST(BackendFactoryTest, AllowsQualcommV4l2FamilyNames) {
     EXPECT_TRUE(is_qualcomm_v4l2_driver_name("radio-tavarua"));
     EXPECT_TRUE(is_qualcomm_v4l2_driver_name("RADIO-IRIS\n"));
     EXPECT_TRUE(is_qualcomm_v4l2_driver_name("qcom-tavarua-fm"));
+    EXPECT_TRUE(is_qualcomm_v4l2_driver_name("rtc6226"));
+    EXPECT_TRUE(is_qualcomm_v4l2_driver_name("RTC6226 FM Radio\n"));
 
     EXPECT_EQ(classify_backend_kind("radio-iris", true, false), BackendKind::kV4l2Qcom);
     EXPECT_EQ(classify_backend_kind("radio-tavarua", true, true), BackendKind::kV4l2Qcom);
+    EXPECT_EQ(classify_backend_kind("rtc6226", true, false), BackendKind::kV4l2Qcom);
 }
 
 TEST(BackendFactoryTest, AllowsSamsungS610DriverName) {

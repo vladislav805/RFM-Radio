@@ -130,11 +130,6 @@ int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int ind
         log("v4l2", "VIDIOC_DQBUF returned ENOTTY; using RTC6226 FIFO read() transport");
     }
 
-    if (!rtc6226_read_fallback_) {
-        errno = ENOTTY;
-        return -1;
-    }
-
     // The driver can copy up to STD_BUF_SIZE (256 bytes) regardless of the FIFO
     // selector passed as count. Never pass a smaller caller-owned stack buffer.
     uint8_t staging[kRtc6226MaxReadBytes] = {};
