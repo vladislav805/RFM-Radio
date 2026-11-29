@@ -122,9 +122,9 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
             final String fmStatus = enabled ? mParameterSink.getParameters("fm_status") : null;
             logDebug("applyRoute: fm_status=" + fmStatus);
 
-            // The tested Sony PAL path can interrupt FM loopback and reset fm_volume
-            // during an output change. Mute before either framework or PAL routing,
-            // then restore the output-specific music gain before unmuting.
+            // On the tested SO-54C, output changes have interrupted FM playback and
+            // caused the FM gain to need restoration. Keep PAL FM muted across the
+            // framework/PAL hand-off, then restore this output's music gain before unmuting.
             sendAudioParameter("fm_mute", 1);
             mFrameworkRouteSink.applyFrameworkRoute(output);
 
@@ -245,8 +245,11 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     }
 
     private static boolean isSonyQualcommDevice() {
+        // Only SO-54C has been verified so far. Keep other Sony Qualcomm models on
+        // the generic path until their PAL routing behavior has been tested.
         return "Sony".equalsIgnoreCase(Build.MANUFACTURER)
-                && "qcom".equalsIgnoreCase(Build.HARDWARE);
+                && "qcom".equalsIgnoreCase(Build.HARDWARE)
+                && "SO-54C".equalsIgnoreCase(Build.MODEL);
     }
 
     private static ParameterSink createParameterSink(final AudioManager audioManager) {
