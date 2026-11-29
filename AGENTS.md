@@ -69,6 +69,7 @@ separate local directory outside this repository:
   (legacy V4L2 usage; a second local checkout is used for HAL work)
 - https://github.com/sethsong90/vendor_qcom — Qualcomm vendor trees
 - https://github.com/LineageOS/android_hardware_samsung_slsi_fm — LineageOS Samsung SLSI FM HAL (Exynos S610)
+- https://github.com/LineageOS/android_hardware_qcom_audio-ar — LineageOS Qualcomm AudioReach PAL Audio HAL (`hal/audio_extn/FM.cpp`: `handle_fm`, `fm_routing`, `fm_mute`, `fm_volume`)
 
 Do not scan, search, or read these repositories unless the user explicitly
 requests it and points to their location. The deep references already cite

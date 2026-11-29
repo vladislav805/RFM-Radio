@@ -11,6 +11,7 @@
 * [vendor_qcom_opensource_fm - jni/android_hardware_fm.cpp](https://gerrit.pixelexperience.org/plugins/gitiles/vendor_qcom_opensource_fm-commonsys/+/d8b9c56644875bd4180a345c2a67a2d28216c9f6/jni/android_hardware_fm.cpp)
 * [vendor_qcom_opensource_fm - qcom/fmradio/FmReceiver.java](https://gerrit.pixelexperience.org/plugins/gitiles/vendor_qcom_opensource_fm-commonsys/+/d8b9c56644875bd4180a345c2a67a2d28216c9f6/qcom/fmradio/FmReceiver.java)
 * [SivanLiu/VivoFramework - qcom/fmradio/FmReceiver.java](https://github.com/SivanLiu/VivoFramework/blob/master/Vivo_y93/src/main/java/qcom/fmradio/FmReceiver.java)
+* [Qualcomm AudioReach PAL FM audio routing (`handle_fm`, `fm_routing`, `fm_mute`) - hal/audio_extn/FM.cpp](https://github.com/LineageOS/android_hardware_qcom_audio-ar/blob/lineage-22.2/hal/audio_extn/FM.cpp)
 
 ### Qualcomm Cherokee RDS events
 
