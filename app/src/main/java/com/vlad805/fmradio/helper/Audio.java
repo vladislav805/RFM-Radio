@@ -55,6 +55,19 @@ public class Audio {
         return getForceUse() == FORCE_SPEAKER;
     }
 
+    /**
+     * Queries the current FOR_MEDIA speaker state, or returns {@code null} when
+     * {@code AudioSystem.getForceUse} is unavailable (e.g. blocked by hidden API
+     * restrictions on Android 9+ with targetSdk >= 28).
+     */
+    public static Boolean queryForceSpeakerState() {
+        final int state = getForceUse();
+        if (state < 0) {
+            return null;
+        }
+        return state == FORCE_SPEAKER;
+    }
+
     public static void toggleThroughSpeaker(final boolean enableSpeaker) {
         if (enableSpeaker) {
             setForceUse(FORCE_SPEAKER);

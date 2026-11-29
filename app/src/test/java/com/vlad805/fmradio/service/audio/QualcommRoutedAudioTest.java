@@ -112,12 +112,12 @@ public class QualcommRoutedAudioTest {
                 false
         );
 
-        assertEquals(AudioOutput.HEADPHONES, policy.getOutput(AudioOutput.SPEAKER));
+        assertEquals(AudioOutput.HEADPHONES, policy.getOutput(AudioOutput.HEADPHONES));
 
         policy.applyRoute(true, AudioOutput.SPEAKER, false);
         policy.afterOutputChanged(AudioOutput.SPEAKER);
 
-        assertEquals(AudioOutput.SPEAKER, policy.getOutput(AudioOutput.HEADPHONES));
+        assertEquals(AudioOutput.SPEAKER, policy.getOutput(AudioOutput.SPEAKER));
         final int speakerFmRoute = DEVICE_OUT_SPEAKER | DEVICE_OUT_FM;
         assertEquals(
                 Arrays.asList(
@@ -376,6 +376,43 @@ public class QualcommRoutedAudioTest {
         sinks.events.clear();
         policy.onMusicVolumeChanged(AudioOutput.HEADPHONES);
         assertEquals(Arrays.asList("gain:4", "param:fm_volume=0.25"), sinks.events);
+    }
+
+    @Test
+    public void getOutputFallsBackToRequestedOutputWhenForceUseQueryUnavailable() {
+        final FakeSinks sinks = new FakeSinks();
+        final QualcommRoutedAudio.ForceUseSink unavailableForceUse = new QualcommRoutedAudio.ForceUseSink() {
+            @Override
+            public boolean isForceSpeakerNow() {
+                return false;
+            }
+
+            @Override
+            public Boolean queryForceSpeakerState() {
+                return null;
+            }
+
+            @Override
+            public void setForceSpeaker(final boolean enabled) {
+                sinks.events.add("forceUse:" + enabled);
+            }
+        };
+
+        final QualcommRoutedAudio policy = new QualcommRoutedAudio(
+                sinks.parameters,
+                sinks.frameworkRoute,
+                unavailableForceUse,
+                sinks.volumeGain,
+                sinks.refreshRoute,
+                true,
+                DEVICE_OUT_FM,
+                DEVICE_OUT_SPEAKER,
+                DEVICE_OUT_WIRED_HEADSET,
+                false
+        );
+
+        assertEquals(AudioOutput.SPEAKER, policy.getOutput(AudioOutput.SPEAKER));
+        assertEquals(AudioOutput.HEADPHONES, policy.getOutput(AudioOutput.HEADPHONES));
     }
 
     @Test

@@ -291,11 +291,14 @@ public class RadioWidgetProvider extends AppWidgetProvider {
                 PendingIntent.getActivity(context, 400, openApp, PENDING_FLAGS)
         );
 
-        // Power toggle
+        // Power toggle (use foreground service PendingIntent on API 26+ when starting from background)
         final Intent toggleIntent = new Intent(context, FMService.class).setAction(FMService.ACTION_TOGGLE);
+        final PendingIntent togglePendingIntent = (!active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                ? PendingIntent.getForegroundService(context, 401, toggleIntent, PENDING_FLAGS)
+                : PendingIntent.getService(context, 401, toggleIntent, PENDING_FLAGS);
         views.setOnClickPendingIntent(
                 R.id.widget_btn_power,
-                PendingIntent.getService(context, 401, toggleIntent, PENDING_FLAGS)
+                togglePendingIntent
         );
 
         // Seek prev / next (present in 4x1 layout)

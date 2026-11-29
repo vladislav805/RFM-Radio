@@ -28,6 +28,10 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     interface ForceUseSink {
         boolean isForceSpeakerNow();
 
+        default Boolean queryForceSpeakerState() {
+            return isForceSpeakerNow();
+        }
+
         void setForceSpeaker(boolean enabled);
     }
 
@@ -209,9 +213,9 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
 
     @Override
     public AudioOutput getOutput(final AudioOutput requestedOutput) {
-        if (mUseForceUse) {
-            return mForceUseSink.isForceSpeakerNow() ? AudioOutput.SPEAKER : AudioOutput.HEADPHONES;
-        }
+        // On Android 10+, AudioSystem.setForceUse(FOR_MEDIA) fails with EPERM while
+        // getForceUse() still returns FORCE_NONE (0). Routed FM output is driven by
+        // fm_routing/handle_fm, so requestedOutput is the authoritative active route.
         return requestedOutput;
     }
 
@@ -357,6 +361,11 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
             @Override
             public boolean isForceSpeakerNow() {
                 return Audio.isForceSpeakerNow();
+            }
+
+            @Override
+            public Boolean queryForceSpeakerState() {
+                return Audio.queryForceSpeakerState();
             }
 
             @Override

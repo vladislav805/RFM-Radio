@@ -46,6 +46,11 @@ public class LightAudioService extends AudioService {
 			}
 
 			@Override
+			public Boolean queryForceSpeakerState() {
+				return Audio.queryForceSpeakerState();
+			}
+
+			@Override
 			public void setForceSpeaker(final boolean enabled) {
 				Audio.toggleThroughSpeaker(enabled);
 			}
@@ -71,7 +76,10 @@ public class LightAudioService extends AudioService {
 	@Override
 	public AudioOutput getOutput() {
 		if (mUseForceUse) {
-			return mForceUseSink.isForceSpeakerNow() ? AudioOutput.SPEAKER : AudioOutput.HEADPHONES;
+			final Boolean forced = mForceUseSink.queryForceSpeakerState();
+			if (forced != null) {
+				return forced ? AudioOutput.SPEAKER : AudioOutput.HEADPHONES;
+			}
 		}
 		return mOutput;
 	}

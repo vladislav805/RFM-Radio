@@ -145,7 +145,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   routed capture, 44100 on loopback).
 - Notifications (`service/FMNotificationManager.java`): playback id 1027
   (MediaStyle, seek/stop/record/seek actions using `FMService.ACTION_*`;
-  `FMService` calls `startForeground(1027, notification)`), recording progress
+  `FMService` calls `ServiceCompat.startForeground(1027, notification, FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)`), recording progress
   id 1029, recorded-item (built from `RecordingResult`, with delete intent into
   `RecordingDeleteActivity`) id 1030 under tag `"recording:<uri|path>"`. Title:
   frequency | PS (if `notification_show_ps`) or favorite name (via
@@ -562,7 +562,7 @@ notification refresh (`notification_show_ps`), and pre-roll toggle.
 ## Build
 
 `app/build.gradle`: `applicationId` `com.vlad805.fmradio` (debug suffix
-`.dev`), minSdk 23, targetSdk 24, compileSdk 37, Java 11, ABI filters
+`.dev`), minSdk 23, targetSdk 34, compileSdk 37, Java 11, ABI filters
 `armeabi-v7a`/`arm64-v8a`, NDK `29.0.14033849`, CMake `3.22.1`.
 `externalNativeBuild` points at `src/main/cpp` (MP3 and Opus encoders). FM backend
 integration: task `buildFmbinNative` (Exec → `native/build.sh`) →
@@ -571,7 +571,8 @@ integration: task `buildFmbinNative` (Exec → `native/build.sh`) →
 flavor (`armv7` or `arm64`) filters the JNI libraries and excludes the other
 ABI’s `fmbin` from assets. Both release APKs share the application ID and
 version, use R8, and support signing through `ANDROID_RELEASE_*`. Permissions: `INTERNET`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`,
-`READ/WRITE_EXTERNAL_STORAGE`, `READ_PHONE_STATE`.
+`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`,
+`READ_MEDIA_AUDIO`, `READ/WRITE_EXTERNAL_STORAGE` (scoped by `maxSdkVersion`), `READ_PHONE_STATE`.
 
 ## JVM Unit Tests
 

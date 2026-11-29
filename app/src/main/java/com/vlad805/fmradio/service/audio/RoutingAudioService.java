@@ -23,6 +23,7 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.RequiresPermission;
+import androidx.core.content.ContextCompat;
 
 import com.vlad805.fmradio.service.fm.RecordError;
 import com.vlad805.fmradio.service.recording.IFMRecorder;
@@ -160,7 +161,12 @@ public class RoutingAudioService extends AudioService {
 		if (mVolumeListenerRegistered) {
 			return;
 		}
-		mContext.registerReceiver(mVolumeReceiver, new IntentFilter(ACTION_VOLUME_CHANGED));
+		ContextCompat.registerReceiver(
+				mContext,
+				mVolumeReceiver,
+				new IntentFilter(ACTION_VOLUME_CHANGED),
+				ContextCompat.RECEIVER_EXPORTED
+		);
 		mVolumeListenerRegistered = true;
 	}
 

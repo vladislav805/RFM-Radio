@@ -5,8 +5,10 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.media.AudioManager;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -14,6 +16,8 @@ import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.core.app.ServiceCompat;
+import androidx.core.content.ContextCompat;
 
 import com.vlad805.fmradio.BuildConfig;
 import com.vlad805.fmradio.C;
@@ -326,7 +330,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
         RecordingAudioPlayer.pauseActivePlayback();
         mSessionActive = true;
-        startService(new Intent(this, FMService.class).setAction(ACTION_START));
+        ContextCompat.startForegroundService(this, new Intent(this, FMService.class).setAction(ACTION_START));
+        updateNotification();
         mTunerDriver.prepareBinary();
     }
 
@@ -975,6 +980,9 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 recording
         );
 
-        startForeground(NOTIFICATION_ID, notification);
+        final int serviceType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                : 0;
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType);
     }
 }

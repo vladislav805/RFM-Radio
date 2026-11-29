@@ -30,8 +30,7 @@ android {
     defaultConfig {
         applicationId = appId
         minSdk = 23
-        //noinspection ExpiredTargetSdkVersion
-        targetSdk = 24
+        targetSdk = 34
         versionCode = versionMajor * 10000 + versionMinor * 100 + versionPatch
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
