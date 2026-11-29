@@ -12,13 +12,33 @@
 #include <linux/videodev2.h>
 #include <mutex>
 #include <pthread.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string>
+#include <unistd.h>
 
 namespace {
 
 constexpr int kEventThreadStopMaxAttempts = 100;
 constexpr unsigned int kEventThreadStopPollUs = 10000;
+constexpr uint32_t kRtc6226MaxReadBytes = 256;
+constexpr int kRtc6226EventPollTimeoutMs = 100;
+
+// RTC6226 read() uses the syscall count as a FIFO selector, not a byte limit.
+bool is_rtc6226_read_fifo_supported(int index) {
+    switch (index) {
+        case kTavaruaBufEvents:
+        case kTavaruaBufRtRds:
+        case kTavaruaBufPsRds:
+        case kTavaruaBufRawRds:
+        case kTavaruaBufAfList:
+        case kTavaruaBufRtPlus:
+        case kTavaruaBufErt:
+            return true;
+        default:
+            return false;
+    }
+}
 
 // Tavarua V4L2 event numbers emitted by the Qualcomm kernel driver.
 enum tavarua_evt_t {
@@ -60,7 +80,7 @@ void install_event_interrupt_signal_handler() {
 
 }  // namespace
 
-// Reads a V4L2 private buffer index via VIDIOC_DQBUF.
+// Reads a V4L2 private buffer index. RTC6226 switches to its FIFO-indexed read() ABI on ENOTTY.
 int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int index) {
     const int fd = fd_radio_.load();
     if (fd < 0 || buf == nullptr || buffer_size == 0) {
@@ -72,21 +92,107 @@ int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int ind
         return -1;
     }
 
-    struct v4l2_buffer v4l2_buf = {
-            .index = static_cast<uint32_t>(index),
-            .type = V4L2_BUF_TYPE_PRIVATE,
-            .memory = V4L2_MEMORY_USERPTR,
-            .m = { .userptr = reinterpret_cast<unsigned long>(buf) },
-            .length = buffer_size,
-    };
-
-    if (v4l2_ioctl(fd, VIDIOC_DQBUF, &v4l2_buf) < 0) {
-        const int saved_errno = errno;
-        log("v4l2", "read buffer index=0x%x failed, errno=%d (%s)", index, saved_errno, strerror(saved_errno));
+    if (rtc6226_device_ && !is_rtc6226_read_fifo_supported(index)) {
+        // In particular, SearchList is FIFO 0. read(fd, ..., 0) is rejected by VFS
+        // before the driver can inspect its FIFO selector, so do not fake support.
+        errno = EOPNOTSUPP;
+        log("v4l2", "RTC6226 FIFO index=%d is unsupported by read() transport", index);
         return -1;
     }
 
-    return static_cast<int32_t>(v4l2_buf.bytesused);
+    if (!rtc6226_read_fallback_) {
+        struct v4l2_buffer v4l2_buf = {
+                .index = static_cast<uint32_t>(index),
+                .type = V4L2_BUF_TYPE_PRIVATE,
+                .memory = V4L2_MEMORY_USERPTR,
+                .m = { .userptr = reinterpret_cast<unsigned long>(buf) },
+                .length = buffer_size,
+        };
+
+        if (v4l2_ioctl(fd, VIDIOC_DQBUF, &v4l2_buf) == 0) {
+            if (v4l2_buf.bytesused > buffer_size) {
+                errno = EMSGSIZE;
+                log("v4l2", "DQBUF bytesused=%u exceeds caller buffer=%u", v4l2_buf.bytesused, buffer_size);
+                return -1;
+            }
+            return static_cast<int32_t>(v4l2_buf.bytesused);
+        }
+
+        const int saved_errno = errno;
+        if (!rtc6226_device_ || saved_errno != ENOTTY) {
+            errno = saved_errno;
+            log("v4l2", "read buffer index=0x%x failed, errno=%d (%s)",
+                    index, saved_errno, strerror(saved_errno));
+            return -1;
+        }
+
+        rtc6226_read_fallback_ = true;
+        log("v4l2", "VIDIOC_DQBUF returned ENOTTY; using RTC6226 FIFO read() transport");
+    }
+
+    if (!rtc6226_read_fallback_) {
+        errno = ENOTTY;
+        return -1;
+    }
+
+    // The driver can copy up to STD_BUF_SIZE (256 bytes) regardless of the FIFO
+    // selector passed as count. Never pass a smaller caller-owned stack buffer.
+    uint8_t staging[kRtc6226MaxReadBytes] = {};
+
+    if (index == kTavaruaBufEvents) {
+        struct pollfd pfd = {
+                .fd = fd,
+                .events = POLLIN | POLLRDNORM,
+                .revents = 0,
+        };
+        const int ready = poll(&pfd, 1, kRtc6226EventPollTimeoutMs);
+        if (ready == 0) {
+            return 0;
+        }
+        if (ready < 0) {
+            const int saved_errno = errno;
+            if (saved_errno == EINTR && !thread_running_) {
+                errno = EINTR;
+                return -1;
+            }
+            if (saved_errno == EINTR) {
+                return 0;
+            }
+            errno = saved_errno;
+            log("v4l2", "RTC6226 event poll failed, errno=%d (%s)", saved_errno, strerror(saved_errno));
+            return -1;
+        }
+        if ((pfd.revents & (POLLIN | POLLRDNORM)) == 0) {
+            return 0;
+        }
+    }
+
+    const ssize_t bytes = read(fd, staging, static_cast<size_t>(index));
+    if (bytes < 0) {
+        const int saved_errno = errno;
+        if (saved_errno == EAGAIN || saved_errno == EWOULDBLOCK || saved_errno == EINTR) {
+            return 0;
+        }
+        errno = saved_errno;
+        log("v4l2", "RTC6226 FIFO read index=%d failed, errno=%d (%s)",
+                index, saved_errno, strerror(saved_errno));
+        return -1;
+    }
+
+    if (bytes == 0) {
+        return 0;
+    }
+
+    if (static_cast<size_t>(bytes) > sizeof(staging) || static_cast<uint32_t>(bytes) > buffer_size) {
+        errno = EMSGSIZE;
+        log("v4l2", "RTC6226 FIFO index=%d returned %zd bytes for caller buffer=%u",
+                index, bytes, buffer_size);
+        return -1;
+    }
+
+    std::memcpy(buf, staging, static_cast<size_t>(bytes));
+    log("v4l2", "RTC6226 FIFO read index=%d bytes=%zd", index, bytes);
+    return static_cast<int32_t>(bytes);
 }
 
 // Extracts Program Service payload from V4L2 buffer.
@@ -95,7 +201,7 @@ int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int ind
 // https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/24ea5efc315593a2c4fadd39df307b78def02faa/include/uapi/media/radio-iris.h#L461-L470
 // https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/24ea5efc315593a2c4fadd39df307b78def02faa/drivers/media/radio/radio-iris.c#L2915-L2923
 bool V4l2QcomBackend::extract_program_service(fm_rds_storage *storage) {
-    uint8_t buf[64] = {0};
+    uint8_t buf[kRtc6226MaxReadBytes] = {0};
     int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufPsRds);
 
     if (bytes < kRdsTextHeaderSize) {
@@ -125,7 +231,7 @@ bool V4l2QcomBackend::extract_program_service(fm_rds_storage *storage) {
 // The Mi A1 driver copies the RadioText A/B flag into RT buffer byte [4].
 // https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/24ea5efc315593a2c4fadd39df307b78def02faa/drivers/media/radio/radio-iris.c#L2950-L2959
 bool V4l2QcomBackend::extract_radio_text(fm_rds_storage *storage) {
-    uint8_t buf[128] = {0};
+    uint8_t buf[kRtc6226MaxReadBytes] = {0};
     int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufRtRds);
 
     if (bytes < kRdsTextHeaderSize) {
@@ -177,7 +283,7 @@ bool V4l2QcomBackend::extract_raw_rds() {
 
 // Extracts RT+ payload from V4L2 buffer.
 bool V4l2QcomBackend::extract_rt_plus() {
-    uint8_t buf[32] = {0};
+    uint8_t buf[kRtc6226MaxReadBytes] = {0};
     const int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufRtPlus);
 
     if (bytes <= 1) {
@@ -235,7 +341,7 @@ bool V4l2QcomBackend::extract_ert() {
 
 // Extracts Alternative Frequencies list from V4L2 buffer.
 uint8_t V4l2QcomBackend::extract_rds_af_list(uint32_t *frequencies) {
-    uint8_t buf[0xff];
+    uint8_t buf[kRtc6226MaxReadBytes] = {};
     const int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufAfList);
 
     if (bytes < 7) {
@@ -332,7 +438,7 @@ void V4l2QcomBackend::event_thread() {
     pthread_sigmask(SIG_UNBLOCK, &unblock_set, nullptr);
 
     log("event", "interrupt thread started");
-    uint8_t buf[128] = {0};
+    uint8_t buf[kRtc6226MaxReadBytes] = {0};
 
     while (thread_running_) {
         int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufEvents);
@@ -356,6 +462,11 @@ void V4l2QcomBackend::event_thread() {
                 }
 
                 case TAVARUA_EVT_RADIO_DISABLED: {
+                    if (rtc6226_device_ && !power_on_completed_) {
+                        // RTC6226 can emit a stale disabled event before its first RADIO_READY.
+                        log("event", "ignoring RTC6226 RADIO_DISABLED before initial RADIO_READY");
+                        break;
+                    }
                     log("event", "FM disabled");
                     {
                         std::lock_guard<std::mutex> lock(state_lock_);
