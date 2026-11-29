@@ -45,6 +45,7 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     private final int mDeviceOutSpeaker;
     private final int mDeviceOutWiredHeadset;
     private final boolean mUseSonyPalSequence;
+    private AudioOutput mSonyForceUseOutputInRoute;
 
     public QualcommRoutedAudio(
             final AudioManager audioManager,
@@ -120,29 +121,37 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
                 + " routeDevice=" + routeDevice + " deviceOutFm=" + mDeviceOutFm + " route=" + route);
         if (mUseSonyPalSequence) {
             final String fmStatus = enabled ? mParameterSink.getParameters("fm_status") : null;
+            final boolean fmAlreadyActive = isFmStatusActive(fmStatus);
             logDebug("applyRoute: fm_status=" + fmStatus);
 
-            // On the tested SO-54C, output changes have interrupted FM playback and
-            // caused the FM gain to need restoration. Keep PAL FM muted across the
-            // framework/PAL hand-off, then restore this output's music gain before unmuting.
+            // The SO-54C stock trace keeps handle_fm active during output changes
+            // and changes only fm_routing. fm_mute is an additional RFM guard around
+            // the framework/PAL hand-off; it is not claimed to be a stock Sony command.
             sendAudioParameter("fm_mute", 1);
             mFrameworkRouteSink.applyFrameworkRoute(output);
 
             if (enabled) {
-                if (fmStatus != null && fmStatus.contains("1")) {
-                    // Preserve the active-loopback reset while the Sony path is muted.
-                    final int resetRoute = mDeviceOutWiredHeadset | mDeviceOutFm;
-                    logDebug("applyRoute: resetting active Sony FM loopback via fm_routing=" + resetRoute);
-                    sendAudioParameter("fm_routing", resetRoute);
+                if (mUseForceUse) {
+                    // Apply Android's speaker override before the FM route is unmuted.
+                    mForceUseSink.setForceSpeaker(speaker);
+                    mSonyForceUseOutputInRoute = output;
                 }
-                sendAudioParameter("fm_routing", route);
-                sendAudioParameter("handle_fm", route);
+
+                if (fmAlreadyActive) {
+                    // Keep the existing FM use case alive; switch only its output device.
+                    sendAudioParameter("fm_routing", route);
+                } else {
+                    // handle_fm establishes the FM use case on initial activation.
+                    sendAudioParameter("handle_fm", route);
+                }
+
+                // PAL may not retain the selected stream gain across a route hand-off.
                 applyVolume(volumeDeviceType);
                 sendAudioParameter("fm_mute", 0);
             } else {
-                // Keep FM muted while detaching it from the selected output.
-                sendAudioParameter("fm_routing", route);
-                sendAudioParameter("handle_fm", route);
+                // Match the stock stop lifecycle: clear the FM use case with handle_fm.
+                mSonyForceUseOutputInRoute = null;
+                sendAudioParameter("handle_fm", routeDevice);
             }
             return;
         }
@@ -197,7 +206,13 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     public void afterOutputChanged(final AudioOutput output) {
         mRefreshAudioRoute.run();
         if (mUseForceUse) {
-            mForceUseSink.setForceSpeaker(output == AudioOutput.SPEAKER);
+            if (mUseSonyPalSequence && mSonyForceUseOutputInRoute == output) {
+                // Force-use was already changed inside applyRoute, while FM was muted.
+                mSonyForceUseOutputInRoute = null;
+            } else {
+                mForceUseSink.setForceSpeaker(output == AudioOutput.SPEAKER);
+                mSonyForceUseOutputInRoute = null;
+            }
         }
     }
 
@@ -242,6 +257,21 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         } catch (RuntimeException ignored) {
             // Host JVM unit tests run against unmocked android.util.Log stubs.
         }
+    }
+
+    private static boolean isFmStatusActive(final String parameters) {
+        if (parameters == null) {
+            return false;
+        }
+        for (final String entry : parameters.split(";")) {
+            final int separator = entry.indexOf('=');
+            if (separator > 0
+                    && "fm_status".equals(entry.substring(0, separator).trim())
+                    && "1".equals(entry.substring(separator + 1).trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isSonyQualcommDevice() {
