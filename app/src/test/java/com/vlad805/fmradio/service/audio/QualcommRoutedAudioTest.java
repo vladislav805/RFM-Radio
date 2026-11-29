@@ -239,9 +239,9 @@ public class QualcommRoutedAudioTest {
         final int speakerFmRoute = DEVICE_OUT_SPEAKER | DEVICE_OUT_FM;
         assertEquals(
                 Arrays.asList(
-                        "framework:SPEAKER",
                         "get:fm_status",
                         "param:fm_mute=1",
+                        "framework:SPEAKER",
                         "param:fm_routing=" + headsetFmRoute,
                         "param:fm_routing=" + speakerFmRoute,
                         "param:handle_fm=" + speakerFmRoute,
@@ -273,8 +273,8 @@ public class QualcommRoutedAudioTest {
 
         assertEquals(
                 Arrays.asList(
-                        "framework:HEADPHONES",
                         "param:fm_mute=1",
+                        "framework:HEADPHONES",
                         "param:fm_routing=" + DEVICE_OUT_WIRED_HEADSET,
                         "param:handle_fm=" + DEVICE_OUT_WIRED_HEADSET
                 ),
