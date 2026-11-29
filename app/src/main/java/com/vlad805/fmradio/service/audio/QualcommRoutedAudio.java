@@ -44,6 +44,8 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     private final int mDeviceOutFm;
     private final int mDeviceOutSpeaker;
     private final int mDeviceOutWiredHeadset;
+    private final boolean mUseSonyPalSequence;
+    private AudioOutput mSonyForceUseOutputInRoute;
 
     public QualcommRoutedAudio(
             final AudioManager audioManager,
@@ -74,6 +76,32 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
             final int deviceOutSpeaker,
             final int deviceOutWiredHeadset
     ) {
+        this(
+                parameterSink,
+                frameworkRouteSink,
+                forceUseSink,
+                volumeGainProvider,
+                refreshAudioRoute,
+                useForceUse,
+                deviceOutFm,
+                deviceOutSpeaker,
+                deviceOutWiredHeadset,
+                isSonyQualcommDevice()
+        );
+    }
+
+    QualcommRoutedAudio(
+            final ParameterSink parameterSink,
+            final FrameworkRouteSink frameworkRouteSink,
+            final ForceUseSink forceUseSink,
+            final VolumeGainProvider volumeGainProvider,
+            final Runnable refreshAudioRoute,
+            final boolean useForceUse,
+            final int deviceOutFm,
+            final int deviceOutSpeaker,
+            final int deviceOutWiredHeadset,
+            final boolean useSonyPalSequence
+    ) {
         mParameterSink = parameterSink;
         mFrameworkRouteSink = frameworkRouteSink;
         mForceUseSink = forceUseSink;
@@ -83,6 +111,7 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         mDeviceOutFm = deviceOutFm;
         mDeviceOutSpeaker = deviceOutSpeaker;
         mDeviceOutWiredHeadset = deviceOutWiredHeadset;
+        mUseSonyPalSequence = useSonyPalSequence;
     }
 
     @Override
@@ -100,6 +129,48 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         final int route = enabled ? (routeDevice | mDeviceOutFm) : routeDevice;
         logDebug("applyRoute: enable=" + enabled + " output=" + output
                 + " routeDevice=" + routeDevice + " deviceOutFm=" + mDeviceOutFm + " route=" + route);
+
+        if (mUseSonyPalSequence) {
+            final String fmStatus = enabled ? mParameterSink.getParameters("fm_status") : null;
+            final boolean fmAlreadyActive = isFmStatusActive(fmStatus);
+            logDebug("applyRoute: fm_status=" + fmStatus);
+
+            // The SO-54C stock trace keeps handle_fm active during output changes
+            // and changes only fm_routing. The captured stock route switch also toggles
+            // Slimbus, but this V4L2_QCOM backend has no verified Slimbus operation.
+            // RFM therefore uses fm_mute as a separate guard across the framework/PAL
+            // hand-off, then restores the selected output's gain before unmuting.
+            sendAudioParameter("fm_mute", 1);
+            mFrameworkRouteSink.applyFrameworkRoute(output);
+
+            if (enabled) {
+                if (mUseForceUse) {
+                    // Apply Android's speaker override before the FM route is unmuted.
+                    mForceUseSink.setForceSpeaker(speaker);
+                    mSonyForceUseOutputInRoute = output;
+                }
+
+                if (fmAlreadyActive) {
+                    // Keep the existing FM use case alive; switch only its output device.
+                    sendAudioParameter("fm_routing", route);
+                } else {
+                    // handle_fm establishes the FM use case on initial activation.
+                    sendAudioParameter("handle_fm", route);
+                }
+
+                // PAL may not retain the selected stream gain across a route hand-off.
+                applyVolume(volumeDeviceType);
+                sendAudioParameter("fm_mute", 0);
+            } else {
+                // Match the stock stop lifecycle: clear the FM use case with handle_fm.
+                mSonyForceUseOutputInRoute = null;
+                sendAudioParameter("handle_fm", routeDevice);
+            }
+
+            return;
+        }
+
+        // Preserve the existing framework-first behavior on non-Sony devices.
         mFrameworkRouteSink.applyFrameworkRoute(output);
 
         if (enabled) {
@@ -148,7 +219,13 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     public void afterOutputChanged(final AudioOutput output) {
         mRefreshAudioRoute.run();
         if (mUseForceUse) {
-            mForceUseSink.setForceSpeaker(output == AudioOutput.SPEAKER);
+            if (mUseSonyPalSequence && mSonyForceUseOutputInRoute == output) {
+                // Force-use was already changed inside applyRoute, while FM was muted.
+                mSonyForceUseOutputInRoute = null;
+            } else {
+                mForceUseSink.setForceSpeaker(output == AudioOutput.SPEAKER);
+                mSonyForceUseOutputInRoute = null;
+            }
         }
     }
 
@@ -193,6 +270,43 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         } catch (RuntimeException ignored) {
             // Host JVM unit tests run against unmocked android.util.Log stubs.
         }
+    }
+
+    static boolean isFmStatusActive(final String parameters) {
+        if (parameters == null) {
+            return false;
+        }
+
+        for (final String entry : parameters.split(";")) {
+            final int separator = entry.indexOf('=');
+            if (
+                    separator > 0 &&
+                    "fm_status".equals(entry.substring(0, separator).trim()) &&
+                    "1".equals(entry.substring(separator + 1).trim())
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static boolean isSonyQualcommDevice() {
+        return isVerifiedSonyQualcommModel(Build.MANUFACTURER, Build.HARDWARE, Build.MODEL);
+    }
+
+    static boolean isVerifiedSonyQualcommModel(
+            final String manufacturer,
+            final String hardware,
+            final String model
+    ) {
+        // Only SO-54C has been verified so far. Keep other Sony Qualcomm models on
+        // the generic path until their PAL routing behavior has been tested.
+        return (
+                "Sony".equalsIgnoreCase(manufacturer) &&
+                "qcom".equalsIgnoreCase(hardware) &&
+                "SO-54C".equalsIgnoreCase(model)
+        );
     }
 
     private static ParameterSink createParameterSink(final AudioManager audioManager) {

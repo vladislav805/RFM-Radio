@@ -9,6 +9,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class QualcommRoutedAudioTest {
     private static final int DEVICE_OUT_FM = 0x100000;
@@ -73,7 +74,8 @@ public class QualcommRoutedAudioTest {
                 false,
                 DEVICE_OUT_FM,
                 DEVICE_OUT_SPEAKER,
-                DEVICE_OUT_WIRED_HEADSET
+                DEVICE_OUT_WIRED_HEADSET,
+                false
         );
 
         policy.applyRoute(true, AudioOutput.HEADPHONES, true);
@@ -106,7 +108,8 @@ public class QualcommRoutedAudioTest {
                 true,
                 DEVICE_OUT_FM,
                 DEVICE_OUT_SPEAKER,
-                DEVICE_OUT_WIRED_HEADSET
+                DEVICE_OUT_WIRED_HEADSET,
+                false
         );
 
         assertEquals(AudioOutput.HEADPHONES, policy.getOutput(AudioOutput.SPEAKER));
@@ -141,7 +144,8 @@ public class QualcommRoutedAudioTest {
                 false,
                 DEVICE_OUT_FM,
                 DEVICE_OUT_SPEAKER,
-                DEVICE_OUT_WIRED_HEADSET
+                DEVICE_OUT_WIRED_HEADSET,
+                false
         );
 
         assertEquals(AudioOutput.HEADPHONES, policy.getOutput(AudioOutput.HEADPHONES));
@@ -177,7 +181,8 @@ public class QualcommRoutedAudioTest {
                 false,
                 DEVICE_OUT_FM,
                 DEVICE_OUT_SPEAKER,
-                DEVICE_OUT_WIRED_HEADSET
+                DEVICE_OUT_WIRED_HEADSET,
+                false
         );
 
         policy.applyRoute(false, AudioOutput.SPEAKER, false);
@@ -211,6 +216,144 @@ public class QualcommRoutedAudioTest {
     }
 
     @Test
+    public void sonyPalWorkaroundIsScopedToVerifiedDeviceModel() {
+        assertTrue(QualcommRoutedAudio.isVerifiedSonyQualcommModel("Sony", "qcom", "SO-54C"));
+        assertTrue(QualcommRoutedAudio.isVerifiedSonyQualcommModel("sony", "QCOM", "so-54c"));
+        assertFalse(QualcommRoutedAudio.isVerifiedSonyQualcommModel("Sony", "qcom", "XQ-CQ54"));
+        assertFalse(QualcommRoutedAudio.isVerifiedSonyQualcommModel("Google", "qcom", "SO-54C"));
+        assertFalse(QualcommRoutedAudio.isVerifiedSonyQualcommModel("Sony", "mtk", "SO-54C"));
+    }
+
+    @Test
+    public void sonyFmStatusParserMatchesOnlyTheActiveValue() {
+        assertTrue(QualcommRoutedAudio.isFmStatusActive("fm_status=1"));
+        assertTrue(QualcommRoutedAudio.isFmStatusActive("other=0;fm_status=1"));
+        assertFalse(QualcommRoutedAudio.isFmStatusActive("fm_status=0"));
+        assertFalse(QualcommRoutedAudio.isFmStatusActive("fm_status=10"));
+        assertFalse(QualcommRoutedAudio.isFmStatusActive("other=1"));
+        assertFalse(QualcommRoutedAudio.isFmStatusActive(null));
+    }
+
+    @Test
+    public void sonyInitialRouteStartsFmUseCaseAfterSelectingFrameworkOutput() {
+        final FakeSinks sinks = new FakeSinks();
+        sinks.fmStatus = "fm_status=0";
+        sinks.gain = 0.25f;
+
+        final QualcommRoutedAudio policy = new QualcommRoutedAudio(
+                sinks.parameters,
+                sinks.frameworkRoute,
+                sinks.forceUse,
+                sinks.volumeGain,
+                () -> {},
+                false,
+                DEVICE_OUT_FM,
+                DEVICE_OUT_SPEAKER,
+                DEVICE_OUT_WIRED_HEADSET,
+                true
+        );
+
+        policy.applyRoute(true, AudioOutput.HEADPHONES, true);
+
+        assertEquals(
+                Arrays.asList(
+                        "get:fm_status",
+                        "param:fm_mute=1",
+                        "framework:HEADPHONES",
+                        "param:handle_fm=" + (DEVICE_OUT_WIRED_HEADSET | DEVICE_OUT_FM),
+                        "gain:4",
+                        "param:fm_volume=0.25",
+                        "param:fm_mute=0"
+                ),
+                sinks.events
+        );
+    }
+
+    @Test
+    public void sonyActiveOutputChangesOnlyUpdateFmRoutingInBothDirections() {
+        final FakeSinks sinks = new FakeSinks();
+        sinks.fmStatus = "fm_status=1";
+        sinks.gain = 0.25f;
+
+        final QualcommRoutedAudio policy = new QualcommRoutedAudio(
+                sinks.parameters,
+                sinks.frameworkRoute,
+                sinks.forceUse,
+                sinks.volumeGain,
+                () -> {},
+                true,
+                DEVICE_OUT_FM,
+                DEVICE_OUT_SPEAKER,
+                DEVICE_OUT_WIRED_HEADSET,
+                true
+        );
+
+        final int speakerFmRoute = DEVICE_OUT_SPEAKER | DEVICE_OUT_FM;
+        final int headsetFmRoute = DEVICE_OUT_WIRED_HEADSET | DEVICE_OUT_FM;
+
+        policy.applyRoute(true, AudioOutput.SPEAKER, false);
+        policy.afterOutputChanged(AudioOutput.SPEAKER);
+        assertEquals(
+                Arrays.asList(
+                        "get:fm_status",
+                        "param:fm_mute=1",
+                        "framework:SPEAKER",
+                        "forceUse:true",
+                        "param:fm_routing=" + speakerFmRoute,
+                        "gain:2",
+                        "param:fm_volume=0.25",
+                        "param:fm_mute=0"
+                ),
+                sinks.events
+        );
+
+        sinks.events.clear();
+        policy.applyRoute(true, AudioOutput.HEADPHONES, false);
+        policy.afterOutputChanged(AudioOutput.HEADPHONES);
+        assertEquals(
+                Arrays.asList(
+                        "get:fm_status",
+                        "param:fm_mute=1",
+                        "framework:HEADPHONES",
+                        "forceUse:false",
+                        "param:fm_routing=" + headsetFmRoute,
+                        "gain:4",
+                        "param:fm_volume=0.25",
+                        "param:fm_mute=0"
+                ),
+                sinks.events
+        );
+    }
+
+    @Test
+    public void sonyRouteDisableMutesBeforeStoppingFmUseCase() {
+        final FakeSinks sinks = new FakeSinks();
+        final QualcommRoutedAudio policy = new QualcommRoutedAudio(
+                sinks.parameters,
+                sinks.frameworkRoute,
+                sinks.forceUse,
+                sinks.volumeGain,
+                () -> {},
+                false,
+                DEVICE_OUT_FM,
+                DEVICE_OUT_SPEAKER,
+                DEVICE_OUT_WIRED_HEADSET,
+                true
+        );
+
+        policy.applyRoute(false, AudioOutput.HEADPHONES, false);
+
+        assertEquals(
+                Arrays.asList(
+                        "param:fm_mute=1",
+                        "framework:HEADPHONES",
+                        "param:handle_fm=" + DEVICE_OUT_WIRED_HEADSET
+                ),
+                sinks.events
+        );
+    }
+
+    @Test
     public void volumeChangeRefreshesFmVolumeForActiveOutputDevice() {
         final FakeSinks sinks = new FakeSinks();
         sinks.gain = 0.25f;
@@ -223,7 +366,8 @@ public class QualcommRoutedAudioTest {
                 false,
                 DEVICE_OUT_FM,
                 DEVICE_OUT_SPEAKER,
-                DEVICE_OUT_WIRED_HEADSET
+                DEVICE_OUT_WIRED_HEADSET,
+                false
         );
 
         policy.onMusicVolumeChanged(AudioOutput.SPEAKER);
@@ -246,7 +390,8 @@ public class QualcommRoutedAudioTest {
                 false,
                 DEVICE_OUT_FM,
                 DEVICE_OUT_SPEAKER,
-                DEVICE_OUT_WIRED_HEADSET
+                DEVICE_OUT_WIRED_HEADSET,
+                false
         );
 
         policy.applyRoute(true, AudioOutput.HEADPHONES, true);
