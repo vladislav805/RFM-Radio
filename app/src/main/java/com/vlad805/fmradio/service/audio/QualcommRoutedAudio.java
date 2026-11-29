@@ -44,6 +44,7 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     private final int mDeviceOutFm;
     private final int mDeviceOutSpeaker;
     private final int mDeviceOutWiredHeadset;
+    private final boolean mUseSonyPalSequence;
 
     public QualcommRoutedAudio(
             final AudioManager audioManager,
@@ -74,6 +75,22 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
             final int deviceOutSpeaker,
             final int deviceOutWiredHeadset
     ) {
+        this(parameterSink, frameworkRouteSink, forceUseSink, volumeGainProvider, refreshAudioRoute,
+                useForceUse, deviceOutFm, deviceOutSpeaker, deviceOutWiredHeadset, isSonyQualcommDevice());
+    }
+
+    QualcommRoutedAudio(
+            final ParameterSink parameterSink,
+            final FrameworkRouteSink frameworkRouteSink,
+            final ForceUseSink forceUseSink,
+            final VolumeGainProvider volumeGainProvider,
+            final Runnable refreshAudioRoute,
+            final boolean useForceUse,
+            final int deviceOutFm,
+            final int deviceOutSpeaker,
+            final int deviceOutWiredHeadset,
+            final boolean useSonyPalSequence
+    ) {
         mParameterSink = parameterSink;
         mFrameworkRouteSink = frameworkRouteSink;
         mForceUseSink = forceUseSink;
@@ -83,6 +100,7 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         mDeviceOutFm = deviceOutFm;
         mDeviceOutSpeaker = deviceOutSpeaker;
         mDeviceOutWiredHeadset = deviceOutWiredHeadset;
+        mUseSonyPalSequence = useSonyPalSequence;
     }
 
     @Override
@@ -105,6 +123,25 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         if (enabled) {
             final String fmStatus = mParameterSink.getParameters("fm_status");
             logDebug("applyRoute: fm_status=" + fmStatus);
+
+            if (mUseSonyPalSequence) {
+                // Sony's PAL route can drop FM audio and reset gain on output changes.
+                // Keep the path muted until the route and device-specific volume have settled.
+                sendAudioParameter("fm_mute", 1);
+                if (fmStatus != null && fmStatus.contains("1")) {
+                    // Preserve the active-loopback reset while the Sony path is muted.
+                    final int resetRoute = mDeviceOutWiredHeadset | mDeviceOutFm;
+                    logDebug("applyRoute: resetting active Sony FM loopback via fm_routing=" + resetRoute);
+                    sendAudioParameter("fm_routing", resetRoute);
+                }
+                sendAudioParameter("fm_routing", route);
+                sendAudioParameter("handle_fm", route);
+                // PAL may reset fm_volume during a route change; always restore the music gain.
+                applyVolume(volumeDeviceType);
+                sendAudioParameter("fm_mute", 0);
+                return;
+            }
+
             if (fmStatus != null && fmStatus.contains("1")) {
                 // AudioManager routing parameters use AudioSystem.DEVICE_OUT_* masks, not AudioDeviceInfo.TYPE_* constants.
                 final int resetRoute = mDeviceOutWiredHeadset | mDeviceOutFm;
@@ -120,6 +157,9 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
             return;
         }
 
+        if (mUseSonyPalSequence) {
+            sendAudioParameter("fm_mute", 1);
+        }
         sendAudioParameter("fm_routing", route);
         sendAudioParameter("handle_fm", route);
     }
@@ -193,6 +233,11 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         } catch (RuntimeException ignored) {
             // Host JVM unit tests run against unmocked android.util.Log stubs.
         }
+    }
+
+    private static boolean isSonyQualcommDevice() {
+        return "Sony".equalsIgnoreCase(Build.MANUFACTURER)
+                && "qcom".equalsIgnoreCase(Build.HARDWARE);
     }
 
     private static ParameterSink createParameterSink(final AudioManager audioManager) {
