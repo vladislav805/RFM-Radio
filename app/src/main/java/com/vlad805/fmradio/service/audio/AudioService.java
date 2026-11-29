@@ -1,9 +1,15 @@
 package com.vlad805.fmradio.service.audio;
 
 import android.content.Context;
+import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import com.vlad805.fmradio.C;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.service.recording.IAudioRecordable;
@@ -34,6 +40,11 @@ public abstract class AudioService implements IAudioRecordable {
 
 	/** Preference value deferred until the active recording is stopped. */
 	private Boolean mPendingPreRollEnabled;
+
+	/** Brief silent track that registers the app as the active media-button player on Android 12+. */
+	private AudioTrack mPlaybackActivityTrack;
+	private Handler mPlaybackKeeperHandler;
+	private final Runnable mStopPlaybackKeeper = this::stopPlaybackActivityKeeper;
 
 	public AudioService(final Context context) {
 		this(
@@ -162,5 +173,71 @@ public abstract class AudioService implements IAudioRecordable {
 		} else { // If focus return...
 			mAudioManager.abandonAudioFocus(null);
 		}
+	}
+
+	/**
+	 * Plays a brief (200 ms) silent AudioTrack on Android 12+ so AudioService registers an
+	 * active playback event and assigns our MediaSession as the media button session, then
+	 * immediately releases the track so AudioFlinger can return to standby and allow deep sleep.
+	 */
+	public void pulsePlaybackActivity() {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+			return;
+		}
+
+		stopPlaybackActivityKeeper();
+
+		final int sampleRate = 44100;
+		final int durationMs = 200;
+		final int frames = (sampleRate * durationMs) / 1000;
+		final int byteCount = frames * 2; // 16-bit mono
+
+		AudioTrack track = null;
+		try {
+			track = new AudioTrack.Builder()
+					.setAudioAttributes(new AudioAttributes.Builder()
+							.setUsage(AudioAttributes.USAGE_MEDIA)
+							.setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+							.build())
+					.setAudioFormat(new AudioFormat.Builder()
+							.setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+							.setSampleRate(sampleRate)
+							.setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+							.build())
+					.setTransferMode(AudioTrack.MODE_STATIC)
+					.setBufferSizeInBytes(byteCount)
+					.build();
+
+			track.write(new byte[byteCount], 0, byteCount);
+			track.setVolume(0f);
+			track.play();
+			mPlaybackActivityTrack = track;
+			if (mPlaybackKeeperHandler == null) {
+				mPlaybackKeeperHandler = new Handler(Looper.getMainLooper());
+			}
+			mPlaybackKeeperHandler.postDelayed(mStopPlaybackKeeper, durationMs + 50L);
+		} catch (final Throwable t) {
+			Log.w("PlaybackKeeper", "Silent pulse failed; headset media keys may not route", t);
+			if (track != null) {
+				track.release();
+			}
+		}
+	}
+
+	/** Stops and releases the silent playback activity track, if running. */
+	protected void stopPlaybackActivityKeeper() {
+		if (mPlaybackKeeperHandler != null) {
+			mPlaybackKeeperHandler.removeCallbacks(mStopPlaybackKeeper);
+		}
+		if (mPlaybackActivityTrack == null) {
+			return;
+		}
+
+		try {
+			mPlaybackActivityTrack.stop();
+		} catch (final IllegalStateException ignored) {
+		}
+		mPlaybackActivityTrack.release();
+		mPlaybackActivityTrack = null;
 	}
 }

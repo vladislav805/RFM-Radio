@@ -1,8 +1,9 @@
 package com.vlad805.fmradio.service.audio;
 
 import android.media.AudioManager;
-import android.media.VolumeProvider;
 import android.util.Log;
+
+import androidx.media.VolumeProviderCompat;
 
 import com.vlad805.fmradio.helper.Audio;
 
@@ -29,7 +30,7 @@ public final class SamsungS610Audio implements RoutedAudioPolicy {
     private int mRequestedVolume = -1;
     private volatile int mAppliedVolume = -1;
     private int mPendingGeneration = 0;
-    private volatile VolumeProvider mRecordingVolumeProvider;
+    private volatile VolumeProviderCompat mRecordingVolumeProvider;
 
     public SamsungS610Audio(
             final AudioManager audioManager,
@@ -52,7 +53,7 @@ public final class SamsungS610Audio implements RoutedAudioPolicy {
         return mAppliedVolume;
     }
 
-    public void setRecordingVolumeProvider(final VolumeProvider provider) {
+    public void setRecordingVolumeProvider(final VolumeProviderCompat provider) {
         mRecordingVolumeProvider = provider;
     }
 
@@ -97,7 +98,7 @@ public final class SamsungS610Audio implements RoutedAudioPolicy {
     private void applyVolume() {
         try {
             final int volumeIndex = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
-            final VolumeProvider volumeProvider = mRecordingVolumeProvider;
+            final VolumeProviderCompat volumeProvider = mRecordingVolumeProvider;
             if (volumeProvider != null) {
                 volumeProvider.setCurrentVolume(volumeIndex);
             }

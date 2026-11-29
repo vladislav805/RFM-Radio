@@ -12,18 +12,14 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
-import android.media.VolumeProvider;
-import android.media.session.MediaSession;
-import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Environment;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.RequiresPermission;
 import androidx.core.content.ContextCompat;
+import androidx.media.VolumeProviderCompat;
 
 import com.vlad805.fmradio.service.fm.RecordError;
 import com.vlad805.fmradio.service.recording.IFMRecorder;
@@ -50,15 +46,19 @@ public class RoutingAudioService extends AudioService {
 	};
 	private static final float S610_MAX_COMPENSATION_GAIN = 64.0f;
 
+	public interface RemoteVolumeHost {
+		void setRemoteVolumeProvider(VolumeProviderCompat provider);
+	}
+
 	private final Context mContext;
 	private final RoutedAudioPolicy mPolicy;
 	private boolean mIsActive = false;
 	private boolean mVolumeListenerRegistered = false;
 	private AudioOutput mOutput = AudioOutput.HEADPHONES;
-	private MediaSession mExynosRecordingVolumeSession;
-	private volatile VolumeProvider mExynosRecordingVolumeProvider;
+	private volatile RemoteVolumeHost mRemoteVolumeHost;
+	private volatile VolumeProviderCompat mExynosRecordingVolumeProvider;
 
-	/** Guards capture lifecycle and Exynos recording session state without colliding with AudioService monitor. */
+	/** Guards capture lifecycle and Exynos recording volume state without colliding with AudioService monitor. */
 	private final Object mCaptureLock = new Object();
 
 	/** FM input capture kept alive while pre-roll or on-demand recording is active. */
@@ -72,9 +72,6 @@ public class RoutingAudioService extends AudioService {
 
 	/** Whether the current record action had to start an on-demand FM capture. */
 	private boolean mCaptureStartedForRecording;
-
-	/** Main-thread handler for MediaSession callbacks. */
-	private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
 	private final BroadcastReceiver mVolumeReceiver = new BroadcastReceiver() {
 		@Override
@@ -96,6 +93,10 @@ public class RoutingAudioService extends AudioService {
 		super(context);
 		mContext = context.getApplicationContext();
 		mPolicy = policy;
+	}
+
+	public void setRemoteVolumeHost(final RemoteVolumeHost host) {
+		mRemoteVolumeHost = host;
 	}
 
 	@Override
@@ -133,6 +134,7 @@ public class RoutingAudioService extends AudioService {
 		Log.d(TAG, "stopAudio: disabling FM route");
 		mPolicy.applyRoute(false, mOutput, false);
 		mIsActive = false;
+		stopPlaybackActivityKeeper();
 		unregisterVolumeListener();
 		requestForFocus(false);
 	}
@@ -442,63 +444,50 @@ public class RoutingAudioService extends AudioService {
 
 	private void startExynosRecordingVolumeSession(final SamsungS610Audio exynosPolicy) {
 		synchronized (mCaptureLock) {
-			if (mAudioManager == null || mExynosRecordingVolumeSession != null) {
+			if (mAudioManager == null || mExynosRecordingVolumeProvider != null) {
 				return;
 			}
-		final int maxVolume = Math.max(1, mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-		final int currentVolume = Math.max(
-				0,
-				Math.min(maxVolume, mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
-		);
-		final VolumeProvider provider = new VolumeProvider(
-				VolumeProvider.VOLUME_CONTROL_ABSOLUTE,
-				maxVolume,
-				currentVolume
-		) {
-			@Override
-			public void onAdjustVolume(final int direction) {
-				if (direction != 0) {
-					adjustExynosStreamVolume(direction);
+			final int maxVolume = Math.max(1, mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+			final int currentVolume = Math.max(
+					0,
+					Math.min(maxVolume, mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
+			);
+			final VolumeProviderCompat provider = new VolumeProviderCompat(
+					VolumeProviderCompat.VOLUME_CONTROL_ABSOLUTE,
+					maxVolume,
+					currentVolume
+			) {
+				@Override
+				public void onAdjustVolume(final int direction) {
+					if (direction != 0) {
+						adjustExynosStreamVolume(direction);
+					}
 				}
+
+				@Override
+				public void onSetVolumeTo(final int volume) {
+					setExynosStreamVolume(volume);
+				}
+			};
+
+			mExynosRecordingVolumeProvider = provider;
+			exynosPolicy.setRecordingVolumeProvider(provider);
+			final RemoteVolumeHost host = mRemoteVolumeHost;
+			if (host != null) {
+				host.setRemoteVolumeProvider(provider);
 			}
-
-			@Override
-			public void onSetVolumeTo(final int volume) {
-				setExynosStreamVolume(volume);
-			}
-		};
-
-		final MediaSession session = new MediaSession(mContext, TAG + "-RecVol");
-		session.setCallback(new MediaSession.Callback() {
-		}, mMainHandler);
-		session.setFlags(
-				MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
-						| MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
-		);
-		session.setPlaybackState(new PlaybackState.Builder()
-				.setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
-				.build());
-		session.setPlaybackToRemote(provider);
-		session.setActive(true);
-
-		mExynosRecordingVolumeProvider = provider;
-		mExynosRecordingVolumeSession = session;
-		exynosPolicy.setRecordingVolumeProvider(provider);
 		}
 	}
 
 	private void releaseExynosRecordingVolumeSession(final SamsungS610Audio exynosPolicy) {
 		synchronized (mCaptureLock) {
-			final MediaSession session = mExynosRecordingVolumeSession;
-			mExynosRecordingVolumeSession = null;
+			final boolean hadProvider = mExynosRecordingVolumeProvider != null;
 			mExynosRecordingVolumeProvider = null;
 			exynosPolicy.setRecordingVolumeProvider(null);
-			if (session != null) {
-				try {
-					session.setActive(false);
-					session.release();
-				} catch (Throwable t) {
-					Log.w(TAG, "Failed to release Exynos recording MediaSession", t);
+			if (hadProvider) {
+				final RemoteVolumeHost host = mRemoteVolumeHost;
+				if (host != null) {
+					host.setRemoteVolumeProvider(null);
 				}
 			}
 		}
@@ -542,7 +531,7 @@ public class RoutingAudioService extends AudioService {
 		final int target = Math.max(0, Math.min(maxVolume, volume));
 		Log.d(TAG, "setExynosStreamVolume: setting STREAM_MUSIC=" + target + "/" + maxVolume);
 		mAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI);
-		final VolumeProvider provider = mExynosRecordingVolumeProvider;
+		final VolumeProviderCompat provider = mExynosRecordingVolumeProvider;
 		if (provider != null) {
 			provider.setCurrentVolume(target);
 		}

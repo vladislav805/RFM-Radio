@@ -9,15 +9,20 @@ import android.content.pm.ServiceInfo;
 import android.media.AudioManager;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
 import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
+import androidx.media.VolumeProviderCompat;
 
 import com.vlad805.fmradio.BuildConfig;
 import com.vlad805.fmradio.C;
@@ -57,6 +62,7 @@ import com.vlad805.fmradio.service.recording.RecordingResult;
 import com.vlad805.fmradio.widget.RadioWidgetProvider;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
@@ -95,6 +101,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
     private final Set<EventListener> mEventListeners = new CopyOnWriteArraySet<>();
 
     private FMNotificationManager mNotifications;
+    private MediaSessionCompat mMediaSession;
     private FavoriteController mFavoriteController;
 
     private NativeTunerController mTunerDriver;
@@ -107,6 +114,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
     private boolean mSessionActive = false;
     private boolean mDestroyed = false;
     private boolean mLastNotifiedRecording = false;
+    private Boolean mLastSessionPlaying;
+    private Boolean mLastSessionRecording;
+    private String mLastSessionTitle;
+    private String mLastSessionSubtitle;
     private boolean mWidgetSeeking = false;
     private final Runnable mClearWidgetSeeking = () -> {
         if (mWidgetSeeking) {
@@ -222,6 +233,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         mFavoriteController.addOnChangeListener(mFavoritesListener);
         mNotifications = new FMNotificationManager(this);
         mNotifications.createChannels();
+        createMediaSession();
 
         mStorage.registerOnChangeListener(mPreferenceChangeListener);
 
@@ -282,11 +294,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
             case ACTION_NOTIFICATION_SEEK: {
                 final int direction = intent.getIntExtra(EXTRA_SEEK_DIRECTION, 1);
-                if (mStorage.isNotificationSeekByFavorites()) {
-                    navigateThroughFavorite(direction);
-                } else {
-                    hwSeek(direction >= 0 ? Direction.UP : Direction.DOWN);
-                }
+                seekByNotificationRule(direction);
                 break;
             }
 
@@ -505,6 +513,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
         mLastNotifiedRecording = false;
         mWidgetSeeking = false;
         mMainHandler.removeCallbacks(mClearWidgetSeeking);
+        setMediaSessionRemoteVolume(null);
+        updateMediaSessionState(false, false);
         if (mode != 0) {
             onInternalStateChanged(mode);
         } else {
@@ -532,6 +542,12 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
         if (mFavoriteController != null) {
             mFavoriteController.removeOnChangeListener(mFavoritesListener);
+        }
+
+        if (mMediaSession != null) {
+            mMediaSession.setActive(false);
+            mMediaSession.release();
+            mMediaSession = null;
         }
 
         mStateListeners.clear();
@@ -589,6 +605,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
                     if (mAudioLifecycle != null) {
                         mAudioLifecycle.onEnabled();
                     }
+                    updateMediaSessionState(true, mState.isRecording());
+                    if (mAudioService instanceof RoutingAudioService) {
+                        mAudioService.pulsePlaybackActivity();
+                    }
                     onInternalStateChanged(mState.applyStatus(TunerStatus.ENABLED));
                     break;
                 }
@@ -596,6 +616,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 case ROOT_ACCESS_DENIED:
                 case FATAL_ERROR: {
                     mSessionActive = false;
+                    updateMediaSessionState(false, false);
                     if (mAudioLifecycle != null) {
                         mAudioLifecycle.stop();
                         mAudioLifecycle = null;
@@ -756,6 +777,9 @@ public class FMService extends Service implements RadioServiceController, FMEven
         if (mState.getStatus() == TunerStatus.ENABLED) {
             final boolean recordingToggled =
                     (mode & RadioState.SET_RECORDING) != 0 && mLastNotifiedRecording != mState.isRecording();
+            if (recordingToggled) {
+                updateMediaSessionState(true, mState.isRecording());
+            }
             if (
                     recordingToggled ||
                     (mode & (RadioState.SET_STATUS | RadioState.SET_FREQUENCY | RadioState.SET_PS | RadioState.SET_RT)) != 0
@@ -804,7 +828,9 @@ public class FMService extends Service implements RadioServiceController, FMEven
                         !isHelium,
                         refreshAudioRoute
                 );
-                audioService = new RoutingAudioService(this, policy);
+                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy);
+                routingAudio.setRemoteVolumeHost(this::setMediaSessionRemoteVolume);
+                audioService = routingAudio;
                 break;
             }
 
@@ -825,7 +851,9 @@ public class FMService extends Service implements RadioServiceController, FMEven
                             }
                         }
                 );
-                audioService = new RoutingAudioService(this, policy);
+                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy);
+                routingAudio.setRemoteVolumeHost(this::setMediaSessionRemoteVolume);
+                audioService = routingAudio;
                 break;
             }
 
@@ -963,6 +991,141 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
     }
 
+    private void seekByNotificationRule(final int direction) {
+        if (mStorage.isNotificationSeekByFavorites()) {
+            navigateThroughFavorite(direction);
+        } else {
+            hwSeek(direction >= 0 ? Direction.UP : Direction.DOWN);
+        }
+    }
+
+    private void createMediaSession() {
+        mMediaSession = new MediaSessionCompat(this, "RFM");
+        mMediaSession.setCallback(new MediaSessionCompat.Callback() {
+            @Override
+            public void onPlay() {
+                enable();
+            }
+
+            @Override
+            public void onPause() {
+                disable();
+            }
+
+            @Override
+            public void onStop() {
+                disable();
+            }
+
+            @Override
+            public void onSkipToNext() {
+                seekByNotificationRule(1);
+            }
+
+            @Override
+            public void onSkipToPrevious() {
+                seekByNotificationRule(-1);
+            }
+
+            @Override
+            public void onCustomAction(final String action, final Bundle extras) {
+                if (ACTION_RECORD_START.equals(action)) {
+                    startRecord();
+                } else if (ACTION_RECORD_STOP.equals(action)) {
+                    stopRecord();
+                }
+            }
+        }, mMainHandler);
+
+        updateMediaSessionState(false, false);
+    }
+
+    private void updateMediaSessionState(final boolean playing, final boolean recording) {
+        if (mMediaSession == null) {
+            return;
+        }
+
+        if (
+                mLastSessionPlaying != null &&
+                mLastSessionPlaying == playing &&
+                mLastSessionRecording != null &&
+                mLastSessionRecording == recording
+        ) {
+            return;
+        }
+
+        mLastSessionPlaying = playing;
+        mLastSessionRecording = recording;
+
+        mMediaSession.setActive(playing);
+
+        final PlaybackStateCompat.Builder builder = new PlaybackStateCompat.Builder()
+                .setActions(
+                        PlaybackStateCompat.ACTION_PLAY |
+                        PlaybackStateCompat.ACTION_PLAY_PAUSE |
+                        PlaybackStateCompat.ACTION_PAUSE |
+                        PlaybackStateCompat.ACTION_STOP |
+                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT |
+                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                )
+                .setState(
+                        playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
+                        PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN,
+                        playing ? 1f : 0f
+                );
+
+        if (playing && !recording) {
+            builder.addCustomAction(
+                    new PlaybackStateCompat.CustomAction.Builder(
+                            ACTION_RECORD_START,
+                            getString(R.string.menu_record),
+                            R.drawable.ic_record_off
+                    ).build()
+            );
+        }
+
+        mMediaSession.setPlaybackState(builder.build());
+    }
+
+    private void setMediaSessionRemoteVolume(final VolumeProviderCompat provider) {
+        runOnMainThread(() -> {
+            if (mMediaSession == null) {
+                return;
+            }
+
+            if (provider != null) {
+                mMediaSession.setPlaybackToRemote(provider);
+            } else {
+                mMediaSession.setPlaybackToLocal(AudioManager.STREAM_MUSIC);
+            }
+        });
+    }
+
+    private void updateMediaSessionMetadata(final String title, final String subtitle) {
+        if (mMediaSession == null) {
+            return;
+        }
+
+        final String displayTitle = (title == null || title.isEmpty())
+                ? getString(R.string.app_name)
+                : title;
+        final String displaySubtitle = (subtitle == null || subtitle.isEmpty())
+                ? getString(R.string.app_name)
+                : subtitle;
+
+        if (Objects.equals(mLastSessionTitle, displayTitle) && Objects.equals(mLastSessionSubtitle, displaySubtitle)) {
+            return;
+        }
+
+        mLastSessionTitle = displayTitle;
+        mLastSessionSubtitle = displaySubtitle;
+
+        mMediaSession.setMetadata(new MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, displayTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, displaySubtitle)
+                .build());
+    }
+
     /**
      * Update foreground playback notification.
      */
@@ -970,12 +1133,21 @@ public class FMService extends Service implements RadioServiceController, FMEven
         final int frequency = mState.getFrequency();
         final boolean showRds = mStorage.isNotificationShowRds();
         final boolean recording = mState.isRecording();
+        final String ps = mState.getPs();
+        final String rt = mState.getRt();
+        final String favoriteTitle = mFavoriteController.getFavoriteTitle(frequency);
         mLastNotifiedRecording = recording;
+
+        final String frequencyLabel = getString(R.string.notification_mhz, frequency / 1000d);
+        final String title = FMNotificationManager.formatPlaybackTitle(frequencyLabel, ps, favoriteTitle, showRds);
+        final String body = FMNotificationManager.formatPlaybackBody(rt, showRds);
+        updateMediaSessionMetadata(title, body);
+
         final Notification notification = mNotifications.buildPlayback(
                 frequency,
-                mState.getPs(),
-                mState.getRt(),
-                mFavoriteController.getFavoriteTitle(frequency),
+                ps,
+                rt,
+                favoriteTitle,
                 showRds,
                 recording
         );

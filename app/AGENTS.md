@@ -82,8 +82,15 @@ Key flows:
   marshaled to main thread in `FMService` → `EventListener.onTunerError(...)` +
   `stopPlaybackSession(false)`.
 - `onDestroy()`: tears down any active playback session, ensures
-  `mTunerDriver.kill()`, unregisters `Storage` and `FavoriteController`
-  listeners, clears `StateListener`/`EventListener` sets.
+  `mTunerDriver.kill()`, releases `MediaSessionCompat`, unregisters `Storage`
+  and `FavoriteController` listeners, clears `StateListener`/`EventListener`
+  sets.
+- `MediaSessionCompat`: created in `FMService.onCreate()`, active while
+  `ENABLED` (`speed = 1f`), handles Play/Pause/Stop/Skip/Record actions and
+  deduplicated station metadata for headset/Bluetooth keys and AVRCP. Intentionally
+  not attached to `NotificationCompat.MediaStyle` so RDS PS/RT updates do not
+  trigger Android 13+ SystemUI media card re-animations or expose the
+  non-functional system output switcher.
 
 ## Controller Hierarchy
 
@@ -135,14 +142,17 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 
 ## Audio
 
-- `RoutingAudioService` (API ≥ 26): owns audio focus, volume broadcast
-  listener, and FM PCM capture (`AudioRecord` at 48 kHz stereo with
-  `setPreferredDevice(TYPE_FM_TUNER)`). Delegates vendor output routing to
-  `RoutedAudioPolicy` (`QualcommRoutedAudio` or `SamsungS610Audio` for
-  Exynos `g_fmradio_*` parameters, hardware volume `set_volume`, source 11
-  capture, `fmradio_recoding`, `MediaSession` volume session, and software
-  gain compensation). Does not poll recording progress (`RecordService` is the
-  sole progress source).
+- `RoutingAudioService` (API ≥ 26): owns audio focus, a brief 200 ms silent
+  `MODE_STATIC AudioTrack` pulse (`AudioService.pulsePlaybackActivity()`, fired
+  on `ENABLED` on Android 12+ so the system assigns `FMService`'s
+  `MediaSessionCompat` as the media-button session without holding an `AudioMix`
+  wakelock), volume broadcast listener, and FM PCM capture (`AudioRecord` at
+  48 kHz stereo with `setPreferredDevice(TYPE_FM_TUNER)`). Delegates vendor
+  output routing to `RoutedAudioPolicy` (`QualcommRoutedAudio` or
+  `SamsungS610Audio` for Exynos `g_fmradio_*` parameters, hardware volume
+  `set_volume`, source 11 capture, `fmradio_recoding`, `VolumeProviderCompat`
+  on `FMService`'s `MediaSessionCompat`, and software gain compensation). Does
+  not poll recording progress (`RecordService` is the sole progress source).
 - `LightAudioService` (API < 26, legacy): `AudioRecord` (source 1998) →
   `AudioTrack` bridge loop at 44.1 kHz, retaining `FOR_MEDIA` speaker routing.
 - Both implement `IAudioRecordable` (start/stop record, `updateRds`) and feed

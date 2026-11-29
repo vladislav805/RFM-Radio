@@ -144,12 +144,24 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   Each receives `mRecordingListener`. The sample rate comes from `mAudioService.getPcmFormat().sampleRateHz()` (48000 on
   routed capture, 44100 on loopback).
 - Notifications (`service/FMNotificationManager.java`): playback id 1027
-  (MediaStyle, seek/stop/record/seek actions using `FMService.ACTION_*`;
-  `FMService` calls `ServiceCompat.startForeground(1027, notification, FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)`), recording progress
+  (MediaStyle without session token — keeping our 4-button notification free of
+  Android 13+ SystemUI media-card animations on RDS PS/RT updates and the
+  non-functional system output switcher; seek/stop/record/seek actions using
+  `FMService.ACTION_*`; `FMService` calls
+  `ServiceCompat.startForeground(1027, notification, FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)`),
+  recording progress
   id 1029, recorded-item (built from `RecordingResult`, with delete intent into
   `RecordingDeleteActivity`) id 1030 under tag `"recording:<uri|path>"`. Title:
   frequency | PS (if `notification_show_ps`) or favorite name (via
   `FavoriteController.getFavoriteTitle(frequency)`); text: RT.
+- Media session (`FMService`): `MediaSessionCompat` active while `ENABLED`
+  (reporting `speed = 1f`, paired with `AudioService.pulsePlaybackActivity()`'s
+  brief 200 ms silent `MODE_STATIC AudioTrack` pulse on Android 12+ when
+  `RoutingAudioService` is active so the system routes wired headset and
+  Bluetooth media keys to RFM without keeping `AudioFlinger` awake). Maps
+  Play/Pause/Stop, Skip Next/Previous (honoring
+  `notification_seek_by_favorites`), and custom record actions, and publishes
+  deduplicated station/RT metadata for AVRCP and external controllers.
 
 ## Controller Layer
 
