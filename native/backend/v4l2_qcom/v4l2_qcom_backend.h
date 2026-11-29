@@ -147,6 +147,8 @@ private:
     char qsoc_poweron_cmd_[64] = {};
     bool firmware_bootstrap_failed_ = false;
     bool direct_v4l2_transport_ = false;
+    bool rtc6226_device_ = false;
+    bool rtc6226_read_fallback_ = false;
     V4l2ScanState legacy_scan_;
     std::atomic<bool> power_on_completed_{false};
     pthread_t q_event_thread_ = 0;
