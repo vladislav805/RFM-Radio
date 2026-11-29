@@ -125,8 +125,10 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
             logDebug("applyRoute: fm_status=" + fmStatus);
 
             // The SO-54C stock trace keeps handle_fm active during output changes
-            // and changes only fm_routing. fm_mute is an additional RFM guard around
-            // the framework/PAL hand-off; it is not claimed to be a stock Sony command.
+            // and changes only fm_routing. The captured stock route switch also toggles
+            // Slimbus, but this V4L2_QCOM backend has no verified Slimbus operation.
+            // RFM therefore uses fm_mute as a separate guard across the framework/PAL
+            // hand-off, then restores the selected output's gain before unmuting.
             sendAudioParameter("fm_mute", 1);
             mFrameworkRouteSink.applyFrameworkRoute(output);
 
