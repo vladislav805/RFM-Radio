@@ -245,11 +245,19 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     }
 
     private static boolean isSonyQualcommDevice() {
+        return isVerifiedSonyQualcommModel(Build.MANUFACTURER, Build.HARDWARE, Build.MODEL);
+    }
+
+    static boolean isVerifiedSonyQualcommModel(
+            final String manufacturer,
+            final String hardware,
+            final String model
+    ) {
         // Only SO-54C has been verified so far. Keep other Sony Qualcomm models on
         // the generic path until their PAL routing behavior has been tested.
-        return "Sony".equalsIgnoreCase(Build.MANUFACTURER)
-                && "qcom".equalsIgnoreCase(Build.HARDWARE)
-                && "SO-54C".equalsIgnoreCase(Build.MODEL);
+        return "Sony".equalsIgnoreCase(manufacturer)
+                && "qcom".equalsIgnoreCase(hardware)
+                && "SO-54C".equalsIgnoreCase(model);
     }
 
     private static ParameterSink createParameterSink(final AudioManager audioManager) {
