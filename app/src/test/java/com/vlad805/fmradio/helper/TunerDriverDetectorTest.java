@@ -24,6 +24,8 @@ public class TunerDriverDetectorTest {
         assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("radio-iris"));
         assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("radio-tavarua\n"));
         assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("RADIO-IRIS"));
+        assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("rtc6226"));
+        assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("RTC6226 FM Radio\n"));
 
         assertEquals(
                 TunerDriver.V4L2_QCOM,
@@ -32,6 +34,10 @@ public class TunerDriverDetectorTest {
         assertEquals(
                 TunerDriver.V4L2_QCOM,
                 TunerDriverDetector.classifyTunerDriver("radio-tavarua", true, true)
+        );
+        assertEquals(
+                TunerDriver.V4L2_QCOM,
+                TunerDriverDetector.classifyTunerDriver("rtc6226", true, false)
         );
     }
 

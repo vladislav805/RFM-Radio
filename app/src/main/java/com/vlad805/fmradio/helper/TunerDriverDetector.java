@@ -51,8 +51,8 @@ public final class TunerDriverDetector {
     }
 
     /**
-     * Allowlist check mirroring native detect_backend_kind(): only Qualcomm
-     * V4L2 driver families ("iris" / "tavarua") are treated as compatible.
+     * Allowlist check mirroring native detect_backend_kind(): Qualcomm-compatible
+     * V4L2 driver families ("iris", "tavarua", "rtc6226") are treated as compatible.
      */
     public static boolean isQualcommV4l2DriverName(final String name) {
         if (name == null) {
@@ -62,7 +62,11 @@ public final class TunerDriverDetector {
         if (normalized.isEmpty()) {
             return false;
         }
-        return normalized.contains("iris") || normalized.contains("tavarua");
+        return (
+                normalized.contains("iris") ||
+                normalized.contains("tavarua") ||
+                normalized.contains("rtc6226")
+        );
     }
 
     /** Matches Samsung Exynos S610 FM driver name ("s610-radio"), mirroring native. */

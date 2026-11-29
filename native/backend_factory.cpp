@@ -57,15 +57,18 @@ std::optional<std::string> read_sysfs_radio0_name() {
 
 }  // namespace
 
-// Matches Qualcomm V4L2 driver families ("iris" / "tavarua") by allowlist.
+// Matches Qualcomm-compatible V4L2 driver families ("iris", "tavarua", "rtc6226") by allowlist.
 bool is_qualcomm_v4l2_driver_name(std::string_view name) {
     if (name.empty()) {
         return false;
     }
 
     const std::string lowered = to_lower_ascii(name);
-    return lowered.find("iris") != std::string::npos ||
-            lowered.find("tavarua") != std::string::npos;
+    return (
+            lowered.find("iris") != std::string::npos ||
+            lowered.find("tavarua") != std::string::npos ||
+            lowered.find("rtc6226") != std::string::npos
+    );
 }
 
 // Matches Samsung Exynos S610 FM driver ("s610-radio").
