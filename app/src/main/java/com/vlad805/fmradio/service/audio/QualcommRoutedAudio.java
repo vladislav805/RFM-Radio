@@ -76,8 +76,18 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
             final int deviceOutSpeaker,
             final int deviceOutWiredHeadset
     ) {
-        this(parameterSink, frameworkRouteSink, forceUseSink, volumeGainProvider, refreshAudioRoute,
-                useForceUse, deviceOutFm, deviceOutSpeaker, deviceOutWiredHeadset, isSonyQualcommDevice());
+        this(
+                parameterSink,
+                frameworkRouteSink,
+                forceUseSink,
+                volumeGainProvider,
+                refreshAudioRoute,
+                useForceUse,
+                deviceOutFm,
+                deviceOutSpeaker,
+                deviceOutWiredHeadset,
+                isSonyQualcommDevice()
+        );
     }
 
     QualcommRoutedAudio(
@@ -119,6 +129,7 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         final int route = enabled ? (routeDevice | mDeviceOutFm) : routeDevice;
         logDebug("applyRoute: enable=" + enabled + " output=" + output
                 + " routeDevice=" + routeDevice + " deviceOutFm=" + mDeviceOutFm + " route=" + route);
+
         if (mUseSonyPalSequence) {
             final String fmStatus = enabled ? mParameterSink.getParameters("fm_status") : null;
             final boolean fmAlreadyActive = isFmStatusActive(fmStatus);
@@ -155,6 +166,7 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
                 mSonyForceUseOutputInRoute = null;
                 sendAudioParameter("handle_fm", routeDevice);
             }
+
             return;
         }
 
@@ -164,7 +176,6 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         if (enabled) {
             final String fmStatus = mParameterSink.getParameters("fm_status");
             logDebug("applyRoute: fm_status=" + fmStatus);
-
             if (fmStatus != null && fmStatus.contains("1")) {
                 // AudioManager routing parameters use AudioSystem.DEVICE_OUT_* masks, not AudioDeviceInfo.TYPE_* constants.
                 final int resetRoute = mDeviceOutWiredHeadset | mDeviceOutFm;
@@ -265,14 +276,18 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         if (parameters == null) {
             return false;
         }
+
         for (final String entry : parameters.split(";")) {
             final int separator = entry.indexOf('=');
-            if (separator > 0
-                    && "fm_status".equals(entry.substring(0, separator).trim())
-                    && "1".equals(entry.substring(separator + 1).trim())) {
+            if (
+                    separator > 0 &&
+                    "fm_status".equals(entry.substring(0, separator).trim()) &&
+                    "1".equals(entry.substring(separator + 1).trim())
+            ) {
                 return true;
             }
         }
+
         return false;
     }
 
@@ -287,9 +302,11 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
     ) {
         // Only SO-54C has been verified so far. Keep other Sony Qualcomm models on
         // the generic path until their PAL routing behavior has been tested.
-        return "Sony".equalsIgnoreCase(manufacturer)
-                && "qcom".equalsIgnoreCase(hardware)
-                && "SO-54C".equalsIgnoreCase(model);
+        return (
+                "Sony".equalsIgnoreCase(manufacturer) &&
+                "qcom".equalsIgnoreCase(hardware) &&
+                "SO-54C".equalsIgnoreCase(model)
+        );
     }
 
     private static ParameterSink createParameterSink(final AudioManager audioManager) {
