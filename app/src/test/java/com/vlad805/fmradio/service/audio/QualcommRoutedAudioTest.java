@@ -9,8 +9,18 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class QualcommRoutedAudioTest {
+    @Test
+    public void sonyPalWorkaroundIsScopedToVerifiedDeviceModel() {
+        assertTrue(QualcommRoutedAudio.isVerifiedSonyQualcommModel("Sony", "qcom", "SO-54C"));
+        assertTrue(QualcommRoutedAudio.isVerifiedSonyQualcommModel("sony", "QCOM", "so-54c"));
+        assertFalse(QualcommRoutedAudio.isVerifiedSonyQualcommModel("Sony", "qcom", "XQ-CQ54"));
+        assertFalse(QualcommRoutedAudio.isVerifiedSonyQualcommModel("Google", "qcom", "SO-54C"));
+        assertFalse(QualcommRoutedAudio.isVerifiedSonyQualcommModel("Sony", "mtk", "SO-54C"));
+    }
+
     private static final int DEVICE_OUT_FM = 0x100000;
     private static final int DEVICE_OUT_SPEAKER = 0x2;
     private static final int DEVICE_OUT_WIRED_HEADSET = 0x4;
