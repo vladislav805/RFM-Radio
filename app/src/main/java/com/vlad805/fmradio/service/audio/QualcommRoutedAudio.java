@@ -261,7 +261,7 @@ public final class QualcommRoutedAudio implements RoutedAudioPolicy {
         }
     }
 
-    private static boolean isFmStatusActive(final String parameters) {
+    static boolean isFmStatusActive(final String parameters) {
         if (parameters == null) {
             return false;
         }
