@@ -71,8 +71,30 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Cache Android SDK components
+        id: sdk-cache
+        uses: actions/cache@v4
         with:
-          packages: platform-tools platforms;android-37.0 build-tools;36.0.0 cmake;3.22.1 ndk;29.0.14033849
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-37.0
+            /usr/local/lib/android/sdk/build-tools/36.0.0
+            /usr/local/lib/android/sdk/cmake/3.22.1
+            /usr/local/lib/android/sdk/ndk/29.0.14033849
+          key: android-sdk-${{ runner.os }}-${{ hashFiles('.github/workflows/android-build.yml') }}
+
+      - name: Install Android SDK components
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1" \
+            "ndk;29.0.14033849"
 
       - name: Build debug APK and run unit tests
         if: steps.release.outputs.tag_name == ''
