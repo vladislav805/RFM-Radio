@@ -1,5 +1,7 @@
 package com.vlad805.fmradio.view;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
@@ -8,17 +10,12 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.TableLayout;
 import android.widget.TextView;
 
 import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
-import androidx.transition.ChangeBounds;
-import androidx.transition.Fade;
-import androidx.transition.TransitionManager;
-import androidx.transition.TransitionSet;
 
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
@@ -48,13 +45,14 @@ public final class RadioUIView {
 	private final TextView mRdsPtyLabel;
 	private final TextView mRdsPi;
 
-	private final ViewGroup mRtCard;
 	private final View mRtPlusOverlay;
 	private final TableLayout mRtPlusFields;
 	private final Map<String, String> mRtPlusLabels;
 	private RtPlusInfo mDisplayedRtPlus = RtPlusInfo.EMPTY;
 
 	private final MaterialCardView mBtnToggleRtPlus;
+	private final View mBtnCloseRtPlus;
+	private boolean mRtPlusButtonVisible = false;
 
 	private boolean mShowRtPlusMode = false;
 	private boolean mStatusShown;
@@ -79,7 +77,6 @@ public final class RadioUIView {
 		mRdsPtyLabel = root.findViewById(R.id.frequency_pty_label);
 		mRdsPi = root.findViewById(R.id.frequency_pi);
 
-		mRtCard = root.findViewById(R.id.rt_card);
 		mRtPlusOverlay = root.findViewById(R.id.rt_plus_overlay);
 		mRtPlusFields = root.findViewById(R.id.rt_plus_fields);
 		mRtPlusLabels = RtPlusFields.localizedLabels(mContext.getResources());
@@ -87,9 +84,9 @@ public final class RadioUIView {
 		mBtnToggleRtPlus = root.findViewById(R.id.btn_toggle_rt_plus);
 		mBtnToggleRtPlus.setOnClickListener(v -> setRtPlusMode(!mShowRtPlusMode));
 
-		final View closeButton = root.findViewById(R.id.btn_close_rt_plus);
-		if (closeButton != null) {
-			closeButton.setOnClickListener(v -> setRtPlusMode(false));
+		mBtnCloseRtPlus = root.findViewById(R.id.btn_close_rt_plus);
+		if (mBtnCloseRtPlus != null) {
+			mBtnCloseRtPlus.setOnClickListener(v -> setRtPlusMode(false));
 		}
 
 		updateRtModeUi();
@@ -115,10 +112,19 @@ public final class RadioUIView {
 		final FastOutSlowInInterpolator interpolator = new FastOutSlowInInterpolator();
 		if (mShowRtPlusMode) {
 			mRtPlusOverlay.animate().cancel();
+			mRtPlusOverlay.setScaleX(1f);
+			mRtPlusOverlay.setScaleY(1f);
 			mRtPlusOverlay.setVisibility(View.VISIBLE);
-			if (mRtPlusOverlay.isLaidOut()) {
-				mRtPlusOverlay.setPivotX(mRtPlusOverlay.getWidth() * 0.9f);
-				mRtPlusOverlay.setPivotY(0f);
+			final Runnable startShowAnim = () -> {
+				alignRtPlusOverlay();
+				final float pivotX = mBtnCloseRtPlus != null
+						? mBtnCloseRtPlus.getLeft() + mBtnCloseRtPlus.getWidth() * 0.5f
+						: mRtPlusOverlay.getWidth() * 0.9f;
+				final float pivotY = mBtnCloseRtPlus != null
+						? mBtnCloseRtPlus.getTop() + mBtnCloseRtPlus.getHeight() * 0.5f
+						: 0f;
+				mRtPlusOverlay.setPivotX(pivotX);
+				mRtPlusOverlay.setPivotY(pivotY);
 				mRtPlusOverlay.setScaleX(0.82f);
 				mRtPlusOverlay.setScaleY(0.35f);
 				mRtPlusOverlay.setAlpha(0f);
@@ -130,28 +136,23 @@ public final class RadioUIView {
 						.setInterpolator(interpolator)
 						.withEndAction(null)
 						.start();
+			};
+			if (mRtPlusOverlay.isLaidOut()) {
+				startShowAnim.run();
 			} else {
-				mRtPlusOverlay.post(() -> {
-					mRtPlusOverlay.setPivotX(mRtPlusOverlay.getWidth() * 0.9f);
-					mRtPlusOverlay.setPivotY(0f);
-					mRtPlusOverlay.setScaleX(0.82f);
-					mRtPlusOverlay.setScaleY(0.35f);
-					mRtPlusOverlay.setAlpha(0f);
-					mRtPlusOverlay.animate()
-							.scaleX(1f)
-							.scaleY(1f)
-							.alpha(1f)
-							.setDuration(240L)
-							.setInterpolator(interpolator)
-							.withEndAction(null)
-							.start();
-				});
+				mRtPlusOverlay.post(startShowAnim);
 			}
 		} else {
 			mRtPlusOverlay.animate().cancel();
 			if (mRtPlusOverlay.getVisibility() == View.VISIBLE && mRtPlusOverlay.isLaidOut()) {
-				mRtPlusOverlay.setPivotX(mRtPlusOverlay.getWidth() * 0.9f);
-				mRtPlusOverlay.setPivotY(0f);
+				final float pivotX = mBtnCloseRtPlus != null
+						? mBtnCloseRtPlus.getLeft() + mBtnCloseRtPlus.getWidth() * 0.5f
+						: mRtPlusOverlay.getWidth() * 0.9f;
+				final float pivotY = mBtnCloseRtPlus != null
+						? mBtnCloseRtPlus.getTop() + mBtnCloseRtPlus.getHeight() * 0.5f
+						: 0f;
+				mRtPlusOverlay.setPivotX(pivotX);
+				mRtPlusOverlay.setPivotY(pivotY);
 				mRtPlusOverlay.animate()
 						.scaleX(0.82f)
 						.scaleY(0.35f)
@@ -169,6 +170,20 @@ public final class RadioUIView {
 				mRtPlusOverlay.setVisibility(View.GONE);
 			}
 		}
+	}
+
+	private void alignRtPlusOverlay() {
+		if (mRtPlusOverlay == null || mBtnToggleRtPlus == null || mBtnCloseRtPlus == null) {
+			return;
+		}
+
+		final int[] toggleLoc = new int[2];
+		final int[] closeLoc = new int[2];
+		mBtnToggleRtPlus.getLocationInWindow(toggleLoc);
+		mBtnCloseRtPlus.getLocationInWindow(closeLoc);
+
+		final float deltaY = toggleLoc[1] - closeLoc[1];
+		mRtPlusOverlay.setTranslationY(mRtPlusOverlay.getTranslationY() + deltaY);
 	}
 
 	private boolean mAnimationsEnabled = true;
@@ -285,22 +300,7 @@ public final class RadioUIView {
 		showRtPlusFields(rtPlus);
 
 		final boolean hasRtPlus = !rtPlus.isEmpty();
-		if (mBtnToggleRtPlus != null) {
-			final int nextVisibility = hasRtPlus ? View.VISIBLE : View.GONE;
-
-			if (mBtnToggleRtPlus.getVisibility() != nextVisibility) {
-				if (mAnimationsEnabled && mRtCard != null && mRtCard.isLaidOut()) {
-					final TransitionSet transition = new TransitionSet()
-							.addTransition(new ChangeBounds())
-							.addTransition(new Fade())
-							.setDuration(180L)
-							.setInterpolator(new FastOutSlowInInterpolator());
-					TransitionManager.beginDelayedTransition(mRtCard, transition);
-				}
-
-				mBtnToggleRtPlus.setVisibility(nextVisibility);
-			}
-		}
+		updateRtPlusButtonVisibility(hasRtPlus);
 
 		if (!hasRtPlus && mShowRtPlusMode) {
 			setRtPlusMode(false);
@@ -322,6 +322,54 @@ public final class RadioUIView {
 		if (!nextPi.equals(mLastPiText)) {
 			mLastPiText = nextPi;
 			setTextSmooth(mRdsPi, nextPi);
+		}
+	}
+
+	private void updateRtPlusButtonVisibility(final boolean visible) {
+		if (mBtnToggleRtPlus == null || mRtPlusButtonVisible == visible) {
+			return;
+		}
+
+		mRtPlusButtonVisible = visible;
+		mBtnToggleRtPlus.animate().cancel();
+
+		if (!mAnimationsEnabled || !mBtnToggleRtPlus.isLaidOut()) {
+			mBtnToggleRtPlus.setAlpha(1f);
+			mBtnToggleRtPlus.setScaleX(1f);
+			mBtnToggleRtPlus.setScaleY(1f);
+			mBtnToggleRtPlus.setVisibility(visible ? View.VISIBLE : View.GONE);
+			return;
+		}
+
+		final FastOutSlowInInterpolator interpolator = new FastOutSlowInInterpolator();
+
+		if (visible) {
+			mBtnToggleRtPlus.setAlpha(0f);
+			mBtnToggleRtPlus.setScaleX(0.85f);
+			mBtnToggleRtPlus.setScaleY(0.85f);
+			mBtnToggleRtPlus.setVisibility(View.VISIBLE);
+			mBtnToggleRtPlus.animate()
+					.alpha(1f)
+					.scaleX(1f)
+					.scaleY(1f)
+					.setDuration(160L)
+					.setInterpolator(interpolator)
+					.withEndAction(null)
+					.start();
+		} else {
+			mBtnToggleRtPlus.animate()
+					.alpha(0f)
+					.scaleX(0.85f)
+					.scaleY(0.85f)
+					.setDuration(140L)
+					.setInterpolator(interpolator)
+					.withEndAction(() -> {
+						mBtnToggleRtPlus.setVisibility(View.GONE);
+						mBtnToggleRtPlus.setAlpha(1f);
+						mBtnToggleRtPlus.setScaleX(1f);
+						mBtnToggleRtPlus.setScaleY(1f);
+					})
+					.start();
 		}
 	}
 
@@ -380,6 +428,7 @@ public final class RadioUIView {
 
 		final int targetAlpha = Color.alpha(textColor);
 		final int rgb = textColor & 0x00FFFFFF;
+		final boolean[] cancelled = { false };
 		mRtAppendAnimator = ValueAnimator.ofInt(30, targetAlpha);
 		mRtAppendAnimator.setDuration(220L);
 		mRtAppendAnimator.addUpdateListener(animation -> {
@@ -393,6 +442,19 @@ public final class RadioUIView {
 			);
 			mRdsRt.setText(ssb);
 		});
+		mRtAppendAnimator.addListener(new AnimatorListenerAdapter() {
+			@Override
+			public void onAnimationCancel(final Animator animation) {
+				cancelled[0] = true;
+			}
+
+			@Override
+			public void onAnimationEnd(final Animator animation) {
+				if (!cancelled[0]) {
+					mRdsRt.setText(fullText);
+				}
+			}
+		});
 		mRtAppendAnimator.start();
 	}
 
@@ -405,6 +467,9 @@ public final class RadioUIView {
 
 	public void release() {
 		cancelRtAppendAnimator();
+		if (mBtnToggleRtPlus != null) {
+			mBtnToggleRtPlus.animate().cancel();
+		}
 	}
 
 	private void setTextSmooth(final TextView view, final String text) {
@@ -454,6 +519,11 @@ public final class RadioUIView {
 		}
 		showRtPlusFields(RtPlusInfo.EMPTY);
 		if (mBtnToggleRtPlus != null) {
+			mRtPlusButtonVisible = false;
+			mBtnToggleRtPlus.animate().cancel();
+			mBtnToggleRtPlus.setAlpha(1f);
+			mBtnToggleRtPlus.setScaleX(1f);
+			mBtnToggleRtPlus.setScaleY(1f);
 			mBtnToggleRtPlus.setVisibility(View.GONE);
 		}
 		setRtPlusMode(false);

@@ -34,6 +34,7 @@ android {
         targetSdk = 24
         versionCode = versionMajor * 10000 + versionMinor * 100 + versionPatch
         versionName = appVersionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     flavorDimensions += "architecture"
@@ -194,6 +195,8 @@ tasks.named("preBuild").configure {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation 'androidx.core:core:1.19.1'
     implementation 'androidx.constraintlayout:constraintlayout:2.2.2'
