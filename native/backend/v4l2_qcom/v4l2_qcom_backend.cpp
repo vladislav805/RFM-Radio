@@ -31,6 +31,34 @@ constexpr int kDirectReadyWaitMaxAttempts = 300;
 constexpr int kLegacyReadyWaitMaxAttempts = 100;
 constexpr int32_t kDefaultLegacyTunePowerLevel = 7;
 
+// Sony production builds may deny reads of radio0/name while exposing the
+// bound-driver symlink. Prefer that symlink so RTC6226 detection works there.
+bool is_rtc6226_device() {
+    char driver_target[256] = {};
+    const ssize_t driver_length = readlink(
+            "/sys/class/video4linux/radio0/device/driver",
+            driver_target,
+            sizeof(driver_target) - 1
+    );
+    if (driver_length > 0 && static_cast<size_t>(driver_length) < sizeof(driver_target)) {
+        driver_target[driver_length] = '\0';
+        if (std::strstr(driver_target, "rtc6226") != nullptr) {
+            return true;
+        }
+    }
+
+    FILE *name_file = std::fopen("/sys/class/video4linux/radio0/name", "r");
+    if (name_file == nullptr) {
+        return false;
+    }
+
+    char device_name[64] = {};
+    const bool matched = std::fgets(device_name, sizeof(device_name), name_file) != nullptr &&
+            std::strstr(device_name, "rtc6226") != nullptr;
+    std::fclose(name_file);
+    return matched;
+}
+
 // Bit 0 in V4L2/Qcom RDS options enabling RadioText (RT) processing.
 constexpr uint8_t kRdsGroupOptionRtMask = 0x01;
 
@@ -528,6 +556,37 @@ bool V4l2QcomBackend::receiver_set_band(radio_band_t band) {
     band_limit_freq limits = {};
     make_frequency_limit_by_band(band, &limits);
 
+    if (rtc6226_device_) {
+        struct v4l2_tuner tuner = {};
+        tuner.index = 0;
+        tuner.type = V4L2_TUNER_RADIO;
+
+        // RTC6226 can clear tuner fields when S_TUNER receives a zeroed struct.
+        // Query first, and initialize only the range fields if the driver has no range.
+        if (v4l2_ioctl(fd_radio_, VIDIOC_G_TUNER, &tuner) < 0 ||
+            tuner.rangelow == 0 || tuner.rangehigh == 0) {
+            tuner = {};
+            tuner.index = 0;
+            tuner.type = V4L2_TUNER_RADIO;
+        }
+
+        tuner.rangelow = khz_to_freq(limits.lower_limit);
+        tuner.rangehigh = khz_to_freq(limits.upper_limit);
+        tuner.audmode = fm_storage_.stereo_type == FM_RX_STEREO
+                ? V4L2_TUNER_MODE_STEREO
+                : V4L2_TUNER_MODE_MONO;
+
+        if (v4l2_ioctl(fd_radio_, VIDIOC_S_TUNER, &tuner) < 0) {
+            const int saved_errno = errno;
+            log("v4l2", "RTC6226 set tuner range failed, errno=%d (%s)", saved_errno, strerror(saved_errno));
+            return false;
+        }
+
+        fm_storage_.band_type = band;
+        return true;
+    }
+
+    // Tavarua/Iris use this private control to select their hardware region.
     struct v4l2_tuner tuner = {
             .index = 0,
             .type = V4L2_TUNER_RADIO,
@@ -656,11 +715,30 @@ bool V4l2QcomBackend::receiver_set_stereo_mode(stereo_t mode) {
         return false;
     }
 
-    struct v4l2_tuner tuner = {
-            .index = 0,
-            .type = V4L2_TUNER_RADIO,
-            .audmode = mode,
-    };
+    struct v4l2_tuner tuner = {};
+    tuner.index = 0;
+    tuner.type = V4L2_TUNER_RADIO;
+
+    if (rtc6226_device_) {
+        // Preserve the RTC6226 frequency range when changing only audmode.
+        if (v4l2_ioctl(fd_radio_, VIDIOC_G_TUNER, &tuner) < 0 ||
+            tuner.rangelow == 0 || tuner.rangehigh == 0) {
+            band_limit_freq limits = {};
+            make_frequency_limit_by_band(fm_storage_.band_type, &limits);
+            tuner = {};
+            tuner.index = 0;
+            tuner.type = V4L2_TUNER_RADIO;
+            tuner.rangelow = khz_to_freq(limits.lower_limit);
+            tuner.rangehigh = khz_to_freq(limits.upper_limit);
+        }
+
+        tuner.audmode = mode == FM_RX_STEREO
+                ? V4L2_TUNER_MODE_STEREO
+                : V4L2_TUNER_MODE_MONO;
+    } else {
+        // Keep the existing Tavarua/Iris ioctl behavior unchanged.
+        tuner.audmode = mode;
+    }
 
     if (v4l2_ioctl(fd_radio_, VIDIOC_S_TUNER, &tuner) < 0) {
         const int saved_errno = errno;
@@ -668,6 +746,7 @@ bool V4l2QcomBackend::receiver_set_stereo_mode(stereo_t mode) {
         return false;
     }
 
+    fm_storage_.stereo_type = mode;
     return true;
 }
 
@@ -751,6 +830,8 @@ bool V4l2QcomBackend::receiver_cancel_search() {
 // Opens the V4L2 device and initiates firmware bootstrap if needed.
 fm_cmd_status_t V4l2QcomBackend::command_open() {
     direct_v4l2_transport_ = false;
+    rtc6226_device_ = is_rtc6226_device();
+    rtc6226_read_fallback_ = false;
 
     // The legacy backend was already selected from /dev/radio0. If neither
     // bootstrap mechanism exists, use the stock no-firmware path. Decide this
@@ -758,7 +839,12 @@ fm_cmd_status_t V4l2QcomBackend::command_open() {
     // have left that process-external marker at 1.
     const V4l2BootstrapMode mode = select_v4l2_bootstrap_mode();
 
-    if (mode == V4l2BootstrapMode::kDirect) {
+    if (rtc6226_device_) {
+        // RTC6226 is a standalone I2C V4L2 tuner; Qualcomm's fm_dl bootstrap
+        // belongs to the legacy Tavarua/Iris path and must not run for it.
+        direct_v4l2_transport_ = true;
+        log("open", "mode=direct_v4l2 reason=rtc6226_driver_detected");
+    } else if (mode == V4l2BootstrapMode::kDirect) {
         direct_v4l2_transport_ = true;
         log("open", "mode=direct_v4l2 reason=fm_dl_absent");
     } else if (firmware_bootstrap_failed_) {
