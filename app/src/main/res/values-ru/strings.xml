@@ -280,6 +280,7 @@
     <string name="onboarding_action_close">Закрыть</string>
     <string name="onboarding_action_grant_permissions">Выдать разрешения</string>
     <string name="onboarding_action_open_settings">Открыть настройки</string>
+    <string name="onboarding_action_open_root_manager">Открыть %1$s</string>
     <string name="onboarding_action_skip">Пропустить</string>
     <string name="onboarding_action_finish">Начать работу</string>
 </resources>

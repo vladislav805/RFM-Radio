@@ -289,6 +289,7 @@
     <string name="onboarding_action_close">Close</string>
     <string name="onboarding_action_grant_permissions">Grant permissions</string>
     <string name="onboarding_action_open_settings">Open settings</string>
+    <string name="onboarding_action_open_root_manager">Open %1$s</string>
     <string name="onboarding_action_skip">Skip</string>
     <string name="onboarding_action_finish">Get started</string>
 </resources>

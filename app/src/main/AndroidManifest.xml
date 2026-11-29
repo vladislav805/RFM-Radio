@@ -10,6 +10,13 @@
 	<uses-permission android:name="android.permission.READ_PHONE_STATE" />
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+	<queries>
+		<package android:name="com.topjohnwu.magisk"/>
+		<package android:name="me.weishu.kernelsu"/>
+		<package android:name="com.rifsxd.ksunext"/>
+		<package android:name="me.bmax.apatch"/>
+	</queries>
+
 	<application
 			android:name=".RFMApplication"
 			android:allowBackup="true"

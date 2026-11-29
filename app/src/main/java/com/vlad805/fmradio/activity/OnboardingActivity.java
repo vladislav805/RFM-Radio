@@ -52,6 +52,12 @@ public class OnboardingActivity extends AppCompatActivity {
     private static final String STATE_STEP = "onboarding_step";
     private static final String STATE_PERMISSIONS_REQUESTED = "onboarding_permissions_requested";
     private static final String STATE_NOTIFICATIONS_REQUESTED = "onboarding_notifications_requested";
+    private static final String[] ROOT_MANAGER_PACKAGES = {
+            "com.topjohnwu.magisk",
+            "me.weishu.kernelsu",
+            "com.rifsxd.ksunext",
+            "me.bmax.apatch"
+    };
 
     private Storage mStorage;
     private ExecutorService mExecutor;
@@ -351,6 +357,7 @@ public class OnboardingActivity extends AppCompatActivity {
 
         mBusy = true;
         mPrimaryButton.setEnabled(false);
+        mSecondaryButton.setVisibility(View.GONE);
         setHeroIcon(R.drawable.ic_shield, false);
         showStatusLoading(
                 getString(R.string.onboarding_root_checking),
@@ -359,7 +366,7 @@ public class OnboardingActivity extends AppCompatActivity {
 
         mExecutor.execute(() -> {
             final boolean suPresent = Utils.isRootEnvironmentAvailable();
-            final boolean rootGranted = suPresent && Utils.runAsRoot("id") == 0;
+            final boolean rootGranted = suPresent && Utils.requestRootAccess();
 
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) {
@@ -388,6 +395,7 @@ public class OnboardingActivity extends AppCompatActivity {
                             getString(R.string.onboarding_root_denied_detail)
                     );
                     mPrimaryButton.setText(R.string.onboarding_action_retry);
+                    showOpenRootManagerButtonIfAvailable();
                     return;
                 }
 
@@ -395,6 +403,34 @@ public class OnboardingActivity extends AppCompatActivity {
                 showStep(STEP_DEVICE, true);
             });
         });
+    }
+
+    private void showOpenRootManagerButtonIfAvailable() {
+        final PackageManager pm = getPackageManager();
+
+        for (final String packageName : ROOT_MANAGER_PACKAGES) {
+            final Intent launchIntent = pm.getLaunchIntentForPackage(packageName);
+            if (launchIntent == null) {
+                continue;
+            }
+
+            if ("com.topjohnwu.magisk".equals(packageName)) {
+                launchIntent.putExtra("section", "superuser");
+            }
+
+            CharSequence appLabel = packageName;
+            try {
+                appLabel = pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0));
+            } catch (final PackageManager.NameNotFoundException ignored) {
+            }
+
+            mSecondaryButton.setVisibility(View.VISIBLE);
+            mSecondaryButton.setText(getString(R.string.onboarding_action_open_root_manager, appLabel));
+            mSecondaryButton.setOnClickListener(v -> startActivity(launchIntent));
+            return;
+        }
+
+        mSecondaryButton.setVisibility(View.GONE);
     }
 
     private void runDeviceProbe() {

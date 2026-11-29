@@ -72,6 +72,59 @@ public class Utils {
 	}
 
 	/**
+	 * Requests root access by executing {@code su -c id} without closing stdin prematurely,
+	 * falling back to interactive {@link #runAsRoot(String)} if needed.
+	 * @return true if root access was granted (exit code 0)
+	 */
+	public static boolean requestRootAccess() {
+		Process process = null;
+
+		try {
+			process = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
+			final Process runningProcess = process;
+
+			final Thread outputReader = new Thread(() -> {
+				try (
+					BufferedReader reader = new BufferedReader(
+						new InputStreamReader(runningProcess.getInputStream())
+					)
+				) {
+					String line;
+					while ((line = reader.readLine()) != null) {
+						Log.d("Shell", line);
+					}
+				} catch (final IOException ignored) {
+				}
+			}, "RootProbeOutput");
+			outputReader.setDaemon(true);
+			outputReader.start();
+
+			final long deadline = System.currentTimeMillis() + SHELL_TIMEOUT_MS;
+			while (System.currentTimeMillis() < deadline) {
+				try {
+					final int exitCode = process.exitValue();
+					outputReader.join(500L);
+					return exitCode == 0;
+				} catch (final IllegalThreadStateException ignored) {
+					Thread.sleep(50L);
+				}
+			}
+
+			Log.e("Shell", "su -c id timed out");
+			process.destroy();
+		} catch (final InterruptedException e) {
+			Thread.currentThread().interrupt();
+			if (process != null) {
+				process.destroy();
+			}
+		} catch (final IOException | SecurityException e) {
+			Log.e("Shell", "Failed to run su -c id", e);
+		}
+
+		return runAsRoot("id") == 0;
+	}
+
+	/**
 	 * Performs a shell command with root privileges.
 	 * @param command command to execute
 	 * @return exit code

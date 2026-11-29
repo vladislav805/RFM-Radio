@@ -280,6 +280,7 @@
     <string name="onboarding_action_close">Zamknij</string>
     <string name="onboarding_action_grant_permissions">Przyznaj uprawnienia</string>
     <string name="onboarding_action_open_settings">Otwórz ustawienia</string>
+    <string name="onboarding_action_open_root_manager">Otwórz %1$s</string>
     <string name="onboarding_action_skip">Pomiń</string>
     <string name="onboarding_action_finish">Rozpocznij</string>
 </resources>
