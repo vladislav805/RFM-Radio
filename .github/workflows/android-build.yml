@@ -82,9 +82,21 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses >/dev/null || true
 
+      - name: Fix Android SDK directory ownership for cache restore
+        run: |
+          for dir in \
+            "/usr/local/lib/android/sdk/platforms/${ANDROID_PLATFORM}" \
+            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
+            "/usr/local/lib/android/sdk/cmake/${ANDROID_CMAKE}" \
+            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK}"; do
+            if [[ -e "$dir" ]]; then
+              sudo chown -R "$(id -u):$(id -g)" "$dir"
+            fi
+          done
+
       - name: Cache Android SDK components
         id: sdk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
@@ -192,9 +204,21 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses >/dev/null || true
 
+      - name: Fix Android SDK directory ownership for cache restore
+        run: |
+          for dir in \
+            "/usr/local/lib/android/sdk/platforms/${ANDROID_PLATFORM}" \
+            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
+            "/usr/local/lib/android/sdk/cmake/${ANDROID_CMAKE}" \
+            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK}"; do
+            if [[ -e "$dir" ]]; then
+              sudo chown -R "$(id -u):$(id -g)" "$dir"
+            fi
+          done
+
       - name: Cache Android SDK components
         id: sdk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
