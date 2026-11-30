@@ -39,7 +39,7 @@ for flavor in arm64 armv7; do
 
     if [[ "$hash_a" != "$hash_b" ]]; then
         echo "::error::$flavor release APK ($name_a) is NOT reproducible"
-        diff -u <(unzip -Z "$apk_a") <(unzip -Z "$apk_b") || true
+        diff -u <(unzip -v "$apk_a") <(unzip -v "$apk_b") || true
         status=1
     else
         echo "  MATCH"
