@@ -3,7 +3,10 @@ cmake_minimum_required(VERSION 3.16)
 project(rfm_app_native)
 
 set(CMAKE_C_STANDARD 11)
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffunction-sections -fdata-sections")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffunction-sections -fdata-sections -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=.build -fdebug-compilation-dir=.")
+if(ANDROID_NDK)
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffile-prefix-map=${ANDROID_NDK}=/ndk")
+endif()
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--gc-sections")
 
 set(LAME_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lame)
@@ -76,6 +79,13 @@ set(OPUSENC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libopusenc)
 if(NOT EXISTS "${OPUS_DIR}/CMakeLists.txt" OR NOT EXISTS "${OPUSENC_DIR}/include/opusenc.h")
     message(FATAL_ERROR "Opus submodules are missing. Run: git submodule update --init --recursive")
 endif()
+
+# Pin the Opus version string so builds do not depend on submodule git tags.
+set(__opus_version INCLUDED)
+function(get_package_version PACKAGE_VERSION PROJECT_VERSION)
+    set(${PACKAGE_VERSION} "1.6.1" PARENT_SCOPE)
+    set(${PROJECT_VERSION} "1.6.1" PARENT_SCOPE)
+endfunction()
 
 add_subdirectory(${OPUS_DIR} opus EXCLUDE_FROM_ALL)
 set_target_properties(opus PROPERTIES POSITION_INDEPENDENT_CODE ON)

@@ -25,13 +25,20 @@ defaults:
   run:
     shell: bash
 
+env:
+  ANDROID_PLATFORM: android-37.0
+  ANDROID_BUILD_TOOLS: 36.0.0
+  ANDROID_CMAKE: 3.22.1
+  ANDROID_NDK: 29.0.14033849
+
 jobs:
   build:
     name: Build and test Android app
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    permissions:
-      contents: write
+    outputs:
+      version_name: ${{ steps.release.outputs.version_name }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
 
     steps:
       - name: Checkout
@@ -80,21 +87,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            /usr/local/lib/android/sdk/platforms/android-37.0
-            /usr/local/lib/android/sdk/build-tools/36.0.0
-            /usr/local/lib/android/sdk/cmake/3.22.1
-            /usr/local/lib/android/sdk/ndk/29.0.14033849
-          key: android-sdk-${{ runner.os }}-${{ hashFiles('.github/workflows/android-build.yml') }}
+            /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/cmake/${{ env.ANDROID_CMAKE }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK }}
+          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.ANDROID_BUILD_TOOLS }}-${{ env.ANDROID_CMAKE }}-${{ env.ANDROID_NDK }}
 
       - name: Install Android SDK components
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           sdkmanager \
             "platform-tools" \
-            "platforms;android-37.0" \
-            "build-tools;36.0.0" \
-            "cmake;3.22.1" \
-            "ndk;29.0.14033849"
+            "platforms;${ANDROID_PLATFORM}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "cmake;${ANDROID_CMAKE}" \
+            "ndk;${ANDROID_NDK}"
 
       - name: Build debug APK and run unit tests
         if: steps.release.outputs.tag_name == ''
@@ -144,17 +151,151 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  reproducible:
+    name: Verify reproducible release APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout build A (shallow, no submodule tags)
+        uses: actions/checkout@v7
+        with:
+          path: a
+          submodules: recursive
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout build B (full history and submodule tags)
+        uses: actions/checkout@v7
+        with:
+          path: reproducible-build-b
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            a/**/*.gradle
+            a/gradle.properties
+            a/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Cache Android SDK components
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/cmake/${{ env.ANDROID_CMAKE }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK }}
+          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.ANDROID_BUILD_TOOLS }}-${{ env.ANDROID_CMAKE }}-${{ env.ANDROID_NDK }}
+
+      - name: Install Android SDK components
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          sdkmanager \
+            "platform-tools" \
+            "platforms;${ANDROID_PLATFORM}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "cmake;${ANDROID_CMAKE}" \
+            "ndk;${ANDROID_NDK}"
+
+      - name: Build release APKs (build A)
+        working-directory: a
+        env:
+          TZ: UTC
+          LC_ALL: C
+          LANG: C
+        run: bash ./gradlew --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Build release APKs (build B)
+        working-directory: reproducible-build-b
+        env:
+          TZ: Asia/Tokyo
+          LC_ALL: C.UTF-8
+          LANG: C.UTF-8
+        run: |
+          umask 002
+          bash ./gradlew --no-daemon --stacktrace --max-workers=2 :app:assembleRelease
+
+      - name: Compare release APKs
+        id: compare
+        run: bash a/.github/scripts/verify-reproducible-apks.sh a reproducible-build-b
+
+      - name: Generate diffoscope reports on mismatch
+        if: failure() && steps.compare.outcome == 'failure'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends diffoscope
+          mkdir -p rb-diff
+          for flavor in arm64 armv7; do
+            apk_a=(a/app/build/outputs/apk/"$flavor"/release/*.apk)
+            apk_b=(reproducible-build-b/app/build/outputs/apk/"$flavor"/release/*.apk)
+            if [[ -f "${apk_a[0]}" && -f "${apk_b[0]}" ]]; then
+              if ! cmp -s "${apk_a[0]}" "${apk_b[0]}"; then
+                diffoscope --html "rb-diff/${flavor}-diffoscope.html" "${apk_a[0]}" "${apk_b[0]}" || true
+              fi
+            fi
+          done
+
+      - name: Upload diffoscope reports
+        if: failure() && steps.compare.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: reproducible-build-diff
+          path: rb-diff/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Delete release tag on reproducibility failure
+        if: failure() && steps.compare.outcome == 'failure' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Deleting tag ${GITHUB_REF_NAME} because release APKs are not reproducible."
+          gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${GITHUB_REF_NAME}"
+
+  publish-release:
+    name: Publish draft release
+    needs:
+      - build
+      - reproducible
+    if: ${{ needs.build.outputs.tag_name != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release APKs
+        uses: actions/download-artifact@v8
+        with:
+          name: app-release-apk
+          path: release-apks
+
       - name: Publish draft release
-        if: steps.release.outputs.tag_name != ''
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.release.outputs.tag_name }}
-          name: ${{ steps.release.outputs.tag_name }}
+          tag_name: ${{ needs.build.outputs.tag_name }}
+          name: ${{ needs.build.outputs.tag_name }}
           target_commitish: ${{ github.sha }}
           draft: true
           prerelease: false
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            app/build/outputs/apk/arm64/release/*-arm64-v8a.apk
-            app/build/outputs/apk/armv7/release/*-armeabi-v7a.apk
+            release-apks/**/*-arm64-v8a.apk
+            release-apks/**/*-armeabi-v7a.apk
