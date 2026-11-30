@@ -25,6 +25,12 @@ defaults:
   run:
     shell: bash
 
+env:
+  ANDROID_PLATFORM: android-37.0
+  ANDROID_BUILD_TOOLS: 36.0.0
+  ANDROID_CMAKE: 3.22.1
+  ANDROID_NDK: 29.0.14033849
+
 jobs:
   build:
     name: Build and test Android app
@@ -81,21 +87,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            /usr/local/lib/android/sdk/platforms/android-37.0
-            /usr/local/lib/android/sdk/build-tools/36.0.0
-            /usr/local/lib/android/sdk/cmake/3.22.1
-            /usr/local/lib/android/sdk/ndk/29.0.14033849
-          key: android-sdk-${{ runner.os }}-${{ hashFiles('.github/workflows/android-build.yml') }}
+            /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/cmake/${{ env.ANDROID_CMAKE }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK }}
+          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.ANDROID_BUILD_TOOLS }}-${{ env.ANDROID_CMAKE }}-${{ env.ANDROID_NDK }}
 
       - name: Install Android SDK components
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           sdkmanager \
             "platform-tools" \
-            "platforms;android-37.0" \
-            "build-tools;36.0.0" \
-            "cmake;3.22.1" \
-            "ndk;29.0.14033849"
+            "platforms;${ANDROID_PLATFORM}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "cmake;${ANDROID_CMAKE}" \
+            "ndk;${ANDROID_NDK}"
 
       - name: Build debug APK and run unit tests
         if: steps.release.outputs.tag_name == ''
@@ -191,21 +197,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            /usr/local/lib/android/sdk/platforms/android-37.0
-            /usr/local/lib/android/sdk/build-tools/36.0.0
-            /usr/local/lib/android/sdk/cmake/3.22.1
-            /usr/local/lib/android/sdk/ndk/29.0.14033849
-          key: android-sdk-${{ runner.os }}-${{ hashFiles('a/.github/workflows/android-build.yml') }}
+            /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/cmake/${{ env.ANDROID_CMAKE }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK }}
+          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.ANDROID_BUILD_TOOLS }}-${{ env.ANDROID_CMAKE }}-${{ env.ANDROID_NDK }}
 
       - name: Install Android SDK components
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           sdkmanager \
             "platform-tools" \
-            "platforms;android-37.0" \
-            "build-tools;36.0.0" \
-            "cmake;3.22.1" \
-            "ndk;29.0.14033849"
+            "platforms;${ANDROID_PLATFORM}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "cmake;${ANDROID_CMAKE}" \
+            "ndk;${ANDROID_NDK}"
 
       - name: Build release APKs (build A)
         working-directory: a
