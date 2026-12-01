@@ -12,7 +12,6 @@
 #include <linux/videodev2.h>
 #include <mutex>
 #include <pthread.h>
-#include <poll.h>
 #include <stdio.h>
 #include <string>
 #include <unistd.h>
@@ -22,7 +21,6 @@ namespace {
 constexpr int kEventThreadStopMaxAttempts = 100;
 constexpr unsigned int kEventThreadStopPollUs = 10000;
 constexpr uint32_t kRtc6226MaxReadBytes = 256;
-constexpr int kRtc6226EventPollTimeoutMs = 100;
 
 // RTC6226 read() uses the syscall count as a FIFO selector, not a byte limit.
 bool is_rtc6226_read_fifo_supported(int index) {
@@ -80,6 +78,11 @@ void install_event_interrupt_signal_handler() {
 
 }  // namespace
 
+// Reads one RTC6226 FIFO using the driver's count-as-selector read() ABI.
+ssize_t V4l2QcomBackend::read_device(int fd, void *buffer, size_t /*buffer_size*/, int fifo_index) {
+    return ::read(fd, buffer, static_cast<size_t>(fifo_index));
+}
+
 // Reads a V4L2 private buffer index. RTC6226 switches to its FIFO-indexed read() ABI on ENOTTY.
 int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int index) {
     const int fd = fd_radio_.load();
@@ -134,35 +137,10 @@ int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int ind
     // selector passed as count. Never pass a smaller caller-owned stack buffer.
     uint8_t staging[kRtc6226MaxReadBytes] = {};
 
-    if (index == kTavaruaBufEvents) {
-        struct pollfd pfd = {
-                .fd = fd,
-                .events = POLLIN | POLLRDNORM,
-                .revents = 0,
-        };
-        const int ready = poll(&pfd, 1, kRtc6226EventPollTimeoutMs);
-        if (ready == 0) {
-            return 0;
-        }
-        if (ready < 0) {
-            const int saved_errno = errno;
-            if (saved_errno == EINTR && !thread_running_) {
-                errno = EINTR;
-                return -1;
-            }
-            if (saved_errno == EINTR) {
-                return 0;
-            }
-            errno = saved_errno;
-            log("v4l2", "RTC6226 event poll failed, errno=%d (%s)", saved_errno, strerror(saved_errno));
-            return -1;
-        }
-        if ((pfd.revents & (POLLIN | POLLRDNORM)) == 0) {
-            return 0;
-        }
-    }
-
-    const ssize_t bytes = read(fd, staging, static_cast<size_t>(index));
+    // RTC6226 poll() watches the raw RDS ring, not the event FIFO.
+    // read(EVENTS) waits on the driver's separate event_queue, so read it
+    // directly instead of polling an unrelated queue first.
+    const ssize_t bytes = read_device(fd, staging, sizeof(staging), index);
     if (bytes < 0) {
         const int saved_errno = errno;
         if (saved_errno == EAGAIN || saved_errno == EWOULDBLOCK || saved_errno == EINTR) {
@@ -605,6 +583,12 @@ void V4l2QcomBackend::event_thread() {
                 }
 
                 case TAVARUA_EVT_STEREO: {
+                    if (rtc6226_device_) {
+                        // RTC6226 emits this event from the selected MPX mode,
+                        // not from the actual received stereo subchannel state.
+                        log("event", "RTC6226 stereo mode event ignored; receive status comes from G_TUNER");
+                        break;
+                    }
                     log("event", "stereo=1");
                     fm_storage_.stereo_type = FM_RX_STEREO;
                     radio_state_patch_t patch = radio_state_patch_empty();
@@ -614,6 +598,11 @@ void V4l2QcomBackend::event_thread() {
                 }
 
                 case TAVARUA_EVT_MONO: {
+                    if (rtc6226_device_) {
+                        // See TAVARUA_EVT_STEREO: mode selection is not reception status.
+                        log("event", "RTC6226 mono mode event ignored; receive status comes from G_TUNER");
+                        break;
+                    }
                     log("event", "stereo=0");
                     fm_storage_.stereo_type = FM_RX_MONO;
                     radio_state_patch_t patch = radio_state_patch_empty();

@@ -28,6 +28,7 @@ constexpr const char *kIrisTransportModulePath = "/system/lib/modules/radio-iris
 constexpr uint64_t kMetricSettleMs = 750;
 constexpr int kFirmwarePollMaxAttempts = 600;
 constexpr int kDirectReadyWaitMaxAttempts = 300;
+constexpr int kRtc6226TunerProbeMaxAttempts = 300;
 constexpr int kLegacyReadyWaitMaxAttempts = 100;
 constexpr int32_t kDefaultLegacyTunePowerLevel = 7;
 
@@ -183,6 +184,11 @@ V4l2QcomBackend::V4l2QcomBackend() : V4l2BackendBase(kQcomLog), rt_plus_(log) {
 
 V4l2QcomBackend::~V4l2QcomBackend() {
     shutdown();
+}
+
+// Uses the kernel's bound-driver metadata to identify RTC6226 devices.
+bool V4l2QcomBackend::detect_rtc6226_device() {
+    return is_rtc6226_device();
 }
 
 void V4l2QcomBackend::clear_direct_init_marker() {
@@ -473,6 +479,12 @@ bool V4l2QcomBackend::request_signal_metric() {
         return false;
     }
 
+    // RTC6226 exposes signal strength and actual stereo reception through
+    // VIDIOC_G_TUNER; the Qualcomm/Iris SINR control is not its status API.
+    if (rtc6226_device_) {
+        return command_publish_rmssi();
+    }
+
     bool cleared_sinr_on_fallback = false;
     if (sinr_supported_) {
         if (command_publish_sinr()) {
@@ -674,6 +686,19 @@ bool V4l2QcomBackend::receiver_get_rmssi(int *rmssi) {
     }
 
     *rmssi = decode_rmssi(tuner.signal);
+
+    if (rtc6226_device_) {
+        // RTC6226 reports actual stereo reception in rxsubchans. Its
+        // STEREO/MONO event only mirrors the configured MPX audio mode.
+        const bool stereo_available = (tuner.rxsubchans & V4L2_TUNER_SUB_STEREO) != 0;
+        radio_state_patch_t patch = radio_state_patch_empty();
+        patch.stereo = stereo_available ? 1 : 0;
+        send_radio_state_patch(&patch);
+        log("audio", "RTC6226 receive stereo=%d rxsubchans=0x%x",
+                stereo_available ? 1 : 0,
+                tuner.rxsubchans);
+    }
+
     return true;
 }
 
@@ -830,7 +855,7 @@ bool V4l2QcomBackend::receiver_cancel_search() {
 // Opens the V4L2 device and initiates firmware bootstrap if needed.
 fm_cmd_status_t V4l2QcomBackend::command_open() {
     direct_v4l2_transport_ = false;
-    rtc6226_device_ = is_rtc6226_device();
+    rtc6226_device_ = detect_rtc6226_device();
     rtc6226_read_fallback_ = false;
 
     // The legacy backend was already selected from /dev/radio0. If neither
@@ -1003,7 +1028,9 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
         return FM_CMD_FAILURE;
     }
 
-    if (direct_v4l2_transport_) {
+    if (rtc6226_device_) {
+        complete_rtc6226_power_on();
+    } else if (direct_v4l2_transport_) {
         int ready_attempt = 0;
 
         while (!power_on_completed_ && ready_attempt < kDirectReadyWaitMaxAttempts) {
@@ -1080,6 +1107,41 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
     }
 
     return FM_CMD_SUCCESS;
+}
+
+// Completes startup for RTC6226, which does not use Qualcomm RADIO_READY events.
+void V4l2QcomBackend::complete_rtc6226_power_on() {
+    struct v4l2_tuner tuner = {};
+    tuner.index = 0;
+    tuner.type = V4L2_TUNER_RADIO;
+
+    bool tuner_ioctl_ok = false;
+    int last_ioctl_errno = 0;
+
+    // G_TUNER is only a best-effort probe: some RTC6226 drivers do not
+    // implement it, and a zero signal level is valid when no station is tuned.
+    for (int attempt = 0; attempt < kRtc6226TunerProbeMaxAttempts; ++attempt) {
+        if (v4l2_ioctl(fd_radio_.load(), VIDIOC_G_TUNER, &tuner) == 0) {
+            tuner_ioctl_ok = true;
+            if (tuner.signal > 0) {
+                break;
+            }
+        } else {
+            last_ioctl_errno = errno;
+        }
+
+        sleep_us(10000);
+    }
+
+    log("setup", "RTC6226 tuner probe ioctl_ok=%d signal=%u last_errno=%d; continuing",
+            tuner_ioctl_ok ? 1 : 0,
+            tuner.signal,
+            last_ioctl_errno);
+
+    // RTC6226 startup is complete once RX has been requested; do not wait
+    // for the Qualcomm-specific RADIO_READY event.
+    fm_storage_.state = RX;
+    power_on_completed_ = true;
 }
 
 // Configures RDS/RBDS group masks and raw buffers.
