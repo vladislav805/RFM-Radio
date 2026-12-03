@@ -6,6 +6,8 @@
 #include "v4l2_scan_state.h"
 
 #include <atomic>
+#include <cstddef>
+#include <sys/types.h>
 #include <mutex>
 #include <pthread.h>
 #include <string>
@@ -57,6 +59,12 @@ public:
     const char *last_error() const override { return last_error_; }
 
 protected:
+    // Detects the bound tuner; virtual so host tests can exercise RTC6226-specific paths.
+    virtual bool detect_rtc6226_device();
+
+    // Reads a V4L2 FIFO; virtual so host tests can model the RTC6226 read() ABI.
+    virtual ssize_t read_device(int fd, void *buffer, size_t buffer_size, int fifo_index);
+
     // Sleeps for the requested microseconds; virtual for host test seams.
     virtual void sleep_us(unsigned int usec) {
         usleep(usec);
@@ -82,6 +90,7 @@ private:
     fm_cmd_status_t command_open();
     fm_cmd_status_t command_prepare(fm_config_data *config_ptr);
     fm_cmd_status_t command_setup_receiver(fm_config_data *ptr);
+    void complete_rtc6226_power_on();
     fm_cmd_status_t command_setup_rds(rds_system_t system);
     fm_cmd_status_t command_disable();
     void command_shutdown(bool disable_receiver);
@@ -143,6 +152,8 @@ private:
     std::atomic<bool> enabled_{false};
     uint64_t metric_resume_at_ms_ = 0;
     bool sinr_supported_ = true;
+    // Actual RTC6226 reception state; separate from the configured MPX mode.
+    std::atomic<int> rtc6226_reported_stereo_{-1};
 
     char qsoc_poweron_cmd_[64] = {};
     bool firmware_bootstrap_failed_ = false;
