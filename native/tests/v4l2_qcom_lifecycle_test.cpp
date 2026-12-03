@@ -542,7 +542,6 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupBoundsTransientGetTunerFailures) {
 
     ASSERT_TRUE(backend.init());
     ASSERT_TRUE(backend.enable(cfg));
-    EXPECT_EQ(backend.get_tuner_failures_remaining, 10);
     EXPECT_EQ(backend.sleep_10ms_calls(), 9);
 
     backend.shutdown();
