@@ -150,6 +150,11 @@ public:
         return get_tuner_ioctl_calls_;
     }
 
+    int sleep_10ms_calls() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return sleep_10ms_calls_;
+    }
+
     bool wait_for_rtc_event_bytes(int expected, int timeout_ms = 500) {
         std::unique_lock<std::mutex> lock(mu_);
         return cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&]() {
@@ -269,6 +274,10 @@ protected:
 
     void sleep_us(unsigned int usec) override {
         if (usec == 10000) {
+            {
+                std::lock_guard<std::mutex> lock(mu_);
+                ++sleep_10ms_calls_;
+            }
             std::this_thread::sleep_for(std::chrono::microseconds(100));
         }
     }
@@ -462,6 +471,7 @@ private:
     int open_calls_ = 0;
     int close_calls_ = 0;
     int get_tuner_ioctl_calls_ = 0;
+    int sleep_10ms_calls_ = 0;
     uint32_t last_frequency_khz_ = 0;
 };
 
@@ -501,7 +511,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupAcceptsZeroSignalBeforeFirstTune) {
 
     ASSERT_TRUE(backend.init());
     ASSERT_TRUE(backend.enable(cfg));
-    EXPECT_EQ(backend.get_tuner_ioctl_calls(), 1);
+    EXPECT_EQ(backend.sleep_10ms_calls(), 0);
 
     backend.shutdown();
     EXPECT_FALSE(backend.event_thread_started());
@@ -516,7 +526,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupContinuesWhenGetTunerIsUnsupported) {
 
     ASSERT_TRUE(backend.init());
     ASSERT_TRUE(backend.enable(cfg));
-    EXPECT_EQ(backend.get_tuner_ioctl_calls(), 1);
+    EXPECT_EQ(backend.sleep_10ms_calls(), 0);
 
     backend.shutdown();
     EXPECT_FALSE(backend.event_thread_started());
@@ -532,7 +542,8 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupBoundsTransientGetTunerFailures) {
 
     ASSERT_TRUE(backend.init());
     ASSERT_TRUE(backend.enable(cfg));
-    EXPECT_EQ(backend.get_tuner_ioctl_calls(), 10);
+    EXPECT_EQ(backend.get_tuner_failures_remaining, 10);
+    EXPECT_EQ(backend.sleep_10ms_calls(), 9);
 
     backend.shutdown();
     EXPECT_FALSE(backend.event_thread_started());
@@ -605,13 +616,17 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StereoStatusIsPublishedOnlyWhenItChanges) {
     {
         StdoutCapture capture;
         ASSERT_TRUE(backend.request_signal_metric());
+        backend.rmssi_signal = -69;
         ASSERT_TRUE(backend.request_signal_metric());
 
         backend.set_tuner_rxsubchans(V4L2_TUNER_SUB_MONO);
+        backend.rmssi_signal = -68;
         ASSERT_TRUE(backend.request_signal_metric());
+        backend.rmssi_signal = -67;
         ASSERT_TRUE(backend.request_signal_metric());
 
         backend.set_tuner_rxsubchans(V4L2_TUNER_SUB_MONO | V4L2_TUNER_SUB_STEREO);
+        backend.rmssi_signal = -66;
         ASSERT_TRUE(backend.request_signal_metric());
         metric_output = capture.read_all();
     }
