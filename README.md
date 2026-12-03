@@ -29,6 +29,18 @@ Real FM hardware radio app for rooted Android devices (Qualcomm Snapdragon and S
 </tr>
 </table>
 
+## Tested devices
+
+Compatibility depends on the FM hardware, kernel driver, and vendor components in the ROM. Live testing has been performed on:
+
+| Device | SoC / FM tuner | OS | Backend | Tested by |
+| --- | --- | --- | --- | --- |
+| Xiaomi Redmi 4A | Qualcomm Snapdragon 425 (MSM8937) | Android 10 (Resurrection Remix 8.6.5) | Qualcomm V4L2 | [@vladislav805](https://github.com/vladislav805) |
+| Xiaomi Mi A1 | Qualcomm Snapdragon 625 (MSM8953) | Android 7.1.2 (AOSP) | Qualcomm V4L2 | [@vladislav805](https://github.com/vladislav805) |
+| Xiaomi Poco X3 Pro | Qualcomm Snapdragon 860 (SM8150-AD) | Android 15 (crDroid 11.12) | Qualcomm Helium | [@vladislav805](https://github.com/vladislav805) |
+| Samsung Galaxy A51 | Samsung Exynos 9611 (S610) | Android 11 (OneUI 3.0) | Samsung Exynos S610 | [@vladislav805](https://github.com/vladislav805) |
+| Sony Xperia 5 IV (SO-54C) | Qualcomm Snapdragon 8 Gen 1 / Richwave RTC6226 | Android 14 | Richwave RTC6226 (V4L2) | [@TestingAvail](https://github.com/TestingAvail) |
+
 ## Favorites UX
 
 - Main screen: tune quickly, reorder presets, switch active favorite list.

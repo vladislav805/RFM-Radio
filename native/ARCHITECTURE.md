@@ -39,18 +39,11 @@ process retains the singleton until exit, including after an initialization fail
 
 ## Hardware Verification
 
-Live device verification has been performed on:
-
-| Device | Platform context | OS | Backend |
-| --- | --- | --- | --- |
-| Xiaomi Redmi 4A | Qualcomm Snapdragon 425 (MSM8937) | Android 10 (Resurrection Remix 8.6.5) | `v4l2_qcom`, direct no-firmware bootstrap |
-| Xiaomi Mi A1 | Qualcomm Snapdragon 625 (MSM8953) | Android 7.1.2 (AOSP) | `v4l2_qcom` |
-| Xiaomi Poco X3 Pro | Qualcomm Snapdragon 860 (SM8150-AD) | Android 15 (crDroid 11.12) | `hal_helium` |
-| Samsung Galaxy A51 | Samsung Exynos 9611 | Android 11 (OneUI 3.0) | `v4l2_exynos` |
-
-Treat behavior observed on these devices as evidence for the corresponding
-backend, not as a universal Qualcomm contract. Re-test hardware-sensitive
-changes on the matching backend whenever possible.
+See the `Tested devices` table in the root `README.md` for the current list of
+verified devices, OS versions, and backends. Treat behavior observed on those
+devices as evidence for the corresponding backend, not as a universal Qualcomm
+contract. Re-test hardware-sensitive changes on the matching backend whenever
+possible.
 
 High-level data flow:
 
