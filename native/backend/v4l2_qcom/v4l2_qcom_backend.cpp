@@ -28,7 +28,7 @@ constexpr const char *kIrisTransportModulePath = "/system/lib/modules/radio-iris
 constexpr uint64_t kMetricSettleMs = 750;
 constexpr int kFirmwarePollMaxAttempts = 600;
 constexpr int kDirectReadyWaitMaxAttempts = 300;
-constexpr int kRtc6226TunerProbeMaxAttempts = 300;
+constexpr int kRtc6226TunerProbeMaxAttempts = 10;
 constexpr int kLegacyReadyWaitMaxAttempts = 100;
 constexpr int32_t kDefaultLegacyTunePowerLevel = 7;
 
@@ -238,6 +238,9 @@ bool V4l2QcomBackend::enable(const StartupConfig &config) {
     if (fd_radio_ < 0 && !set_status(command_open() == FM_CMD_SUCCESS, kErrFailed)) {
         return false;
     }
+
+    // Reception status is session-specific and must be reported on the first RTC6226 poll.
+    rtc6226_reported_stereo_.store(-1);
 
     const RegionProfile &profile = get_region_profile(config.region);
     fm_config_data cfg_data = {
@@ -691,12 +694,16 @@ bool V4l2QcomBackend::receiver_get_rmssi(int *rmssi) {
         // RTC6226 reports actual stereo reception in rxsubchans. Its
         // STEREO/MONO event only mirrors the configured MPX audio mode.
         const bool stereo_available = (tuner.rxsubchans & V4L2_TUNER_SUB_STEREO) != 0;
-        radio_state_patch_t patch = radio_state_patch_empty();
-        patch.stereo = stereo_available ? 1 : 0;
-        send_radio_state_patch(&patch);
-        log("audio", "RTC6226 receive stereo=%d rxsubchans=0x%x",
-                stereo_available ? 1 : 0,
-                tuner.rxsubchans);
+        const int stereo_value = stereo_available ? 1 : 0;
+        const int previous_stereo = rtc6226_reported_stereo_.exchange(stereo_value);
+        if (previous_stereo != stereo_value) {
+            radio_state_patch_t patch = radio_state_patch_empty();
+            patch.stereo = stereo_value;
+            send_radio_state_patch(&patch);
+            log("audio", "RTC6226 receive stereo=%d rxsubchans=0x%x",
+                    stereo_value,
+                    tuner.rxsubchans);
+        }
     }
 
     return true;
@@ -1117,24 +1124,31 @@ void V4l2QcomBackend::complete_rtc6226_power_on() {
 
     bool tuner_ioctl_ok = false;
     int last_ioctl_errno = 0;
+    int probe_attempts = 0;
 
     // G_TUNER is only a best-effort probe: some RTC6226 drivers do not
     // implement it, and a zero signal level is valid when no station is tuned.
+    // A successful query may enqueue a driver event, so never poll after success.
     for (int attempt = 0; attempt < kRtc6226TunerProbeMaxAttempts; ++attempt) {
+        probe_attempts = attempt + 1;
         if (v4l2_ioctl(fd_radio_.load(), VIDIOC_G_TUNER, &tuner) == 0) {
             tuner_ioctl_ok = true;
-            if (tuner.signal > 0) {
-                break;
-            }
-        } else {
-            last_ioctl_errno = errno;
+            break;
         }
 
-        sleep_us(10000);
+        last_ioctl_errno = errno;
+        if (last_ioctl_errno == ENOTTY || last_ioctl_errno == EOPNOTSUPP) {
+            break;
+        }
+
+        if (attempt + 1 < kRtc6226TunerProbeMaxAttempts) {
+            sleep_us(10000);
+        }
     }
 
-    log("setup", "RTC6226 tuner probe ioctl_ok=%d signal=%u last_errno=%d; continuing",
+    log("setup", "RTC6226 tuner probe ioctl_ok=%d attempts=%d signal=%u last_errno=%d; continuing",
             tuner_ioctl_ok ? 1 : 0,
+            probe_attempts,
             tuner.signal,
             last_ioctl_errno);
 

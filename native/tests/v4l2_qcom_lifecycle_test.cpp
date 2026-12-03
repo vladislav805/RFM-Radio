@@ -103,6 +103,8 @@ public:
     bool emit_disabled_on_off = true;
     bool fail_open = false;
     bool fail_get_tuner = false;
+    int get_tuner_failures_remaining = 0;
+    int get_tuner_error = EIO;
     bool fail_set_tuner = false;
     bool emit_disabled_on_tuner_fail = false;
     bool ignore_event_interrupt = false;
@@ -366,6 +368,11 @@ protected:
                 errno = EOPNOTSUPP;
                 return -1;
             }
+            if (get_tuner_failures_remaining > 0) {
+                --get_tuner_failures_remaining;
+                errno = get_tuner_error;
+                return -1;
+            }
             tuner->signal = rmssi_signal;
             tuner->rxsubchans = tuner_rxsubchans;
             return 0;
@@ -494,7 +501,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupAcceptsZeroSignalBeforeFirstTune) {
 
     ASSERT_TRUE(backend.init());
     ASSERT_TRUE(backend.enable(cfg));
-    EXPECT_GE(backend.get_tuner_ioctl_calls(), 300);
+    EXPECT_EQ(backend.get_tuner_ioctl_calls(), 1);
 
     backend.shutdown();
     EXPECT_FALSE(backend.event_thread_started());
@@ -509,7 +516,23 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupContinuesWhenGetTunerIsUnsupported) {
 
     ASSERT_TRUE(backend.init());
     ASSERT_TRUE(backend.enable(cfg));
-    EXPECT_GE(backend.get_tuner_ioctl_calls(), 300);
+    EXPECT_EQ(backend.get_tuner_ioctl_calls(), 1);
+
+    backend.shutdown();
+    EXPECT_FALSE(backend.event_thread_started());
+    EXPECT_FALSE(backend.device_fd_open());
+}
+
+TEST(V4l2QcomLifecycleTest, Rtc6226StartupBoundsTransientGetTunerFailures) {
+    FakeV4l2QcomBackend backend;
+    backend.rtc6226_device_for_test = true;
+    backend.get_tuner_failures_remaining = 20;
+    backend.get_tuner_error = EIO;
+    const StartupConfig cfg = make_default_config();
+
+    ASSERT_TRUE(backend.init());
+    ASSERT_TRUE(backend.enable(cfg));
+    EXPECT_EQ(backend.get_tuner_ioctl_calls(), 10);
 
     backend.shutdown();
     EXPECT_FALSE(backend.event_thread_started());
@@ -555,7 +578,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226EventFifoDeliversProgramServiceAndRadioText) 
     EXPECT_NE(output.find(R"("rt":"Hello")"), std::string::npos) << output;
 }
 
-TEST(V4l2QcomLifecycleTest, Rtc6226StereoStatusComesFromTunerSubchannels) {
+TEST(V4l2QcomLifecycleTest, Rtc6226StereoStatusIsPublishedOnlyWhenItChanges) {
     reset_ctl_server_state_for_test();
     FakeV4l2QcomBackend backend;
     backend.rtc6226_device_for_test = true;
@@ -578,28 +601,38 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StereoStatusComesFromTunerSubchannels) {
     EXPECT_EQ(event_output.find(R"("type":"state","stereo")"), std::string::npos)
             << event_output;
 
-    backend.set_tuner_rxsubchans(V4L2_TUNER_SUB_MONO | V4L2_TUNER_SUB_STEREO);
-    std::string stereo_output;
+    std::string metric_output;
     {
         StdoutCapture capture;
         ASSERT_TRUE(backend.request_signal_metric());
-        stereo_output = capture.read_all();
-    }
-    EXPECT_NE(stereo_output.find(R"("stereo":true)"), std::string::npos) << stereo_output;
-    EXPECT_NE(stereo_output.find(R"("rmssi":)"), std::string::npos) << stereo_output;
-    EXPECT_EQ(stereo_output.find(R"("sinr":)"), std::string::npos) << stereo_output;
+        ASSERT_TRUE(backend.request_signal_metric());
 
-    backend.set_tuner_rxsubchans(V4L2_TUNER_SUB_MONO);
-    std::string mono_output;
-    {
-        StdoutCapture capture;
+        backend.set_tuner_rxsubchans(V4L2_TUNER_SUB_MONO);
         ASSERT_TRUE(backend.request_signal_metric());
-        mono_output = capture.read_all();
+        ASSERT_TRUE(backend.request_signal_metric());
+
+        backend.set_tuner_rxsubchans(V4L2_TUNER_SUB_MONO | V4L2_TUNER_SUB_STEREO);
+        ASSERT_TRUE(backend.request_signal_metric());
+        metric_output = capture.read_all();
     }
-    EXPECT_NE(mono_output.find(R"("stereo":false)"), std::string::npos) << mono_output;
 
     backend.shutdown();
     reset_ctl_server_state_for_test();
+
+    const auto count_occurrences = [](const std::string &value, const std::string &needle) {
+        size_t count = 0;
+        size_t position = 0;
+        while ((position = value.find(needle, position)) != std::string::npos) {
+            ++count;
+            position += needle.size();
+        }
+        return count;
+    };
+
+    EXPECT_EQ(count_occurrences(metric_output, R"("stereo":true)"), 2u) << metric_output;
+    EXPECT_EQ(count_occurrences(metric_output, R"("stereo":false)"), 1u) << metric_output;
+    EXPECT_EQ(count_occurrences(metric_output, R"("rmssi":)"), 5u) << metric_output;
+    EXPECT_EQ(metric_output.find(R"("sinr":)"), std::string::npos) << metric_output;
 }
 
 TEST(V4l2QcomLifecycleTest, Rtc6226EmptyMetadataFifoDoesNotBlockSubsequentEvents) {

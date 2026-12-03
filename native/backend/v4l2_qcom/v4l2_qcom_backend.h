@@ -152,6 +152,8 @@ private:
     std::atomic<bool> enabled_{false};
     uint64_t metric_resume_at_ms_ = 0;
     bool sinr_supported_ = true;
+    // Actual RTC6226 reception state; separate from the configured MPX mode.
+    std::atomic<int> rtc6226_reported_stereo_{-1};
 
     char qsoc_poweron_cmd_[64] = {};
     bool firmware_bootstrap_failed_ = false;
