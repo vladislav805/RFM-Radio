@@ -163,6 +163,10 @@
 	</string>
 	<string name="pref_tuner_rds_auto_af_disabled">Jeśli sygnał się pogorszy, nic się nie stanie, dane o alternatywnych częstotliwościach ze stacji radiowej zostaną zignorowane.</string>
 	<string name="menu_speaker">Graj przez głośnik</string>
+	<string name="menu_output">Wyjście audio</string>
+	<string name="menu_output_headphones">Słuchawki</string>
+	<string name="menu_output_speaker">Głośnik</string>
+	<string name="menu_more_options">Więcej opcji</string>
 	<string name="scan_stations_error_tuner_not_enabled">Nie można wyszukiwać, gdy tuner jest wyłączony.</string>
 	<string name="scan_stations_failed">Wyszukiwanie stacji nie powiodło się.</string>
 	<string name="unsupported_device_title">Urządzenie nie jest obsługiwane</string>

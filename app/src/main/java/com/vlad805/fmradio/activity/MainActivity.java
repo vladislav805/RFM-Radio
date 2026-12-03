@@ -99,12 +99,15 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private MaterialCardView mBtnRecord;
     private ImageView mRecordDot;
     private TextView mRecordDuration;
+    private MaterialButton mBtnAudioOutput;
 
     private RadioState mLastState;
 
     private static final int MENU_SETTINGS = 1;
-    private static final int MENU_SPEAKER = 2;
     private static final int MENU_RECORDINGS = 3;
+    private static final int MENU_OUTPUT_GROUP = 10;
+    private static final int MENU_OUTPUT_HEADPHONES = 11;
+    private static final int MENU_OUTPUT_SPEAKER = 12;
 
     private static final int REQUEST_CODE_SETTINGS_CHANGED = 1050;
     private static final int REQUEST_CODE_RECORD_PERMISSIONS = 1051;
@@ -349,11 +352,15 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
         mAfBadgeCard = findViewById(R.id.af_badge_card);
         mAfBadge = findViewById(R.id.af_badge);
+        if (mAfBadgeCard != null) {
+            mAfBadgeCard.setVisibility(View.VISIBLE);
+        }
         mSignalStrength = findViewById(R.id.signal_strength);
 
         mBtnRecord = findViewById(R.id.btn_record);
         mRecordDot = findViewById(R.id.record_dot);
         mRecordDuration = findViewById(R.id.record_duration_text);
+        mBtnAudioOutput = findViewById(R.id.btn_audio_output);
 
         final int[] ids = {
                 R.id.ctl_toggle,
@@ -362,6 +369,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 R.id.ctl_seek_down,
                 R.id.ctl_seek_up,
                 R.id.btn_record,
+                R.id.btn_audio_output,
                 R.id.btn_settings_menu,
                 R.id.af_badge_card
         };
@@ -375,6 +383,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         updateAfUi(null);
         updateStereoUi(false);
+        updateAudioOutputUi(false);
     }
 
     @Override
@@ -411,6 +420,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             mFrequencyInfo.showStatus(R.string.status_searching_station);
         } else if (id == R.id.btn_record) {
             toggleRecording();
+        } else if (id == R.id.btn_audio_output) {
+            showAudioOutputPopupMenu(view);
         } else if (id == R.id.btn_settings_menu) {
             showSettingsPopupMenu(view);
         } else if (id == R.id.af_badge_card) {
@@ -455,11 +466,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         menu.add(0, MENU_RECORDINGS, 1, R.string.recordings_title);
         menu.add(0, MENU_SETTINGS, 2, R.string.menu_settings);
-        final boolean isEnabled = mLastState != null && mLastState.getStatus() == TunerStatus.ENABLED;
-        menu.add(0, MENU_SPEAKER, 3, R.string.menu_speaker)
-                .setCheckable(true)
-                .setChecked(mLastState != null && mLastState.isForceSpeaker())
-                .setEnabled(isEnabled);
 
         popup.setOnMenuItemClickListener(item -> {
             final int itemId = item.getItemId();
@@ -469,8 +475,38 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             } else if (itemId == MENU_SETTINGS) {
                 startActivityForResult(new Intent(this, SettingsActivity.class), REQUEST_CODE_SETTINGS_CHANGED);
                 return true;
-            } else if (itemId == MENU_SPEAKER) {
-                mRadioClient.toggleSpeaker();
+            }
+            return false;
+        });
+
+        popup.show();
+    }
+
+    private void showAudioOutputPopupMenu(final View anchor) {
+        if (mLastState == null || mLastState.getStatus() != TunerStatus.ENABLED) {
+            return;
+        }
+        final PopupMenu popup = new PopupMenu(this, anchor);
+        final Menu menu = popup.getMenu();
+        final boolean isSpeaker = mLastState.isForceSpeaker();
+
+        menu.add(MENU_OUTPUT_GROUP, MENU_OUTPUT_HEADPHONES, 1, R.string.menu_output_headphones)
+                .setChecked(!isSpeaker);
+        menu.add(MENU_OUTPUT_GROUP, MENU_OUTPUT_SPEAKER, 2, R.string.menu_output_speaker)
+                .setChecked(isSpeaker);
+        menu.setGroupCheckable(MENU_OUTPUT_GROUP, true, true);
+
+        popup.setOnMenuItemClickListener(item -> {
+            final int itemId = item.getItemId();
+            if (itemId == MENU_OUTPUT_HEADPHONES) {
+                if (isSpeaker) {
+                    mRadioClient.toggleSpeaker();
+                }
+                return true;
+            } else if (itemId == MENU_OUTPUT_SPEAKER) {
+                if (!isSpeaker) {
+                    mRadioClient.toggleSpeaker();
+                }
                 return true;
             }
             return false;
@@ -847,6 +883,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 if (isInitial || (mode & RadioState.SET_STEREO) != 0) {
                     updateStereoUi(state.isStereo());
                 }
+                if (isInitial || (mode & RadioState.SET_SPEAKER) != 0) {
+                    updateAudioOutputUi(state.isForceSpeaker());
+                }
                 if (isInitial || (mode & RadioState.SET_RECORDING) != 0) {
                     updateRecordingUi(state);
                 }
@@ -883,9 +922,23 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             updateStereoUi(state.isStereo());
         }
 
+        if ((mode & RadioState.SET_SPEAKER) != 0 || isInitial) {
+            updateAudioOutputUi(state.isForceSpeaker());
+        }
+
         if ((mode & RadioState.SET_RECORDING) != 0 || isInitial) {
             updateRecordingUi(state);
         }
+    }
+
+    private void updateAudioOutputUi(final boolean forceSpeaker) {
+        if (mBtnAudioOutput == null) {
+            return;
+        }
+        mBtnAudioOutput.setIconResource(forceSpeaker ? R.drawable.ic_speaker : R.drawable.ic_headphones);
+        mBtnAudioOutput.setContentDescription(getString(
+                forceSpeaker ? R.string.menu_output_speaker : R.string.menu_output_headphones
+        ));
     }
 
     private void updateStereoUi(final boolean isStereo) {
@@ -964,6 +1017,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 mFrequencyInfo.showStatus(R.string.status_tuner_stopped);
                 updateAfUi(null);
                 updateStereoUi(false);
+                updateAudioOutputUi(false);
                 setPlayingMainPlayButton(false);
                 setEnabledToggleButton(true);
                 break;
@@ -1098,6 +1152,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 R.id.af_badge_card,
                 R.id.signal_strength,
                 R.id.btn_record,
+                R.id.btn_audio_output,
                 R.id.favorite_list
         };
 

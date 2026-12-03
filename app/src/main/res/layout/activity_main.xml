@@ -78,43 +78,25 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- AF indicator Material pill (clickable to show AF frequencies dialog) -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/af_badge_card"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginStart="6dp"
-            android:clickable="true"
-            android:focusable="true"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-            app:cardCornerRadius="17dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+        <!-- Audio output selector Material IconButton (full 48dp touch target) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_audio_output"
+            style="@style/RfmIconButtonStandard"
+            android:layout_width="@dimen/icon_button_size"
+            android:layout_height="@dimen/icon_button_size"
+            android:layout_marginStart="4dp"
+            android:contentDescription="@string/menu_output"
+            app:icon="@drawable/ic_headphones"
+            app:iconSize="@dimen/icon_size_app_bar" />
 
-            <TextView
-                android:id="@+id/af_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:minWidth="44dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="@string/rds_af_label"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Settings / overflow trigger Material IconButton (full 48dp touch target) -->
+        <!-- Overflow menu trigger Material IconButton (full 48dp touch target) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_settings_menu"
             style="@style/RfmIconButtonStandard"
             android:layout_width="@dimen/icon_button_size"
             android:layout_height="@dimen/icon_button_size"
-            android:layout_marginStart="2dp"
-            android:contentDescription="@string/menu_settings"
-            app:icon="@drawable/ic_settings"
+            android:contentDescription="@string/menu_more_options"
+            app:icon="@drawable/ic_more_vert"
             app:iconSize="@dimen/icon_size_app_bar" />
     </LinearLayout>
 
