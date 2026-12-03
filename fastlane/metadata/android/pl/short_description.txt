@@ -1,1 +1,1 @@
-Radio FM offline przez moduł Qualcomm (wymagany root)
+Radio FM offline dla Androida z rootem (Qualcomm, Samsung Exynos)

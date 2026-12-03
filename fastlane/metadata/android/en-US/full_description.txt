@@ -1,20 +1,22 @@
-**RFM Radio** is an offline FM receiver for Android devices with supported Qualcomm Snapdragon radio hardware. It uses the phone's built-in FM tuner instead of streaming stations over the Internet.
+**RFM Radio** is an offline FM receiver for Android devices with supported Qualcomm Snapdragon or Samsung Exynos S610 radio hardware. It uses the phone's built-in FM tuner instead of streaming stations over the Internet.
 
 **Important:**
 
 * Root access is required.
 * Android 6.0 or newer is required.
-* Compatibility depends on the FM hardware, vendor drivers, and firmware included by the device manufacturer or custom ROM. A Qualcomm Snapdragon processor alone does not guarantee support.
-* The app supports Qualcomm devices exposing either the legacy V4L2 radio interface or the newer FM HAL.
-* Wired headphones not required as an FM antenna.
+* Compatibility depends on the FM hardware, vendor drivers, and firmware included by the device manufacturer or custom ROM. A Qualcomm Snapdragon or Samsung Exynos processor alone does not guarantee support.
+* Supported backends include Qualcomm V4L2 (Tavarua/Iris), Qualcomm Helium, and Samsung Exynos S610.
+* Wired headphones are not required as an FM antenna (internal antenna selection is available where supported).
 
 **Features:**
 
 * Live FM playback without an Internet connection.
 * Manual tuning, hardware seek, and full-band station scanning.
-* Real-time signal strength and stereo/mono indicators.
-* RDS and RBDS metadata, including PS, RT, PTY, PI, country, and alternative frequencies when provided by the station and supported by the driver.
+* Real-time signal strength and stereo/mono indicators, plus Qualcomm RF notch filter for EMI suppression.
+* RDS and RBDS metadata, including PS, RT, RT+, PTY, TP, PI, ECC/country, and alternative frequencies when provided by the station and supported by the driver.
 * Europe, United States, Japan Standard, and Japan Wide tuner regions.
-* Favorites with custom station names, multiple lists, drag-and-drop reordering, and ZIP import/export.
-* Recording to 16-bit PCM WAV or MP3 at 128/192 kbit/s.
-* Optional five-second recording pre-roll.
+* Favorites with custom station names, multiple lists, drag-and-drop reordering, and JSON/ZIP import and export.
+* Recording to 16-bit PCM WAV, MP3 (128/192 kbps stereo), or Ogg Opus (96 kbps stereo VBR) with embedded RDS, signal telemetry, and waveform metadata, plus optional five-second pre-roll.
+* Built-in recordings browser, player with live RDS/signal replay and waveform scrubbing, lossless trimmer, and MP4 video export.
+* Homescreen widgets (4×1 and 2×1).
+* Material 3 Light, Dark, and System themes.

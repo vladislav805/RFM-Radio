@@ -1,1 +1,1 @@
-Real FM radio for rooted Qualcomm Android devices
+Offline FM radio for rooted Android (Qualcomm, Samsung Exynos)

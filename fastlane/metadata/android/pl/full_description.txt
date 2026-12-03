@@ -1,20 +1,22 @@
-**RFM Radio** to odbiornik FM offline dla urządzeń z Androidem wyposażonych w obsługiwany moduł radiowy Qualcomm Snapdragon. Aplikacja korzysta z wbudowanego tunera FM telefonu zamiast internetowych transmisji stacji radiowych.
+**RFM Radio** to odbiornik FM offline dla urządzeń z Androidem wyposażonych w obsługiwany moduł radiowy Qualcomm Snapdragon lub Samsung Exynos S610. Aplikacja korzysta z wbudowanego tunera FM telefonu zamiast internetowych transmisji radiowych.
 
 **Ważne:**
 
 * Wymagany jest dostęp root.
 * Wymagany jest Android 6.0 lub nowszy.
-* Zgodność zależy od modułu FM, sterowników producenta oraz komponentów fabrycznego lub niestandardowego ROM-u. Sam procesor Qualcomm Snapdragon nie gwarantuje obsługi.
-* Aplikacja obsługuje urządzenia Qualcomm z klasycznym interfejsem radiowym V4L2 lub nowszym FM HAL.
-* Przewodowe słuchawki nie są wymagane jako antena FM.
+* Zgodność zależy od modułu FM, sterowników producenta oraz komponentów fabrycznego lub niestandardowego ROM-u. Sam procesor Qualcomm Snapdragon lub Samsung Exynos nie gwarantuje obsługi.
+* Obsługiwane są Qualcomm V4L2 (Tavarua/Iris), Qualcomm Helium oraz Samsung Exynos S610.
+* Przewodowe słuchawki nie są wymagane jako antena FM (dostępny jest wybór anteny wewnętrznej, jeśli urządzenie ją obsługuje).
 
 **Funkcje:**
 
 * Odbiór radia FM bez połączenia z internetem.
 * Ręczne strojenie, wyszukiwanie sprzętowe i skanowanie całego pasma.
-* Wskaźniki siły sygnału oraz odbioru stereo/mono w czasie rzeczywistym.
-* Metadane RDS i RBDS, w tym PS, RT, PTY, PI, kraj i częstotliwości alternatywne, jeśli są nadawane przez stację i obsługiwane przez sterownik.
+* Wskaźniki siły sygnału oraz odbioru stereo/mono w czasie rzeczywistym, a także sprzętowy filtr wycinający (notch filter) tłumiący zakłócenia EMI na Qualcomm.
+* Metadane RDS i RBDS, w tym PS, RT, RT+, PTY, TP, PI, ECC/kraj i częstotliwości alternatywne, jeśli są nadawane przez stację i obsługiwane przez sterownik.
 * Regiony tunera: Europa, Stany Zjednoczone, standardowa Japonia i rozszerzone pasmo japońskie.
-* Ulubione stacje z własnymi nazwami, wiele list, zmiana kolejności metodą przeciągnij i upuść oraz import i eksport archiwów ZIP.
-* Nagrywanie do 16-bitowego PCM WAV lub MP3 128/192 kbit/s.
-* Opcjonalne dołączenie pięciu sekund audycji sprzed naciśnięcia przycisku nagrywania.
+* Ulubione stacje z własnymi nazwami, wiele list, zmiana kolejności metodą przeciągnij i upuść oraz import i eksport w formatach JSON i ZIP.
+* Nagrywanie do 16-bitowego PCM WAV, MP3 (128/192 kbit/s stereo) lub Ogg Opus (96 kbit/s stereo VBR) z wbudowanymi metadanymi RDS, telemetrią sygnału i przebiegiem fali oraz opcjonalnym dołączeniem 5 sekund audycji przed rozpoczęciem nagrywania.
+* Wbudowana przeglądarka nagrań, odtwarzacz z podglądem RDS/sygnału na żywo i przewijaniem po przebiegu fali, bezstratne przycinanie oraz eksport do wideo MP4.
+* Widżety ekranu głównego (4×1 i 2×1).
+* Motywy Material 3 (jasny, ciemny i systemowy).
