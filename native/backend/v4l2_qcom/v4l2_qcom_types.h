@@ -58,17 +58,6 @@ typedef enum {
     TX = 2,
 } fm_tuner_state;
 
-/* FM command status enum */
-typedef enum {
-	FM_CMD_SUCCESS,
-	FM_CMD_PENDING,
-	FM_CMD_NO_RESOURCES,
-	FM_CMD_INVALID_PARAM,
-	FM_CMD_DISALLOWED,
-	FM_CMD_UNRECOGNIZED_CMD,
-	FM_CMD_FAILURE
-} fm_cmd_status_t;
-
 typedef enum {
 	FM_RX_US_EUROPE = 0x1,
 	FM_RX_JAPAN_STANDARD = 0x2,

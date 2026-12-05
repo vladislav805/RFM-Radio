@@ -20,23 +20,7 @@ namespace {
 
 constexpr int kEventThreadStopMaxAttempts = 100;
 constexpr unsigned int kEventThreadStopPollUs = 10000;
-constexpr uint32_t kRtc6226MaxReadBytes = 256;
-
-// RTC6226 read() uses the syscall count as a FIFO selector, not a byte limit.
-bool is_rtc6226_read_fifo_supported(int index) {
-    switch (index) {
-        case kTavaruaBufEvents:
-        case kTavaruaBufRtRds:
-        case kTavaruaBufPsRds:
-        case kTavaruaBufRawRds:
-        case kTavaruaBufAfList:
-        case kTavaruaBufRtPlus:
-        case kTavaruaBufErt:
-            return true;
-        default:
-            return false;
-    }
-}
+constexpr uint32_t kV4l2BufferSize = 256;
 
 // Tavarua V4L2 event numbers emitted by the Qualcomm kernel driver.
 enum tavarua_evt_t {
@@ -78,12 +62,7 @@ void install_event_interrupt_signal_handler() {
 
 }  // namespace
 
-// Reads one RTC6226 FIFO using the driver's count-as-selector read() ABI.
-ssize_t V4l2QcomBackend::read_device(int fd, void *buffer, size_t /*buffer_size*/, int fifo_index) {
-    return ::read(fd, buffer, static_cast<size_t>(fifo_index));
-}
-
-// Reads a V4L2 private buffer index. RTC6226 switches to its FIFO-indexed read() ABI on ENOTTY.
+// Reads a V4L2 private buffer index via VIDIOC_DQBUF.
 int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int index) {
     const int fd = fd_radio_.load();
     if (fd < 0 || buf == nullptr || buffer_size == 0) {
@@ -95,77 +74,43 @@ int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int ind
         return -1;
     }
 
-    if (rtc6226_device_ && !is_rtc6226_read_fifo_supported(index)) {
-        // In particular, SearchList is FIFO 0. read(fd, ..., 0) is rejected by VFS
-        // before the driver can inspect its FIFO selector, so do not fake support.
-        errno = EOPNOTSUPP;
-        log("v4l2", "RTC6226 FIFO index=%d is unsupported by read() transport", index);
-        return -1;
-    }
+    struct v4l2_buffer v4l2_buf = {
+            .index = static_cast<uint32_t>(index),
+            .type = V4L2_BUF_TYPE_PRIVATE,
+            .memory = V4L2_MEMORY_USERPTR,
+            .m = { .userptr = reinterpret_cast<unsigned long>(buf) },
+            .length = buffer_size,
+    };
 
-    if (!rtc6226_read_fallback_) {
-        struct v4l2_buffer v4l2_buf = {
-                .index = static_cast<uint32_t>(index),
-                .type = V4L2_BUF_TYPE_PRIVATE,
-                .memory = V4L2_MEMORY_USERPTR,
-                .m = { .userptr = reinterpret_cast<unsigned long>(buf) },
-                .length = buffer_size,
-        };
-
-        if (v4l2_ioctl(fd, VIDIOC_DQBUF, &v4l2_buf) == 0) {
-            if (v4l2_buf.bytesused > buffer_size) {
-                errno = EMSGSIZE;
-                log("v4l2", "DQBUF bytesused=%u exceeds caller buffer=%u", v4l2_buf.bytesused, buffer_size);
-                return -1;
-            }
-            return static_cast<int32_t>(v4l2_buf.bytesused);
-        }
-
-        const int saved_errno = errno;
-        if (!rtc6226_device_ || saved_errno != ENOTTY) {
-            errno = saved_errno;
-            log("v4l2", "read buffer index=0x%x failed, errno=%d (%s)",
-                    index, saved_errno, strerror(saved_errno));
+    if (v4l2_ioctl(fd, VIDIOC_DQBUF, &v4l2_buf) == 0) {
+        if (v4l2_buf.bytesused > buffer_size) {
+            errno = EMSGSIZE;
+            log("v4l2", "DQBUF bytesused=%u exceeds caller buffer=%u", v4l2_buf.bytesused, buffer_size);
             return -1;
         }
-
-        rtc6226_read_fallback_ = true;
-        log("v4l2", "VIDIOC_DQBUF returned ENOTTY; using RTC6226 FIFO read() transport");
+        return static_cast<int32_t>(v4l2_buf.bytesused);
     }
 
-    // The driver can copy up to STD_BUF_SIZE (256 bytes) regardless of the FIFO
-    // selector passed as count. Never pass a smaller caller-owned stack buffer.
-    uint8_t staging[kRtc6226MaxReadBytes] = {};
+    const int saved_errno = errno;
+    errno = saved_errno;
+    log(
+            "v4l2",
+            "read buffer index=0x%x failed, errno=%d (%s)",
+            index,
+            saved_errno,
+            strerror(saved_errno)
+    );
+    return -1;
+}
 
-    // RTC6226 poll() watches the raw RDS ring, not the event FIFO.
-    // read(EVENTS) waits on the driver's separate event_queue, so read it
-    // directly instead of polling an unrelated queue first.
-    const ssize_t bytes = read_device(fd, staging, sizeof(staging), index);
-    if (bytes < 0) {
-        const int saved_errno = errno;
-        if (saved_errno == EAGAIN || saved_errno == EWOULDBLOCK || saved_errno == EINTR) {
-            return 0;
-        }
-        errno = saved_errno;
-        log("v4l2", "RTC6226 FIFO read index=%d failed, errno=%d (%s)",
-                index, saved_errno, strerror(saved_errno));
-        return -1;
-    }
+void V4l2QcomBackend::on_stereo_mode_event(bool is_stereo) {
+    log("event", "stereo=%d", is_stereo ? 1 : 0);
 
-    if (bytes == 0) {
-        return 0;
-    }
+    fm_storage_.stereo_type = is_stereo ? FM_RX_STEREO : FM_RX_MONO;
 
-    if (static_cast<size_t>(bytes) > sizeof(staging) || static_cast<uint32_t>(bytes) > buffer_size) {
-        errno = EMSGSIZE;
-        log("v4l2", "RTC6226 FIFO index=%d returned %zd bytes for caller buffer=%u",
-                index, bytes, buffer_size);
-        return -1;
-    }
-
-    std::memcpy(buf, staging, static_cast<size_t>(bytes));
-    log("v4l2", "RTC6226 FIFO read index=%d bytes=%zd", index, bytes);
-    return static_cast<int32_t>(bytes);
+    radio_state_patch_t patch = radio_state_patch_empty();
+    patch.stereo = is_stereo ? 1 : 0;
+    send_radio_state_patch(&patch);
 }
 
 // Extracts Program Service payload from V4L2 buffer.
@@ -174,7 +119,7 @@ int32_t V4l2QcomBackend::read_buffer(uint8_t *buf, uint32_t buffer_size, int ind
 // https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/24ea5efc315593a2c4fadd39df307b78def02faa/include/uapi/media/radio-iris.h#L461-L470
 // https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/24ea5efc315593a2c4fadd39df307b78def02faa/drivers/media/radio/radio-iris.c#L2915-L2923
 bool V4l2QcomBackend::extract_program_service(fm_rds_storage *storage) {
-    uint8_t buf[kRtc6226MaxReadBytes] = {0};
+    uint8_t buf[kV4l2BufferSize] = {0};
     int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufPsRds);
 
     if (bytes < kRdsTextHeaderSize) {
@@ -204,7 +149,7 @@ bool V4l2QcomBackend::extract_program_service(fm_rds_storage *storage) {
 // The Mi A1 driver copies the RadioText A/B flag into RT buffer byte [4].
 // https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/24ea5efc315593a2c4fadd39df307b78def02faa/drivers/media/radio/radio-iris.c#L2950-L2959
 bool V4l2QcomBackend::extract_radio_text(fm_rds_storage *storage) {
-    uint8_t buf[kRtc6226MaxReadBytes] = {0};
+    uint8_t buf[kV4l2BufferSize] = {0};
     int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufRtRds);
 
     if (bytes < kRdsTextHeaderSize) {
@@ -256,7 +201,7 @@ bool V4l2QcomBackend::extract_raw_rds() {
 
 // Extracts RT+ payload from V4L2 buffer.
 bool V4l2QcomBackend::extract_rt_plus() {
-    uint8_t buf[kRtc6226MaxReadBytes] = {0};
+    uint8_t buf[kV4l2BufferSize] = {0};
     const int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufRtPlus);
 
     if (bytes <= 1) {
@@ -314,7 +259,7 @@ bool V4l2QcomBackend::extract_ert() {
 
 // Extracts Alternative Frequencies list from V4L2 buffer.
 uint8_t V4l2QcomBackend::extract_rds_af_list(uint32_t *frequencies) {
-    uint8_t buf[kRtc6226MaxReadBytes] = {};
+    uint8_t buf[kV4l2BufferSize] = {};
     const int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufAfList);
 
     if (bytes < 7) {
@@ -411,7 +356,7 @@ void V4l2QcomBackend::event_thread() {
     pthread_sigmask(SIG_UNBLOCK, &unblock_set, nullptr);
 
     log("event", "interrupt thread started");
-    uint8_t buf[kRtc6226MaxReadBytes] = {0};
+    uint8_t buf[kV4l2BufferSize] = {0};
 
     while (thread_running_) {
         int32_t bytes = read_buffer(buf, sizeof(buf), kTavaruaBufEvents);
@@ -435,9 +380,8 @@ void V4l2QcomBackend::event_thread() {
                 }
 
                 case TAVARUA_EVT_RADIO_DISABLED: {
-                    if (rtc6226_device_ && !power_on_completed_) {
-                        // RTC6226 can emit a stale disabled event before its first RADIO_READY.
-                        log("event", "ignoring RTC6226 RADIO_DISABLED before initial RADIO_READY");
+                    if (should_ignore_premature_disabled_event()) {
+                        log("event", "ignoring premature RADIO_DISABLED before initial RADIO_READY");
                         break;
                     }
                     log("event", "FM disabled");
@@ -583,31 +527,12 @@ void V4l2QcomBackend::event_thread() {
                 }
 
                 case TAVARUA_EVT_STEREO: {
-                    if (rtc6226_device_) {
-                        // RTC6226 emits this event from the selected MPX mode,
-                        // not from the actual received stereo subchannel state.
-                        log("event", "RTC6226 stereo mode event ignored; receive status comes from G_TUNER");
-                        break;
-                    }
-                    log("event", "stereo=1");
-                    fm_storage_.stereo_type = FM_RX_STEREO;
-                    radio_state_patch_t patch = radio_state_patch_empty();
-                    patch.stereo = 1;
-                    send_radio_state_patch(&patch);
+                    on_stereo_mode_event(true);
                     break;
                 }
 
                 case TAVARUA_EVT_MONO: {
-                    if (rtc6226_device_) {
-                        // See TAVARUA_EVT_STEREO: mode selection is not reception status.
-                        log("event", "RTC6226 mono mode event ignored; receive status comes from G_TUNER");
-                        break;
-                    }
-                    log("event", "stereo=0");
-                    fm_storage_.stereo_type = FM_RX_MONO;
-                    radio_state_patch_t patch = radio_state_patch_empty();
-                    patch.stereo = 0;
-                    send_radio_state_patch(&patch);
+                    on_stereo_mode_event(false);
                     break;
                 }
 

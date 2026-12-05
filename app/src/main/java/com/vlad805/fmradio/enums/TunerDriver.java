@@ -2,6 +2,7 @@ package com.vlad805.fmradio.enums;
 
 public enum TunerDriver {
     V4L2_QCOM(true, true, true, true, true, true, 95000),
+    V4L2_RTC6226(true, false, true, true, true, true, 95000),
     V4L2_EXYNOS(false, false, false, false, false, false, 90000),
     HAL_HELIUM(true, true, true, true, true, true, 95000),
     NONE(false, false, false, false, false, false, 95000);

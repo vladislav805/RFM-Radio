@@ -304,8 +304,12 @@ public final class NativeTunerController {
                 notifyError("Error while jumping");
                 return;
             }
-            // Qualcomm V4L2 publishes the actual frequency in its TUNE_SUCC state patch.
-            if (result > 0 && mDriverKind != TunerDriver.V4L2_QCOM) {
+            // Qualcomm V4L2 and RTC6226 publish the actual frequency in their TUNE_SUCC state patch.
+            if (
+                    result > 0 &&
+                    mDriverKind != TunerDriver.V4L2_QCOM &&
+                    mDriverKind != TunerDriver.V4L2_RTC6226
+            ) {
                 notifyFrequencyChanged(result);
             }
         }));

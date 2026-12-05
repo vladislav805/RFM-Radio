@@ -10,6 +10,7 @@
 enum class BackendKind {
     kNone = 0,
     kV4l2Qcom,
+    kV4l2Rtc6226,
     kV4l2Exynos,
     kHelium,
 };

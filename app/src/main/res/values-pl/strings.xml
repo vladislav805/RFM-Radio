@@ -261,6 +261,7 @@
     <string name="onboarding_device_unsupported_detail">Na tym urządzeniu nie znaleziono zgodnego tunera FM Qualcomm ani Samsung Exynos S610.</string>
     <string name="onboarding_device_error_title">Błąd sprawdzania</string>
     <string name="onboarding_backend_v4l2_qcom">Qualcomm V4L2</string>
+    <string name="onboarding_backend_v4l2_rtc6226">Richwave RTC6226 (V4L2)</string>
     <string name="onboarding_backend_hal_helium">Qualcomm Helium HAL</string>
     <string name="onboarding_backend_v4l2_exynos">Samsung Exynos S610</string>
     <string name="onboarding_permissions_title">Uprawnienia dźwięku i nagrywania</string>

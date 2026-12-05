@@ -8,12 +8,14 @@
 #include <unistd.h>
 
 Backend *create_v4l2_qcom_backend();
+Backend *create_v4l2_rtc6226_backend();
 Backend *create_v4l2_exynos_backend();
 Backend *create_hal_helium_backend();
 
 namespace {
 
 constexpr const char *kSysfsRadio0NamePath = "/sys/class/video4linux/radio0/name";
+constexpr const char *kSysfsRadio0DriverLinkPath = "/sys/class/video4linux/radio0/device/driver";
 
 constexpr const char *kFmHeliumPaths[] = {
         "/vendor/lib64/fm_helium.so",
@@ -55,9 +57,29 @@ std::optional<std::string> read_sysfs_radio0_name() {
     return line;
 }
 
+// Sony production builds may deny reads of radio0/name while exposing the
+// bound-driver symlink. Read it so RTC6226 detection works there.
+std::optional<std::string> read_sysfs_radio0_driver_link() {
+    char driver_target[256] = {};
+    const ssize_t driver_length = readlink(
+            kSysfsRadio0DriverLinkPath,
+            driver_target,
+            sizeof(driver_target) - 1
+    );
+    if (
+            driver_length <= 0 ||
+            static_cast<size_t>(driver_length) >= sizeof(driver_target)
+    ) {
+        return std::nullopt;
+    }
+
+    driver_target[driver_length] = '\0';
+    return std::string(driver_target);
+}
+
 }  // namespace
 
-// Matches Qualcomm-compatible V4L2 driver families ("iris", "tavarua", "rtc6226") by allowlist.
+// Matches Qualcomm V4L2 driver families ("iris", "tavarua") by allowlist.
 bool is_qualcomm_v4l2_driver_name(std::string_view name) {
     if (name.empty()) {
         return false;
@@ -66,9 +88,17 @@ bool is_qualcomm_v4l2_driver_name(std::string_view name) {
     const std::string lowered = to_lower_ascii(name);
     return (
             lowered.find("iris") != std::string::npos ||
-            lowered.find("tavarua") != std::string::npos ||
-            lowered.find("rtc6226") != std::string::npos
+            lowered.find("tavarua") != std::string::npos
     );
+}
+
+// Matches Richwave RTC6226 V4L2 driver names and bound-driver symlinks.
+bool is_rtc6226_driver_name(std::string_view name) {
+    if (name.empty()) {
+        return false;
+    }
+
+    return to_lower_ascii(name).find("rtc6226") != std::string::npos;
 }
 
 // Matches Samsung Exynos S610 FM driver ("s610-radio").
@@ -86,6 +116,9 @@ BackendKind classify_backend_kind(
         bool has_helium_lib
 ) {
     if (v4l2_driver_name.has_value()) {
+        if (has_dev_radio0 && is_rtc6226_driver_name(*v4l2_driver_name)) {
+            return BackendKind::kV4l2Rtc6226;
+        }
         if (has_dev_radio0 && is_qualcomm_v4l2_driver_name(*v4l2_driver_name)) {
             return BackendKind::kV4l2Qcom;
         }
@@ -117,6 +150,8 @@ const char *backend_kind_name(const BackendKind kind) {
     switch (kind) {
         case BackendKind::kV4l2Qcom:
             return "v4l2_qcom";
+        case BackendKind::kV4l2Rtc6226:
+            return "v4l2_rtc6226";
         case BackendKind::kV4l2Exynos:
             return "v4l2_exynos";
         case BackendKind::kHelium:
@@ -129,11 +164,20 @@ const char *backend_kind_name(const BackendKind kind) {
 
 BackendKind detect_backend_kind() {
     static std::atomic<bool> logged{false};
+    const std::optional<std::string> driver_link = read_sysfs_radio0_driver_link();
     const std::optional<std::string> sysfs_name = read_sysfs_radio0_name();
     const bool has_radio0 = access("/dev/radio0", F_OK) == 0;
     const bool has_helium_lib = has_helium();
+
+    std::optional<std::string_view> detected_name;
+    if (driver_link.has_value() && is_rtc6226_driver_name(*driver_link)) {
+        detected_name = *driver_link;
+    } else if (sysfs_name.has_value()) {
+        detected_name = *sysfs_name;
+    }
+
     const BackendKind kind = classify_backend_kind(
-            sysfs_name ? std::optional<std::string_view>(*sysfs_name) : std::nullopt,
+            detected_name,
             has_radio0,
             has_helium_lib
     );
@@ -141,9 +185,10 @@ BackendKind detect_backend_kind() {
     if (!logged.exchange(true)) {
         std::fprintf(
                 stderr,
-                "drv/detect : sysfs=%d v4l2_name=\"%s\" radio0=%d helium=%d -> kind=%d\n",
+                "drv/detect : sysfs=%d v4l2_name=\"%s\" driver_link=\"%s\" radio0=%d helium=%d -> kind=%d\n",
                 sysfs_name.has_value() ? 1 : 0,
                 sysfs_name.has_value() ? sysfs_name->c_str() : "<absent>",
+                driver_link.has_value() ? driver_link->c_str() : "<absent>",
                 has_radio0 ? 1 : 0,
                 has_helium_lib ? 1 : 0,
                 static_cast<int>(kind)
@@ -161,6 +206,10 @@ Backend *create_backend(const BackendKind kind) {
 
         case BackendKind::kV4l2Qcom: {
             return create_v4l2_qcom_backend();
+        }
+
+        case BackendKind::kV4l2Rtc6226: {
+            return create_v4l2_rtc6226_backend();
         }
 
         case BackendKind::kHelium: {

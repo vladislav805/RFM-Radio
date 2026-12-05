@@ -6,8 +6,6 @@
 #include "v4l2_scan_state.h"
 
 #include <atomic>
-#include <cstddef>
-#include <sys/types.h>
 #include <mutex>
 #include <pthread.h>
 #include <string>
@@ -59,11 +57,7 @@ public:
     const char *last_error() const override { return last_error_; }
 
 protected:
-    // Detects the bound tuner; virtual so host tests can exercise RTC6226-specific paths.
-    virtual bool detect_rtc6226_device();
-
-    // Reads a V4L2 FIFO; virtual so host tests can model the RTC6226 read() ABI.
-    virtual ssize_t read_device(int fd, void *buffer, size_t buffer_size, int fifo_index);
+    explicit V4l2QcomBackend(const Logger &logger);
 
     // Sleeps for the requested microseconds; virtual for host test seams.
     virtual void sleep_us(unsigned int usec) {
@@ -72,6 +66,20 @@ protected:
 
     // Interrupts an in-flight event read on the event thread; virtual for host test seams.
     virtual void interrupt_event_read();
+
+    // Extension points for V4L2/Tavarua-compatible subclasses (e.g., Richwave RTC6226).
+    virtual bool should_use_direct_transport_on_open();
+    virtual bool wait_for_power_on_ready();
+    virtual bool receiver_set_band(radio_band_t band);
+    virtual bool receiver_get_rmssi(int *rmssi);
+    virtual bool receiver_set_stereo_mode(stereo_t mode);
+    virtual int32_t read_buffer(uint8_t *buf, uint32_t buffer_size, int index);
+    virtual bool should_ignore_premature_disabled_event() const { return false; }
+    virtual void on_stereo_mode_event(bool is_stereo);
+
+    bool can_request_signal_metric();
+    bool command_publish_rmssi();
+    static void fill_band_limits(radio_band_t band, band_limit_freq *limits);
 
     // Reports whether an event thread handle is currently joinable.
     bool is_event_thread_started() const {
@@ -83,28 +91,30 @@ protected:
         metric_resume_at_ms_ = 0;
     }
 
+    std::atomic<bool> power_on_completed_{false};
+    std::atomic<bool> thread_running_{false};
+    fm_current_storage fm_storage_{};
+
 private:
     bool rollback_enable();
 
     // Command layer
-    fm_cmd_status_t command_open();
-    fm_cmd_status_t command_prepare(fm_config_data *config_ptr);
-    fm_cmd_status_t command_setup_receiver(fm_config_data *ptr);
-    void complete_rtc6226_power_on();
-    fm_cmd_status_t command_setup_rds(rds_system_t system);
-    fm_cmd_status_t command_disable();
+    bool command_open();
+    bool command_prepare(fm_config_data *config_ptr);
+    bool command_setup_receiver(fm_config_data *ptr);
+    bool command_setup_rds(rds_system_t system);
+    bool command_disable();
     void command_shutdown(bool disable_receiver);
-    fm_cmd_status_t command_tune_frequency(uint32_t frequency);
+    bool command_tune_frequency(uint32_t frequency);
     uint32_t command_get_tuned_frequency();
     bool command_publish_sinr();
-    bool command_publish_rmssi();
     bool command_start_seek(int8_t direction, uint8_t dwell_period);
     bool command_start_scan();
     bool command_cancel_scan();
     bool command_search_busy();
     void command_abandon_search();
-    fm_cmd_status_t command_set_mute_mode(mute_t mode);
-    fm_cmd_status_t command_set_stereo_mode(stereo_t is_stereo);
+    bool command_set_mute_mode(mute_t mode);
+    bool command_set_stereo_mode(stereo_t is_stereo);
 
     // Receiver / V4L2 layer
     bool receiver_open();
@@ -112,24 +122,20 @@ private:
     bool receiver_set_emphasis(emphasis_t emp_type);
     bool receiver_set_spacing(channel_space_t spacing);
     bool receiver_set_rds_state(bool enable);
-    bool receiver_set_band(radio_band_t band);
     bool receiver_set_rds_system(rds_system_t system);
     bool receiver_set_antenna(uint8_t antenna);
     bool receiver_set_tuned_frequency(uint32_t frequency_khz);
     uint32_t receiver_get_tuned_frequency();
-    bool receiver_get_rmssi(int *rmssi);
     bool receiver_get_sinr(int *sinr);
     bool receiver_set_mute_mode(mute_t mode);
     bool receiver_toggle_af_jump(uint8_t enable);
     bool receiver_set_power_mode(power_mode_t mode);
-    bool receiver_set_stereo_mode(stereo_t mode);
     bool receiver_search_station_seek(search_t mode, int8_t search_dir, uint8_t dwell_period);
     bool receiver_search_station_list(fm_search_list_stations options);
     bool receiver_cancel_search();
     void receiver_close();
 
     // RDS extraction
-    int32_t read_buffer(uint8_t *buf, uint32_t buffer_size, int index);
     bool extract_program_service(fm_rds_storage *storage);
     bool extract_radio_text(fm_rds_storage *storage);
     bool extract_raw_rds();
@@ -152,22 +158,14 @@ private:
     std::atomic<bool> enabled_{false};
     uint64_t metric_resume_at_ms_ = 0;
     bool sinr_supported_ = true;
-    // Actual RTC6226 reception state; separate from the configured MPX mode.
-    std::atomic<int> rtc6226_reported_stereo_{-1};
 
     char qsoc_poweron_cmd_[64] = {};
     bool firmware_bootstrap_failed_ = false;
     bool direct_v4l2_transport_ = false;
-    bool rtc6226_device_ = false;
-    bool rtc6226_read_fallback_ = false;
     V4l2ScanState legacy_scan_;
-    std::atomic<bool> power_on_completed_{false};
     pthread_t q_event_thread_ = 0;
     bool event_thread_started_ = false;
     std::atomic<bool> event_thread_running_{false};
-    std::atomic<bool> thread_running_{false};
-
-    fm_current_storage fm_storage_{};
 
     RtPlusContext rt_plus_;
 };

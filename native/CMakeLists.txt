@@ -49,6 +49,7 @@ if(RFM_NATIVE_TESTS)
         backend_factory.cpp
         backend/v4l2_qcom/v4l2_qcom_backend.cpp
         backend/v4l2_qcom/v4l2_qcom_events.cpp
+        backend/v4l2_rtc6226/v4l2_rtc6226_backend.cpp
         backend/v4l2_exynos/v4l2_exynos_backend.cpp
         backend/v4l2_exynos/s610_rds_decoder.cpp
         backend/hal_helium/hal_helium_backend.cpp
@@ -90,6 +91,7 @@ add_executable(
     backend/v4l2_qcom/v4l2_qcom_backend.cpp
     backend/v4l2_qcom/v4l2_qcom_events.cpp
     backend/v4l2_qcom/v4l2_scan_state.cpp
+    backend/v4l2_rtc6226/v4l2_rtc6226_backend.cpp
     backend/v4l2_exynos/v4l2_exynos_backend.cpp
     backend/v4l2_exynos/s610_rds_decoder.cpp
     backend/hal_helium/hal_helium_backend.cpp
@@ -103,6 +105,7 @@ target_include_directories(
     .
     backend/v4l2_base
     backend/v4l2_qcom
+    backend/v4l2_rtc6226
     backend/v4l2_exynos
     backend/hal_helium
 )
