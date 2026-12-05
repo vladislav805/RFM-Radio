@@ -259,7 +259,7 @@ public final class FavoriteListsBottomSheet extends BottomSheetDialogFragment {
 			mController.setCurrentFavoriteList(listName);
 			dismiss();
 		} catch (final FileNotFoundException e) {
-			mToast.text("Not found this list").show();
+			mToast.text(getString(R.string.favorite_list_not_found)).show();
 		}
 	}
 
@@ -267,10 +267,10 @@ public final class FavoriteListsBottomSheet extends BottomSheetDialogFragment {
 		showListNameDialog(R.string.popup_favorite_list_create, "", null, title -> {
 			try {
 				mController.addList(title);
-				mToast.text("Created list '" + title + "'").show();
+				mToast.text(getString(R.string.favorite_list_create_success, title)).show();
 				reloadLists();
-			} catch (final Error e) {
-				mToast.text(e.getMessage()).show();
+			} catch (final FavoriteController.FavoriteListError e) {
+				showListError(e);
 			}
 		});
 	}
@@ -291,11 +291,31 @@ public final class FavoriteListsBottomSheet extends BottomSheetDialogFragment {
 					return;
 				}
 				reloadLists();
-				mToast.text("Renamed list to '" + newName + "'").show();
-			} catch (final Error e) {
-				mToast.text(e.getMessage()).show();
+				mToast.text(getString(R.string.favorite_list_rename_success, newName)).show();
+			} catch (final FavoriteController.FavoriteListError e) {
+				showListError(e);
 			}
 		});
+	}
+
+	private void showListError(@NonNull final FavoriteController.FavoriteListError error) {
+		final int messageRes;
+		switch (error.getReason()) {
+			case INVALID_NAME:
+				messageRes = R.string.favorite_list_create_error_invalid_name;
+				break;
+			case ALREADY_EXISTS:
+				messageRes = R.string.favorite_list_create_error_already_exists;
+				break;
+			case NOT_FOUND:
+				messageRes = R.string.favorite_list_not_found;
+				break;
+			case RENAME_FAILED:
+			default:
+				messageRes = R.string.favorite_list_rename_error;
+				break;
+		}
+		mToast.text(getString(messageRes)).show();
 	}
 
 	private void showDeleteDialog(final String listName) {

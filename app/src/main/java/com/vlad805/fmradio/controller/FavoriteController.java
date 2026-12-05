@@ -42,6 +42,27 @@ public class FavoriteController {
 		void onFavoritesChanged(@NonNull String currentListName, @NonNull List<FavoriteStation> stations);
 	}
 
+	public static final class FavoriteListError extends Error {
+		public enum Reason {
+			INVALID_NAME,
+			ALREADY_EXISTS,
+			NOT_FOUND,
+			RENAME_FAILED
+		}
+
+		private final Reason mReason;
+
+		public FavoriteListError(@NonNull final Reason reason, @NonNull final String message) {
+			super(message);
+			mReason = reason;
+		}
+
+		@NonNull
+		public Reason getReason() {
+			return mReason;
+		}
+	}
+
 	private static final String TAG = "FavoriteController";
 	private static final String KEY_JSON_ITEMS = "items";
 	private static final String KEY_JSON_FREQUENCY = "frequency";
@@ -212,11 +233,11 @@ public class FavoriteController {
 		final String name = rawName.trim();
 
 		if (isInvalidName(name)) {
-			throw new Error("Invalid name");
+			throw new FavoriteListError(FavoriteListError.Reason.INVALID_NAME, "Invalid name");
 		}
 
 		if (isAlreadyExists(name)) {
-			throw new Error("List with this name already exists");
+			throw new FavoriteListError(FavoriteListError.Reason.ALREADY_EXISTS, "List with this name already exists");
 		}
 
 		mStore.createList(name);
@@ -232,7 +253,7 @@ public class FavoriteController {
 		final String newName = rawNewName.trim();
 
 		if (isInvalidName(newName)) {
-			throw new Error("Invalid name");
+			throw new FavoriteListError(FavoriteListError.Reason.INVALID_NAME, "Invalid name");
 		}
 
 		if (oldName.equals(newName)) {
@@ -240,15 +261,15 @@ public class FavoriteController {
 		}
 
 		if (!mStore.listExists(oldName)) {
-			throw new Error("List not found");
+			throw new FavoriteListError(FavoriteListError.Reason.NOT_FOUND, "List not found");
 		}
 
 		if (!oldName.equalsIgnoreCase(newName) && isAlreadyExists(newName)) {
-			throw new Error("List with this name already exists");
+			throw new FavoriteListError(FavoriteListError.Reason.ALREADY_EXISTS, "List with this name already exists");
 		}
 
 		if (!mStore.renameList(oldName, newName)) {
-			throw new Error("Cannot rename list");
+			throw new FavoriteListError(FavoriteListError.Reason.RENAME_FAILED, "Cannot rename list");
 		}
 
 		if (oldName.equals(getCurrentFavoriteList())) {

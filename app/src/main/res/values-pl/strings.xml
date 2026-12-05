@@ -58,6 +58,10 @@
 	<string name="popup_favorite_list_rename">Zmień nazwę ulubionej listy</string>
 	<string name="favorite_list_create_error_already_exists">Lista z taką nazwą już istnieje</string>
 	<string name="favorite_list_create_error_invalid_name">Nieprawidłowa nazwa listy.</string>
+	<string name="favorite_list_not_found">Nie znaleziono listy</string>
+	<string name="favorite_list_create_success">Utworzono listę \"%s\"</string>
+	<string name="favorite_list_rename_success">Zmieniono nazwę listy na \"%s\"</string>
+	<string name="favorite_list_rename_error">Nie udało się zmienić nazwy listy</string>
 	<string name="favorite_list_rename_default_error">Nie można zmienić nazwy listy domyślnej.</string>
 	<string name="favorite_list_import_success">Zaimportowano listę \"%s\"</string>
 	<string name="favorite_list_import_success_many">Zaimportowano list: %d</string>
@@ -150,6 +154,9 @@
 	<string name="pref_tuner_notch_filter_high">Wysoki (High)</string>
     <string name="pref_tuner_antenna_error">Błąd podczas ustawiania anteny. Proszę zwrócić prawidłową wartość (zwykle 0)</string>
     <string name="pref_version_check_error">Wystąpił błąd podczas żądania: %s</string>
+    <string name="pref_version_check_invalid_response">Nieprawidłowa odpowiedź serwera</string>
+    <string name="pref_version_check_changelog_unspecified">&lt; nie podano &gt;</string>
+    <string name="pref_version_check_no_internet">Brak połączenia z internetem</string>
     <string name="menu_scan_stations">Wyszukaj stacje</string>
 	<string name="scan_stations_confirm_title">Uwaga!</string>
 	<string name="scan_stations_confirm_message">Bieżąca lista ulubionych zostanie wyczyszczona i zastąpiona znalezionymi stacjami.</string>

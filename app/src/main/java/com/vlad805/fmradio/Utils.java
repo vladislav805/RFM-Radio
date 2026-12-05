@@ -232,6 +232,12 @@ public class Utils {
 				.show();
 	}
 
+	public static final class NoInternetException extends IOException {
+		public NoInternetException() {
+			super("No Internet connection");
+		}
+	}
+
 	public interface FetchCallback {
 		void onSuccess(final JSONObject result);
 		default void onError(final Throwable exception) {
@@ -256,7 +262,7 @@ public class Utils {
 		new Thread(() -> {
 			// Check if Internet available
 			if (!isInternetAvailable()) {
-				uiThread(() -> callback.onError(new Error("No Internet connection")));
+				uiThread(() -> callback.onError(new NoInternetException()));
 				return;
 			}
 

@@ -346,11 +346,21 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			@Override
 			public void onSuccess(final JSONObject json) {
 				mProgress.hide();
+				if (!isAdded() || ctx == null) {
+					return;
+				}
 
 				final JSONObject latest = json.optJSONObject("latest");
 
 				if (latest == null) {
-					Toast.makeText(ctx, "err", Toast.LENGTH_SHORT).show();
+					Toast.makeText(
+							ctx,
+							getString(
+									R.string.pref_version_check_error,
+									getString(R.string.pref_version_check_invalid_response)
+							),
+							Toast.LENGTH_LONG
+					).show();
 					return;
 				}
 
@@ -363,6 +373,10 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 					title = PreferencesFragment.this.getString(R.string.pref_version_check_fresh_title);
 					content = PreferencesFragment.this.getString(R.string.pref_version_check_fresh_content);
 				} else {
+					final String rawChangelog = latest.optString("changelog");
+					final String changelog = rawChangelog.isEmpty()
+							? PreferencesFragment.this.getString(R.string.pref_version_check_changelog_unspecified)
+							: rawChangelog;
 					title = PreferencesFragment.this.getString(R.string.pref_version_check_need_update_title);
 					content = PreferencesFragment.this.getString(
 							R.string.pref_version_check_need_update_content,
@@ -370,7 +384,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 							latest.optInt("build"),
 							BuildConfig.VERSION_NAME,
 							BuildConfig.VERSION_CODE,
-							latest.optString("changelog", "< not specified >")
+							changelog
 					);
 				}
 
@@ -393,8 +407,14 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			@Override
 			public void onError(final Throwable exception) {
 				mProgress.hide();
+				if (!isAdded() || ctx == null) {
+					return;
+				}
 
-				Toast.makeText(getContext(), getString(R.string.pref_version_check_error, exception.getMessage()), Toast.LENGTH_LONG).show();
+				final String reason = exception instanceof Utils.NoInternetException
+						? getString(R.string.pref_version_check_no_internet)
+						: exception.getMessage();
+				Toast.makeText(ctx, getString(R.string.pref_version_check_error, reason), Toast.LENGTH_LONG).show();
 			}
 		});
 	}
