@@ -1,10 +1,13 @@
 #include "hal_helium_backend.h"
 
+#include <cstring>
+
 #include "../../hex_dump.h"
 
 namespace {
 
 constexpr Logger kHeliumCallbackLog{"helium"};
+constexpr size_t kHeliumRdsGroupCounterCount = 9;
 
 }  // namespace
 
@@ -147,11 +150,34 @@ void HalHeliumBackend::ert_update_cb(char *payload) {
 }
 
 void HalHeliumBackend::rds_grp_cntrs_rsp_cb(char *payload) {
-    log_length_prefixed_payload("rds", "rds_grp_cntrs_rsp_cb", payload);
+    if (payload == nullptr) {
+        kHeliumCallbackLog("rds", "rds_grp_cntrs_rsp_cb got null");
+        return;
+    }
+
+    int counters[kHeliumRdsGroupCounterCount] = {};
+    std::memcpy(counters, payload, sizeof(counters));
+    kHeliumCallbackLog(
+            "rds",
+            "rds_grp_cntrs_rsp_cb values=%d,%d,%d,%d,%d,%d,%d,%d,%d",
+            counters[0],
+            counters[1],
+            counters[2],
+            counters[3],
+            counters[4],
+            counters[5],
+            counters[6],
+            counters[7],
+            counters[8]
+    );
 }
 
 void HalHeliumBackend::rds_grp_cntrs_ext_rsp_cb(char *payload) {
-    log_length_prefixed_payload("rds", "rds_grp_cntrs_ext_rsp_cb", payload);
+    kHeliumCallbackLog(
+            "rds",
+            "rds_grp_cntrs_ext_rsp_cb ignored payload=%s",
+            payload != nullptr ? "present" : "null"
+    );
 }
 
 void HalHeliumBackend::fm_peek_rsp_cb(char *payload) {
