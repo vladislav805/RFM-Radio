@@ -24,8 +24,7 @@ public class TunerDriverDetectorTest {
         assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("radio-iris"));
         assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("radio-tavarua\n"));
         assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("RADIO-IRIS"));
-        assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("rtc6226"));
-        assertTrue(TunerDriverDetector.isQualcommV4l2DriverName("RTC6226 FM Radio\n"));
+        assertFalse(TunerDriverDetector.isQualcommV4l2DriverName("rtc6226"));
 
         assertEquals(
                 TunerDriver.V4L2_QCOM,
@@ -35,9 +34,31 @@ public class TunerDriverDetectorTest {
                 TunerDriver.V4L2_QCOM,
                 TunerDriverDetector.classifyTunerDriver("radio-tavarua", true, true)
         );
+    }
+
+    @Test
+    public void allowsRtc6226DriverName() {
+        assertTrue(TunerDriverDetector.isRtc6226DriverName("rtc6226"));
+        assertTrue(TunerDriverDetector.isRtc6226DriverName("RTC6226 FM Radio\n"));
+        assertFalse(TunerDriverDetector.isRtc6226DriverName("radio-iris"));
+        assertFalse(TunerDriverDetector.isRtc6226DriverName(""));
+        assertFalse(TunerDriverDetector.isRtc6226DriverName(null));
+
         assertEquals(
-                TunerDriver.V4L2_QCOM,
+                TunerDriver.V4L2_RTC6226,
                 TunerDriverDetector.classifyTunerDriver("rtc6226", true, false)
+        );
+        assertEquals(
+                TunerDriver.V4L2_RTC6226,
+                TunerDriverDetector.classifyTunerDriver("rtc6226", true, true)
+        );
+        assertEquals(
+                TunerDriver.NONE,
+                TunerDriverDetector.classifyTunerDriver("rtc6226", false, false)
+        );
+        assertEquals(
+                TunerDriver.HAL_HELIUM,
+                TunerDriverDetector.classifyTunerDriver("rtc6226", false, true)
         );
     }
 
@@ -133,6 +154,7 @@ public class TunerDriverDetectorTest {
     @Test
     public void mapsNativeHandshakeBackendToken() {
         assertEquals(TunerDriver.V4L2_QCOM, TunerDriverDetector.fromNativeBackend("v4l2_qcom"));
+        assertEquals(TunerDriver.V4L2_RTC6226, TunerDriverDetector.fromNativeBackend("v4l2_rtc6226"));
         assertEquals(TunerDriver.V4L2_EXYNOS, TunerDriverDetector.fromNativeBackend("v4l2_exynos"));
         assertEquals(TunerDriver.HAL_HELIUM, TunerDriverDetector.fromNativeBackend("hal_helium"));
         assertNull(TunerDriverDetector.fromNativeBackend("none"));

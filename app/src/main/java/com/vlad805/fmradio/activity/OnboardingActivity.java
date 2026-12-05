@@ -537,6 +537,10 @@ public class OnboardingActivity extends AppCompatActivity {
                 return getString(R.string.onboarding_backend_v4l2_qcom);
             }
 
+            case V4L2_RTC6226: {
+                return getString(R.string.onboarding_backend_v4l2_rtc6226);
+            }
+
             case HAL_HELIUM: {
                 return getString(R.string.onboarding_backend_hal_helium);
             }

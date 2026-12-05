@@ -261,6 +261,7 @@
     <string name="onboarding_device_unsupported_detail">Совместимый FM-тюнер Qualcomm или Samsung Exynos S610 на этом устройстве не найден.</string>
     <string name="onboarding_device_error_title">Ошибка проверки</string>
     <string name="onboarding_backend_v4l2_qcom">Qualcomm V4L2</string>
+    <string name="onboarding_backend_v4l2_rtc6226">Richwave RTC6226 (V4L2)</string>
     <string name="onboarding_backend_hal_helium">Qualcomm Helium HAL</string>
     <string name="onboarding_backend_v4l2_exynos">Samsung Exynos S610</string>
     <string name="onboarding_permissions_title">Разрешения для звука и записи</string>

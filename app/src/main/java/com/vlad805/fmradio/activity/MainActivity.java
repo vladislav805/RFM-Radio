@@ -708,9 +708,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     }
 
     private boolean needsPlaybackPermissionForLegacyAudio() {
+        final TunerDriver driver = TunerDriverDetector.getTunerDriver();
         return (
             Build.VERSION.SDK_INT < Build.VERSION_CODES.O &&
-            TunerDriverDetector.getTunerDriver() == TunerDriver.V4L2_QCOM
+            (driver == TunerDriver.V4L2_QCOM || driver == TunerDriver.V4L2_RTC6226)
         );
     }
 

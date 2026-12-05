@@ -28,37 +28,8 @@ constexpr const char *kIrisTransportModulePath = "/system/lib/modules/radio-iris
 constexpr uint64_t kMetricSettleMs = 750;
 constexpr int kFirmwarePollMaxAttempts = 600;
 constexpr int kDirectReadyWaitMaxAttempts = 300;
-constexpr int kRtc6226TunerProbeMaxAttempts = 10;
 constexpr int kLegacyReadyWaitMaxAttempts = 100;
 constexpr int32_t kDefaultLegacyTunePowerLevel = 7;
-
-// Sony production builds may deny reads of radio0/name while exposing the
-// bound-driver symlink. Prefer that symlink so RTC6226 detection works there.
-bool is_rtc6226_device() {
-    char driver_target[256] = {};
-    const ssize_t driver_length = readlink(
-            "/sys/class/video4linux/radio0/device/driver",
-            driver_target,
-            sizeof(driver_target) - 1
-    );
-    if (driver_length > 0 && static_cast<size_t>(driver_length) < sizeof(driver_target)) {
-        driver_target[driver_length] = '\0';
-        if (std::strstr(driver_target, "rtc6226") != nullptr) {
-            return true;
-        }
-    }
-
-    FILE *name_file = std::fopen("/sys/class/video4linux/radio0/name", "r");
-    if (name_file == nullptr) {
-        return false;
-    }
-
-    char device_name[64] = {};
-    const bool matched = std::fgets(device_name, sizeof(device_name), name_file) != nullptr &&
-            std::strstr(device_name, "rtc6226") != nullptr;
-    std::fclose(name_file);
-    return matched;
-}
 
 // Bit 0 in V4L2/Qcom RDS options enabling RadioText (RT) processing.
 constexpr uint8_t kRdsGroupOptionRtMask = 0x01;
@@ -169,7 +140,10 @@ V4l2BootstrapMode select_v4l2_bootstrap_mode() {
     return classify_v4l2_bootstrap_mode(service, has_fm_patch_downloader());
 }
 
-V4l2QcomBackend::V4l2QcomBackend() : V4l2BackendBase(kQcomLog), rt_plus_(log) {
+V4l2QcomBackend::V4l2QcomBackend() : V4l2QcomBackend(kQcomLog) {
+}
+
+V4l2QcomBackend::V4l2QcomBackend(const Logger &logger) : V4l2BackendBase(logger), rt_plus_(log) {
     fm_storage_.frequency = 0;
     fm_storage_.mute_mode = FM_RX_NO_MUTE;
     fm_storage_.stereo_type = FM_RX_STEREO;
@@ -186,9 +160,12 @@ V4l2QcomBackend::~V4l2QcomBackend() {
     shutdown();
 }
 
-// Uses the kernel's bound-driver metadata to identify RTC6226 devices.
-bool V4l2QcomBackend::detect_rtc6226_device() {
-    return is_rtc6226_device();
+void V4l2QcomBackend::fill_band_limits(radio_band_t band, band_limit_freq *limits) {
+    make_frequency_limit_by_band(band, limits);
+}
+
+bool V4l2QcomBackend::should_use_direct_transport_on_open() {
+    return false;
 }
 
 void V4l2QcomBackend::clear_direct_init_marker() {
@@ -220,7 +197,7 @@ bool V4l2QcomBackend::is_rome_chip() {
 
 // Initializes the backend and opens the device node.
 bool V4l2QcomBackend::init() {
-    return set_status(command_open() == FM_CMD_SUCCESS, kErrFailed);
+    return set_status(command_open(), kErrFailed);
 }
 
 // Enables the FM receiver with the given startup configuration.
@@ -235,12 +212,9 @@ bool V4l2QcomBackend::enable(const StartupConfig &config) {
         return set_status(false, kErrFailed);
     }
 
-    if (fd_radio_ < 0 && !set_status(command_open() == FM_CMD_SUCCESS, kErrFailed)) {
+    if (fd_radio_ < 0 && !set_status(command_open(), kErrFailed)) {
         return false;
     }
-
-    // Reception status is session-specific and must be reported on the first RTC6226 poll.
-    rtc6226_reported_stereo_.store(-1);
 
     const RegionProfile &profile = get_region_profile(config.region);
     fm_config_data cfg_data = {
@@ -261,13 +235,13 @@ bool V4l2QcomBackend::enable(const StartupConfig &config) {
             config.soft_mute ? 1 : 0,
             config.antenna);
 
-    if (!set_status(command_prepare(&cfg_data) == FM_CMD_SUCCESS, kErrFailed)) {
+    if (!set_status(command_prepare(&cfg_data), kErrFailed)) {
         return rollback_enable();
     }
 
     // Driver rejects RDS_ON if the band is configured first. Keep RDS
     // setup before receiver_set_band(), then tune and unmute last.
-    if (!set_status(command_setup_rds(static_cast<rds_system_t>(profile.rds_standard)) == FM_CMD_SUCCESS, kErrFailed)) {
+    if (!set_status(command_setup_rds(static_cast<rds_system_t>(profile.rds_standard)), kErrFailed)) {
         return rollback_enable();
     }
 
@@ -284,7 +258,7 @@ bool V4l2QcomBackend::enable(const StartupConfig &config) {
         return rollback_enable();
     }
 
-    if (!set_status(command_set_mute_mode(FM_RX_NO_MUTE) == FM_CMD_SUCCESS, kErrFailed)) {
+    if (!set_status(command_set_mute_mode(FM_RX_NO_MUTE), kErrFailed)) {
         return rollback_enable();
     }
 
@@ -295,7 +269,7 @@ bool V4l2QcomBackend::enable(const StartupConfig &config) {
 
 // Disables the FM receiver and stops active searches.
 bool V4l2QcomBackend::disable() {
-    const bool accepted = command_disable() == FM_CMD_SUCCESS;
+    const bool accepted = command_disable();
 
     if (accepted) {
         enabled_ = false;
@@ -311,7 +285,7 @@ bool V4l2QcomBackend::set_frequency(uint32_t frequency_khz) {
         return set_status(false, kErrFailed);
     }
 
-    const bool accepted = command_tune_frequency(frequency_khz) == FM_CMD_SUCCESS;
+    const bool accepted = command_tune_frequency(frequency_khz);
 
     if (accepted) {
         metric_resume_at_ms_ = monotonic_ms() + kMetricSettleMs;
@@ -339,7 +313,7 @@ bool V4l2QcomBackend::jump(int direction, uint32_t *new_frequency) {
     }
 
     const uint32_t target_khz = direction >= 0 ? current_khz + step_khz : current_khz - step_khz;
-    if (command_tune_frequency(target_khz) != FM_CMD_SUCCESS) {
+    if (!command_tune_frequency(target_khz)) {
         return set_status(false, kErrFailed);
     }
 
@@ -373,7 +347,7 @@ bool V4l2QcomBackend::set_power_mode(bool low_power) {
 bool V4l2QcomBackend::set_stereo(bool enabled) {
     log("audio", "set stereo=%d", enabled ? 1 : 0);
     return set_status(
-            command_set_stereo_mode(enabled ? FM_RX_STEREO : FM_RX_MONO) == FM_CMD_SUCCESS,
+            command_set_stereo_mode(enabled ? FM_RX_STEREO : FM_RX_MONO),
             kErrFailed
     );
 }
@@ -476,16 +450,19 @@ bool V4l2QcomBackend::set_slimbus(bool /*enabled*/) {
     return set_status(true, nullptr);
 }
 
+bool V4l2QcomBackend::can_request_signal_metric() {
+    return (
+            enabled_ &&
+            fd_radio_ >= 0 &&
+            !command_search_busy() &&
+            monotonic_ms() >= metric_resume_at_ms_
+    );
+}
+
 // Requests signal metrics (SINR or RMSSI) from the hardware.
 bool V4l2QcomBackend::request_signal_metric() {
-    if (!enabled_ || fd_radio_ < 0 || command_search_busy() || monotonic_ms() < metric_resume_at_ms_) {
+    if (!can_request_signal_metric()) {
         return false;
-    }
-
-    // RTC6226 exposes signal strength and actual stereo reception through
-    // VIDIOC_G_TUNER; the Qualcomm/Iris SINR control is not its status API.
-    if (rtc6226_device_) {
-        return command_publish_rmssi();
     }
 
     bool cleared_sinr_on_fallback = false;
@@ -522,7 +499,7 @@ bool V4l2QcomBackend::rollback_enable() {
     enabled_ = false;
     const char *error = last_error_;
 
-    if (command_disable() != FM_CMD_SUCCESS) {
+    if (!command_disable()) {
         receiver_set_state(OFF);
     }
 
@@ -570,36 +547,6 @@ bool V4l2QcomBackend::receiver_set_rds_state(bool enable) {
 bool V4l2QcomBackend::receiver_set_band(radio_band_t band) {
     band_limit_freq limits = {};
     make_frequency_limit_by_band(band, &limits);
-
-    if (rtc6226_device_) {
-        struct v4l2_tuner tuner = {};
-        tuner.index = 0;
-        tuner.type = V4L2_TUNER_RADIO;
-
-        // RTC6226 can clear tuner fields when S_TUNER receives a zeroed struct.
-        // Query first, and initialize only the range fields if the driver has no range.
-        if (v4l2_ioctl(fd_radio_, VIDIOC_G_TUNER, &tuner) < 0 ||
-            tuner.rangelow == 0 || tuner.rangehigh == 0) {
-            tuner = {};
-            tuner.index = 0;
-            tuner.type = V4L2_TUNER_RADIO;
-        }
-
-        tuner.rangelow = khz_to_freq(limits.lower_limit);
-        tuner.rangehigh = khz_to_freq(limits.upper_limit);
-        tuner.audmode = fm_storage_.stereo_type == FM_RX_STEREO
-                ? V4L2_TUNER_MODE_STEREO
-                : V4L2_TUNER_MODE_MONO;
-
-        if (v4l2_ioctl(fd_radio_, VIDIOC_S_TUNER, &tuner) < 0) {
-            const int saved_errno = errno;
-            log("v4l2", "RTC6226 set tuner range failed, errno=%d (%s)", saved_errno, strerror(saved_errno));
-            return false;
-        }
-
-        fm_storage_.band_type = band;
-        return true;
-    }
 
     // Tavarua/Iris use this private control to select their hardware region.
     struct v4l2_tuner tuner = {
@@ -689,23 +636,6 @@ bool V4l2QcomBackend::receiver_get_rmssi(int *rmssi) {
     }
 
     *rmssi = decode_rmssi(tuner.signal);
-
-    if (rtc6226_device_) {
-        // RTC6226 reports actual stereo reception in rxsubchans. Its
-        // STEREO/MONO event only mirrors the configured MPX audio mode.
-        const bool stereo_available = (tuner.rxsubchans & V4L2_TUNER_SUB_STEREO) != 0;
-        const int stereo_value = stereo_available ? 1 : 0;
-        const int previous_stereo = rtc6226_reported_stereo_.exchange(stereo_value);
-        if (previous_stereo != stereo_value) {
-            radio_state_patch_t patch = radio_state_patch_empty();
-            patch.stereo = stereo_value;
-            send_radio_state_patch(&patch);
-            log("audio", "RTC6226 receive stereo=%d rxsubchans=0x%x",
-                    stereo_value,
-                    tuner.rxsubchans);
-        }
-    }
-
     return true;
 }
 
@@ -747,30 +677,11 @@ bool V4l2QcomBackend::receiver_set_stereo_mode(stereo_t mode) {
         return false;
     }
 
-    struct v4l2_tuner tuner = {};
-    tuner.index = 0;
-    tuner.type = V4L2_TUNER_RADIO;
-
-    if (rtc6226_device_) {
-        // Preserve the RTC6226 frequency range when changing only audmode.
-        if (v4l2_ioctl(fd_radio_, VIDIOC_G_TUNER, &tuner) < 0 ||
-            tuner.rangelow == 0 || tuner.rangehigh == 0) {
-            band_limit_freq limits = {};
-            make_frequency_limit_by_band(fm_storage_.band_type, &limits);
-            tuner = {};
-            tuner.index = 0;
-            tuner.type = V4L2_TUNER_RADIO;
-            tuner.rangelow = khz_to_freq(limits.lower_limit);
-            tuner.rangehigh = khz_to_freq(limits.upper_limit);
-        }
-
-        tuner.audmode = mode == FM_RX_STEREO
-                ? V4L2_TUNER_MODE_STEREO
-                : V4L2_TUNER_MODE_MONO;
-    } else {
-        // Keep the existing Tavarua/Iris ioctl behavior unchanged.
-        tuner.audmode = mode;
-    }
+    struct v4l2_tuner tuner = {
+            .index = 0,
+            .type = V4L2_TUNER_RADIO,
+            .audmode = mode,
+    };
 
     if (v4l2_ioctl(fd_radio_, VIDIOC_S_TUNER, &tuner) < 0) {
         const int saved_errno = errno;
@@ -860,69 +771,66 @@ bool V4l2QcomBackend::receiver_cancel_search() {
 }
 
 // Opens the V4L2 device and initiates firmware bootstrap if needed.
-fm_cmd_status_t V4l2QcomBackend::command_open() {
+bool V4l2QcomBackend::command_open() {
     direct_v4l2_transport_ = false;
-    rtc6226_device_ = detect_rtc6226_device();
-    rtc6226_read_fallback_ = false;
 
-    // The legacy backend was already selected from /dev/radio0. If neither
-    // bootstrap mechanism exists, use the stock no-firmware path. Decide this
-    // before reading hw.fm.init because a killed previous direct session may
-    // have left that process-external marker at 1.
-    const V4l2BootstrapMode mode = select_v4l2_bootstrap_mode();
-
-    if (rtc6226_device_) {
-        // RTC6226 is a standalone I2C V4L2 tuner; Qualcomm's fm_dl bootstrap
-        // belongs to the legacy Tavarua/Iris path and must not run for it.
+    if (should_use_direct_transport_on_open()) {
         direct_v4l2_transport_ = true;
-        log("open", "mode=direct_v4l2 reason=rtc6226_driver_detected");
-    } else if (mode == V4l2BootstrapMode::kDirect) {
-        direct_v4l2_transport_ = true;
-        log("open", "mode=direct_v4l2 reason=fm_dl_absent");
-    } else if (firmware_bootstrap_failed_) {
-        direct_v4l2_transport_ = true;
-        log("open", "mode=direct_v4l2 reason=previous_firmware_failed");
     } else {
-        log("open", "mode=firmware_then_direct");
+        // The legacy backend was already selected from /dev/radio0. If neither
+        // bootstrap mechanism exists, use the stock no-firmware path. Decide this
+        // before reading hw.fm.init because a killed previous direct session may
+        // have left that process-external marker at 1.
+        const V4l2BootstrapMode mode = select_v4l2_bootstrap_mode();
 
-        // Pre-clear hw.fm.init=0 before starting fm_dl so a stale 1 from an earlier
-        // session cannot satisfy the readiness poll prematurely.
-        write_system_property("hw.fm.init", "0");
-        write_system_property("hw.fm.mode", "normal");
-        write_system_property("hw.fm.version", "0");
-        write_system_property("ctl.start", "fm_dl");
-        log("open", "started fm_dl with pre-cleared hw.fm.init=0");
-
-        if (file_exists(kIrisTransportModulePath)) {
-            log("open", "found %s, loading", kIrisTransportModulePath);
-            char insmod_cmd[128] = {};
-            snprintf(
-                    insmod_cmd,
-                    sizeof(insmod_cmd),
-                    "insmod %s >/dev/null 2>/dev/null",
-                    kIrisTransportModulePath
-            );
-            run_shell_command(insmod_cmd);
-        }
-
-        char value[kPropertyValueBufferSize] = {};
-        int attempt = 0;
-        bool init_success = false;
-
-        for (attempt = 0; attempt < kFirmwarePollMaxAttempts; ++attempt) {
-            read_system_property("hw.fm.init", value);
-            if (value[0] == '1') {
-                init_success = true;
-                break;
-            }
-            sleep_us(10000);
-        }
-
-        if (!init_success) {
-            log("open", "mode=firmware_failed reason=hw_fm_init_timeout attempts=%d", attempt);
-            firmware_bootstrap_failed_ = true;
+        if (mode == V4l2BootstrapMode::kDirect) {
             direct_v4l2_transport_ = true;
-            log("open", "hw.fm.init=1 never observed — continuing in direct mode");
+            log("open", "mode=direct_v4l2 reason=fm_dl_absent");
+        } else if (firmware_bootstrap_failed_) {
+            direct_v4l2_transport_ = true;
+            log("open", "mode=direct_v4l2 reason=previous_firmware_failed");
+        } else {
+            log("open", "mode=firmware_then_direct");
+
+            // Pre-clear hw.fm.init=0 before starting fm_dl so a stale 1 from an earlier
+            // session cannot satisfy the readiness poll prematurely.
+            write_system_property("hw.fm.init", "0");
+            write_system_property("hw.fm.mode", "normal");
+            write_system_property("hw.fm.version", "0");
+            write_system_property("ctl.start", "fm_dl");
+            log("open", "started fm_dl with pre-cleared hw.fm.init=0");
+
+            if (file_exists(kIrisTransportModulePath)) {
+                log("open", "found %s, loading", kIrisTransportModulePath);
+                char insmod_cmd[128] = {};
+                snprintf(
+                        insmod_cmd,
+                        sizeof(insmod_cmd),
+                        "insmod %s >/dev/null 2>/dev/null",
+                        kIrisTransportModulePath
+                );
+                run_shell_command(insmod_cmd);
+            }
+
+            char value[kPropertyValueBufferSize] = {};
+            int attempt = 0;
+            bool init_success = false;
+
+            for (attempt = 0; attempt < kFirmwarePollMaxAttempts; ++attempt) {
+                read_system_property("hw.fm.init", value);
+                if (value[0] == '1') {
+                    init_success = true;
+                    break;
+                }
+                sleep_us(10000);
+            }
+
+            if (!init_success) {
+                log("open", "mode=firmware_failed reason=hw_fm_init_timeout attempts=%d", attempt);
+                firmware_bootstrap_failed_ = true;
+                direct_v4l2_transport_ = true;
+                log("open", "hw.fm.init=1 never observed — continuing in direct mode");
+            }
         }
     }
 
@@ -931,15 +839,15 @@ fm_cmd_status_t V4l2QcomBackend::command_open() {
 
     if (!receiver_open()) {
         log("open", "failed to open /dev/radio0");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     sleep_us(700000);
-    return FM_CMD_SUCCESS;
+    return true;
 }
 
 // Reads driver version capabilities and triggers patch download.
-fm_cmd_status_t V4l2QcomBackend::command_prepare(fm_config_data *config_ptr) {
+bool V4l2QcomBackend::command_prepare(fm_config_data *config_ptr) {
     char version_str[40] = {'\0'};
     struct v4l2_capability cap = {};
 
@@ -947,7 +855,7 @@ fm_cmd_status_t V4l2QcomBackend::command_prepare(fm_config_data *config_ptr) {
 
     if (v4l2_ioctl(fd_radio_, VIDIOC_QUERYCAP, &cap) < 0) {
         log("prepare", "query capabilities failed");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     log("prepare", "VIDIOC_QUERYCAP version=0x%x", cap.version);
@@ -957,7 +865,7 @@ fm_cmd_status_t V4l2QcomBackend::command_prepare(fm_config_data *config_ptr) {
     if (ret >= static_cast<int>(sizeof(version_str))) {
         log("prepare", "version string overflow");
         receiver_close();
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     write_system_property("hw.fm.version", version_str);
@@ -971,11 +879,11 @@ fm_cmd_status_t V4l2QcomBackend::command_prepare(fm_config_data *config_ptr) {
 }
 
 // Configures initial receiver params and launches async event loop.
-fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
+bool V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
     int thread_ret = 0;
     power_on_completed_ = false;
     if (event_thread_started_ && !stop_event_thread()) {
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     if (!direct_v4l2_transport_) {
@@ -984,7 +892,7 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
             sleep_us(1000000);
         } else if (!is_rome_chip()) {
             if (qsoc_poweron_cmd_[0] == '\0') {
-                return FM_CMD_FAILURE;
+                return false;
             }
 
             int res = run_shell_command(qsoc_poweron_cmd_);
@@ -1001,7 +909,7 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
     if (direct_v4l2_transport_) {
         if (!write_system_property("hw.fm.init", "1")) {
             log("setup", "failed to set hw.fm.init");
-            return FM_CMD_FAILURE;
+            return false;
         }
 
         // Stock no-firmware libfmjni.so waits for the transport to settle
@@ -1023,7 +931,7 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
             thread_running_ = false;
             event_thread_running_ = false;
             clear_direct_init_marker();
-            return FM_CMD_FAILURE;
+            return false;
         }
         event_thread_started_ = true;
     }
@@ -1032,59 +940,33 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
         log("setup", "set radio state failed");
         clear_direct_init_marker();
         stop_event_thread();
-        return FM_CMD_FAILURE;
+        return false;
     }
 
-    if (rtc6226_device_) {
-        complete_rtc6226_power_on();
-    } else if (direct_v4l2_transport_) {
-        int ready_attempt = 0;
-
-        while (!power_on_completed_ && ready_attempt < kDirectReadyWaitMaxAttempts) {
-            sleep_us(10000);
-            ++ready_attempt;
-        }
-
-        if (!power_on_completed_) {
-            log("setup", "RADIO_READY timeout mode=direct attempts=%d state=%d", ready_attempt, fm_storage_.state);
-            clear_direct_init_marker();
-            return FM_CMD_FAILURE;
-        }
-    } else {
-        const bool power_level_ok = set_v4l2_ctrl(V4L2_CID_TUNE_POWER_LEVEL, kDefaultLegacyTunePowerLevel);
-        log("setup", "quirk tune_power_level=%d ok=%d", kDefaultLegacyTunePowerLevel, power_level_ok ? 1 : 0);
-
-        struct v4l2_tuner probe_tuner = {
-                .index = 0,
-                .type = V4L2_TUNER_RADIO,
-        };
-        const bool probe_ok = v4l2_ioctl(fd_radio_.load(), VIDIOC_G_TUNER, &probe_tuner) == 0;
-        log("setup", "quirk g_tuner_probe ok=%d rangelow=%u rangehigh=%u",
-                probe_ok ? 1 : 0,
-                probe_tuner.rangelow,
-                probe_tuner.rangehigh);
+    if (!wait_for_power_on_ready()) {
+        return false;
     }
 
     if (!receiver_set_mute_mode(FM_RX_MUTE_BOTH)) {
         log("setup", "failed to mute receiver during setup");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     log("setup", "emphasis=%d", ptr->emphasis);
     if (!receiver_set_emphasis(ptr->emphasis)) {
         log("setup", "failed to change emphasis");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     log("setup", "spacing=%d", ptr->spacing);
     if (!receiver_set_spacing(ptr->spacing)) {
         log("setup", "failed to change channel spacing");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     if (!receiver_set_antenna(ptr->antenna)) {
         log("setup", "failed to change antenna");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     if (!direct_v4l2_transport_) {
@@ -1095,7 +977,7 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
             log("event", "pthread_create failed ret=%d (%s)", thread_ret, strerror(thread_ret));
             thread_running_ = false;
             event_thread_running_ = false;
-            return FM_CMD_FAILURE;
+            return false;
         }
         event_thread_started_ = true;
 
@@ -1113,57 +995,48 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_receiver(fm_config_data *ptr) {
         }
     }
 
-    return FM_CMD_SUCCESS;
+    return true;
 }
 
-// Completes startup for RTC6226, which does not use Qualcomm RADIO_READY events.
-void V4l2QcomBackend::complete_rtc6226_power_on() {
-    struct v4l2_tuner tuner = {};
-    tuner.index = 0;
-    tuner.type = V4L2_TUNER_RADIO;
+// Waits for Qualcomm RADIO_READY in direct mode or runs legacy tune-power/tuner probe.
+bool V4l2QcomBackend::wait_for_power_on_ready() {
+    if (direct_v4l2_transport_) {
+        int ready_attempt = 0;
 
-    bool tuner_ioctl_ok = false;
-    int last_ioctl_errno = 0;
-    int probe_attempts = 0;
-
-    // G_TUNER is only a best-effort probe: some RTC6226 drivers do not
-    // implement it, and a zero signal level is valid when no station is tuned.
-    // A successful query may enqueue a driver event, so never poll after success.
-    for (int attempt = 0; attempt < kRtc6226TunerProbeMaxAttempts; ++attempt) {
-        probe_attempts = attempt + 1;
-        if (v4l2_ioctl(fd_radio_.load(), VIDIOC_G_TUNER, &tuner) == 0) {
-            tuner_ioctl_ok = true;
-            break;
-        }
-
-        last_ioctl_errno = errno;
-        if (last_ioctl_errno == ENOTTY || last_ioctl_errno == EOPNOTSUPP) {
-            break;
-        }
-
-        if (attempt + 1 < kRtc6226TunerProbeMaxAttempts) {
+        while (!power_on_completed_ && ready_attempt < kDirectReadyWaitMaxAttempts) {
             sleep_us(10000);
+            ++ready_attempt;
         }
+
+        if (!power_on_completed_) {
+            log("setup", "RADIO_READY timeout mode=direct attempts=%d state=%d", ready_attempt, fm_storage_.state);
+            clear_direct_init_marker();
+            return false;
+        }
+    } else {
+        const bool power_level_ok = set_v4l2_ctrl(V4L2_CID_TUNE_POWER_LEVEL, kDefaultLegacyTunePowerLevel);
+        log("setup", "quirk tune_power_level=%d ok=%d", kDefaultLegacyTunePowerLevel, power_level_ok ? 1 : 0);
+
+        struct v4l2_tuner probe_tuner = {
+                .index = 0,
+                .type = V4L2_TUNER_RADIO,
+        };
+        const bool probe_ok = v4l2_ioctl(fd_radio_.load(), VIDIOC_G_TUNER, &probe_tuner) == 0;
+        log("setup", "quirk g_tuner_probe ok=%d rangelow=%u rangehigh=%u",
+                probe_ok ? 1 : 0,
+                probe_tuner.rangelow,
+                probe_tuner.rangehigh);
     }
 
-    log("setup", "RTC6226 tuner probe ioctl_ok=%d attempts=%d signal=%u last_errno=%d; continuing",
-            tuner_ioctl_ok ? 1 : 0,
-            probe_attempts,
-            tuner.signal,
-            last_ioctl_errno);
-
-    // RTC6226 startup is complete once RX has been requested; do not wait
-    // for the Qualcomm-specific RADIO_READY event.
-    fm_storage_.state = RX;
-    power_on_completed_ = true;
+    return true;
 }
 
 // Configures RDS/RBDS group masks and raw buffers.
-fm_cmd_status_t V4l2QcomBackend::command_setup_rds(rds_system_t system) {
+bool V4l2QcomBackend::command_setup_rds(rds_system_t system) {
     if (!receiver_set_rds_state(system != FM_RX_NO_RDS_SYSTEM) ||
         !receiver_set_rds_system(system)) {
         log("rds", "failed to setup RDS state or system");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     log("rds", "system=%d", system);
@@ -1188,46 +1061,46 @@ fm_cmd_status_t V4l2QcomBackend::command_setup_rds(rds_system_t system) {
         log("rds", "set group options=0x%x", rds_group_mask);
         if (!set_v4l2_ctrl(kV4l2CtrlRdsGroupProc, rds_group_mask)) {
             log("rds", "failed to change RDS group options");
-            return FM_CMD_FAILURE;
+            return false;
         }
 
         log("rds", "set raw group mask=0x%x", kV4l2QcomRdsRawGroupMask);
         if (!set_v4l2_ctrl(kV4l2CtrlRdsGroupMask, kV4l2QcomRdsRawGroupMask)) {
             log("rds", "failed to change raw RDS group mask");
-            return FM_CMD_FAILURE;
+            return false;
         }
 
         log("rds", "set raw data buffer=1");
         if (!set_v4l2_ctrl(kV4l2CtrlRdsDataBuffer, 1)) {
             log("rds", "failed to change raw RDS data buffer");
-            return FM_CMD_FAILURE;
+            return false;
         }
 
         const uint32_t ps_all = (kV4l2QcomRdsMask & kRdsOptionPsAllBit) >> kRdsOptionPsAllShift;
         log("rds", "set ps all=0x%x", ps_all);
         if (!set_v4l2_ctrl(kV4l2CtrlPsAll, ps_all)) {
             log("rds", "failed to change ps all");
-            return FM_CMD_FAILURE;
+            return false;
         }
     }
 
-    return FM_CMD_SUCCESS;
+    return true;
 }
 
 // Sets radio state to OFF and stops patch downloader.
-fm_cmd_status_t V4l2QcomBackend::command_disable() {
+bool V4l2QcomBackend::command_disable() {
     log("disable", "requested");
 
     if (!power_on_completed_) {
         log("disable", "already disabled");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     log("disable", "setting radio state off");
 
     if (!receiver_set_state(OFF)) {
         log("disable", "set radio state off failed");
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     if (!direct_v4l2_transport_) {
@@ -1237,7 +1110,7 @@ fm_cmd_status_t V4l2QcomBackend::command_disable() {
     }
 
     log("disable", "accepted");
-    return FM_CMD_SUCCESS;
+    return true;
 }
 
 // Shuts down the backend and closes open handles.
@@ -1260,7 +1133,7 @@ void V4l2QcomBackend::command_shutdown(bool disable_receiver) {
 }
 
 // Tunes to a target frequency.
-fm_cmd_status_t V4l2QcomBackend::command_tune_frequency(uint32_t frequency) {
+bool V4l2QcomBackend::command_tune_frequency(uint32_t frequency) {
     log("tune", "request frequency_khz=%d", frequency);
 
     {
@@ -1272,11 +1145,11 @@ fm_cmd_status_t V4l2QcomBackend::command_tune_frequency(uint32_t frequency) {
         std::lock_guard<std::mutex> lock(state_lock_);
         legacy_scan_.tune_failed();
         log("tune", "request frequency_khz=%d failed", frequency);
-        return FM_CMD_FAILURE;
+        return false;
     }
 
     log("tune", "request frequency_khz=%d accepted", frequency);
-    return FM_CMD_SUCCESS;
+    return true;
 }
 
 // Returns current frequency in kHz.
@@ -1333,7 +1206,7 @@ bool V4l2QcomBackend::command_start_scan() {
     make_frequency_limit_by_band(fm_storage_.band_type, &limits);
     log("search", "scan start frequency_khz=%d", limits.lower_limit);
 
-    if (command_tune_frequency(limits.lower_limit) != FM_CMD_SUCCESS) {
+    if (!command_tune_frequency(limits.lower_limit)) {
         std::lock_guard<std::mutex> lock(state_lock_);
         legacy_scan_.start_failed();
         return false;
@@ -1417,18 +1290,18 @@ void V4l2QcomBackend::command_abandon_search() {
 }
 
 // Sets audio mute mode.
-fm_cmd_status_t V4l2QcomBackend::command_set_mute_mode(mute_t mode) {
+bool V4l2QcomBackend::command_set_mute_mode(mute_t mode) {
     if (receiver_set_mute_mode(mode)) {
         log("audio", "set mute=%d accepted", mode);
-        return FM_CMD_SUCCESS;
+        return true;
     }
 
-    return FM_CMD_FAILURE;
+    return false;
 }
 
 // Sets stereo reception mode.
-fm_cmd_status_t V4l2QcomBackend::command_set_stereo_mode(stereo_t is_stereo) {
-    return receiver_set_stereo_mode(is_stereo) ? FM_CMD_SUCCESS : FM_CMD_FAILURE;
+bool V4l2QcomBackend::command_set_stereo_mode(stereo_t is_stereo) {
+    return receiver_set_stereo_mode(is_stereo);
 }
 
 // Factory function.

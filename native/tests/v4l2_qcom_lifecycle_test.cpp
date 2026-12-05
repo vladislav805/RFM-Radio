@@ -12,11 +12,13 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <unistd.h>
 #include <vector>
 
 #include "backend/qcom_fm_controls.h"
 #include "backend/v4l2_qcom/v4l2_qcom_backend.h"
+#include "backend/v4l2_rtc6226/v4l2_rtc6226_backend.h"
 #include "ctl_server.h"
 
 namespace {
@@ -95,9 +97,11 @@ std::vector<std::string> split_lines(const std::string &text) {
 }
 
 // Fake V4L2 device harness overriding file descriptors, ioctls, and sleeps.
-class FakeV4l2QcomBackend : public V4l2QcomBackend {
+template <typename Base>
+class FakeV4l2BackendT : public Base {
 public:
-    bool rtc6226_device_for_test = false;
+    static constexpr bool kIsRtc6226 = std::is_base_of_v<V4l2Rtc6226Backend, Base>;
+
     uint32_t tuner_rxsubchans = V4L2_TUNER_SUB_MONO;
     bool emit_ready_on_rx = true;
     bool emit_disabled_on_off = true;
@@ -113,7 +117,7 @@ public:
     int rmssi_signal = -70;
     std::optional<uint32_t> reported_frequency_khz;
 
-    ~FakeV4l2QcomBackend() override {
+    ~FakeV4l2BackendT() override {
         {
             std::lock_guard<std::mutex> lock(mu_);
             ignore_event_interrupt = false;
@@ -121,12 +125,12 @@ public:
             rtc_read_interrupted_ = true;
         }
         cv_.notify_all();
-        shutdown();
+        this->shutdown();
     }
 
     void push_event(uint8_t event_id) {
         std::lock_guard<std::mutex> lock(mu_);
-        if (rtc6226_device_for_test) {
+        if constexpr (kIsRtc6226) {
             rtc_events_.push_back(event_id);
         } else {
             events_.push_back(event_id);
@@ -170,7 +174,7 @@ public:
     }
 
     void clear_metric_settle() {
-        clear_metric_settle_for_test();
+        this->clear_metric_settle_for_test();
     }
 
     int open_calls() const {
@@ -189,19 +193,15 @@ public:
     }
 
     bool event_thread_started() const {
-        return is_event_thread_started();
+        return this->is_event_thread_started();
     }
 
     bool device_fd_open() const {
-        return fd_radio_.load() >= 0;
+        return this->fd_radio_.load() >= 0;
     }
 
 protected:
-    bool detect_rtc6226_device() override {
-        return rtc6226_device_for_test;
-    }
-
-    ssize_t read_device(int fd, void *buffer, size_t buffer_size, int fifo_index) override {
+    ssize_t fake_read_rtc_device(int fd, void *buffer, size_t buffer_size, int fifo_index) {
         std::unique_lock<std::mutex> lock(mu_);
         if (!device_open_ || fd != active_fd_) {
             errno = EBADF;
@@ -313,7 +313,7 @@ protected:
                 return -1;
             }
             if (ctrl->id == static_cast<uint32_t>(kV4l2CtrlState)) {
-                if (ctrl->value == RX && emit_ready_on_rx && !rtc6226_device_for_test) {
+                if (ctrl->value == RX && emit_ready_on_rx && !kIsRtc6226) {
                     events_.push_back(kEvtRadioReady);
                     cv_.notify_all();
                 } else if (ctrl->value == OFF && emit_disabled_on_off) {
@@ -350,7 +350,7 @@ protected:
                 return -1;
             }
             if (fail_set_tuner) {
-                if (is_event_thread_started()) {
+                if (this->is_event_thread_started()) {
                     cv_.wait(lock, [&]() {
                         return dqbuf_waiting_ || !events_.empty();
                     });
@@ -394,7 +394,7 @@ protected:
                 errno = EBADF;
                 return -1;
             }
-            last_frequency_khz_ = freq_to_khz(freq->frequency);
+            last_frequency_khz_ = this->freq_to_khz(freq->frequency);
             return 0;
         }
 
@@ -405,7 +405,7 @@ protected:
                 errno = EBADF;
                 return -1;
             }
-            freq->frequency = khz_to_freq(reported_frequency_khz.value_or(last_frequency_khz_));
+            freq->frequency = this->khz_to_freq(reported_frequency_khz.value_or(last_frequency_khz_));
             return 0;
         }
 
@@ -419,7 +419,7 @@ protected:
         }
 
         if (request == VIDIOC_DQBUF) {
-            if (rtc6226_device_for_test) {
+            if constexpr (kIsRtc6226) {
                 errno = ENOTTY;
                 return -1;
             }
@@ -475,6 +475,15 @@ private:
     uint32_t last_frequency_khz_ = 0;
 };
 
+using FakeV4l2QcomBackend = FakeV4l2BackendT<V4l2QcomBackend>;
+
+class FakeV4l2Rtc6226Backend : public FakeV4l2BackendT<V4l2Rtc6226Backend> {
+protected:
+    ssize_t read_device(int fd, void *buffer, size_t buffer_size, int fifo_index) override {
+        return fake_read_rtc_device(fd, buffer, buffer_size, fifo_index);
+    }
+};
+
 StartupConfig make_default_config() {
     StartupConfig cfg;
     cfg.frequency_khz = 101700;
@@ -488,8 +497,7 @@ StartupConfig make_default_config() {
 }
 
 TEST(V4l2QcomLifecycleTest, Rtc6226StartupDoesNotRequireQualcommRadioReady) {
-    FakeV4l2QcomBackend backend;
-    backend.rtc6226_device_for_test = true;
+    FakeV4l2Rtc6226Backend backend;
     backend.emit_ready_on_rx = false;
     const StartupConfig cfg = make_default_config();
 
@@ -504,8 +512,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupDoesNotRequireQualcommRadioReady) {
 }
 
 TEST(V4l2QcomLifecycleTest, Rtc6226StartupAcceptsZeroSignalBeforeFirstTune) {
-    FakeV4l2QcomBackend backend;
-    backend.rtc6226_device_for_test = true;
+    FakeV4l2Rtc6226Backend backend;
     backend.rmssi_signal = 0;
     const StartupConfig cfg = make_default_config();
 
@@ -519,8 +526,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupAcceptsZeroSignalBeforeFirstTune) {
 }
 
 TEST(V4l2QcomLifecycleTest, Rtc6226StartupContinuesWhenGetTunerIsUnsupported) {
-    FakeV4l2QcomBackend backend;
-    backend.rtc6226_device_for_test = true;
+    FakeV4l2Rtc6226Backend backend;
     backend.fail_get_tuner = true;
     const StartupConfig cfg = make_default_config();
 
@@ -534,8 +540,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupContinuesWhenGetTunerIsUnsupported) {
 }
 
 TEST(V4l2QcomLifecycleTest, Rtc6226StartupBoundsTransientGetTunerFailures) {
-    FakeV4l2QcomBackend backend;
-    backend.rtc6226_device_for_test = true;
+    FakeV4l2Rtc6226Backend backend;
     backend.get_tuner_failures_remaining = 20;
     backend.get_tuner_error = EIO;
     const StartupConfig cfg = make_default_config();
@@ -551,8 +556,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StartupBoundsTransientGetTunerFailures) {
 
 TEST(V4l2QcomLifecycleTest, Rtc6226EventFifoDeliversProgramServiceAndRadioText) {
     reset_ctl_server_state_for_test();
-    FakeV4l2QcomBackend backend;
-    backend.rtc6226_device_for_test = true;
+    FakeV4l2Rtc6226Backend backend;
     const StartupConfig cfg = make_default_config();
 
     ASSERT_TRUE(backend.init());
@@ -590,8 +594,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226EventFifoDeliversProgramServiceAndRadioText) 
 
 TEST(V4l2QcomLifecycleTest, Rtc6226StereoStatusIsPublishedOnlyWhenItChanges) {
     reset_ctl_server_state_for_test();
-    FakeV4l2QcomBackend backend;
-    backend.rtc6226_device_for_test = true;
+    FakeV4l2Rtc6226Backend backend;
     backend.tuner_rxsubchans = V4L2_TUNER_SUB_MONO | V4L2_TUNER_SUB_STEREO;
     const StartupConfig cfg = make_default_config();
 
@@ -650,8 +653,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226StereoStatusIsPublishedOnlyWhenItChanges) {
 }
 
 TEST(V4l2QcomLifecycleTest, Rtc6226EmptyMetadataFifoDoesNotBlockSubsequentEvents) {
-    FakeV4l2QcomBackend backend;
-    backend.rtc6226_device_for_test = true;
+    FakeV4l2Rtc6226Backend backend;
     const StartupConfig cfg = make_default_config();
 
     ASSERT_TRUE(backend.init());
@@ -669,8 +671,7 @@ TEST(V4l2QcomLifecycleTest, Rtc6226EmptyMetadataFifoDoesNotBlockSubsequentEvents
 }
 
 TEST(V4l2QcomLifecycleTest, Rtc6226BlockedEventReadStopsCleanly) {
-    FakeV4l2QcomBackend backend;
-    backend.rtc6226_device_for_test = true;
+    FakeV4l2Rtc6226Backend backend;
     const StartupConfig cfg = make_default_config();
 
     ASSERT_TRUE(backend.init());

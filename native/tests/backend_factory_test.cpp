@@ -10,12 +10,23 @@ TEST(BackendFactoryTest, AllowsQualcommV4l2FamilyNames) {
     EXPECT_TRUE(is_qualcomm_v4l2_driver_name("radio-tavarua"));
     EXPECT_TRUE(is_qualcomm_v4l2_driver_name("RADIO-IRIS\n"));
     EXPECT_TRUE(is_qualcomm_v4l2_driver_name("qcom-tavarua-fm"));
-    EXPECT_TRUE(is_qualcomm_v4l2_driver_name("rtc6226"));
-    EXPECT_TRUE(is_qualcomm_v4l2_driver_name("RTC6226 FM Radio\n"));
+    EXPECT_FALSE(is_qualcomm_v4l2_driver_name("rtc6226"));
 
     EXPECT_EQ(classify_backend_kind("radio-iris", true, false), BackendKind::kV4l2Qcom);
     EXPECT_EQ(classify_backend_kind("radio-tavarua", true, true), BackendKind::kV4l2Qcom);
-    EXPECT_EQ(classify_backend_kind("rtc6226", true, false), BackendKind::kV4l2Qcom);
+}
+
+TEST(BackendFactoryTest, AllowsRtc6226DriverNames) {
+    EXPECT_TRUE(is_rtc6226_driver_name("rtc6226"));
+    EXPECT_TRUE(is_rtc6226_driver_name("RTC6226 FM Radio\n"));
+    EXPECT_TRUE(is_rtc6226_driver_name("../../../../bus/i2c/drivers/rtc6226"));
+    EXPECT_FALSE(is_rtc6226_driver_name("radio-iris"));
+    EXPECT_FALSE(is_rtc6226_driver_name(""));
+
+    EXPECT_EQ(classify_backend_kind("rtc6226", true, false), BackendKind::kV4l2Rtc6226);
+    EXPECT_EQ(classify_backend_kind("rtc6226", true, true), BackendKind::kV4l2Rtc6226);
+    EXPECT_EQ(classify_backend_kind("rtc6226", false, false), BackendKind::kNone);
+    EXPECT_EQ(classify_backend_kind("rtc6226", false, true), BackendKind::kHelium);
 }
 
 TEST(BackendFactoryTest, AllowsSamsungS610DriverName) {
@@ -54,6 +65,7 @@ TEST(BackendFactoryTest, KeepsLegacyFallbackOnlyWhenSysfsNameIsAbsent) {
 
 TEST(BackendFactoryTest, FormatsProtocolBackendNames) {
     EXPECT_STREQ(backend_kind_name(BackendKind::kV4l2Qcom), "v4l2_qcom");
+    EXPECT_STREQ(backend_kind_name(BackendKind::kV4l2Rtc6226), "v4l2_rtc6226");
     EXPECT_STREQ(backend_kind_name(BackendKind::kV4l2Exynos), "v4l2_exynos");
     EXPECT_STREQ(backend_kind_name(BackendKind::kHelium), "hal_helium");
     EXPECT_STREQ(backend_kind_name(BackendKind::kNone), "none");

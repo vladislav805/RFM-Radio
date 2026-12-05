@@ -51,8 +51,8 @@ public final class TunerDriverDetector {
     }
 
     /**
-     * Allowlist check mirroring native detect_backend_kind(): Qualcomm-compatible
-     * V4L2 driver families ("iris", "tavarua", "rtc6226") are treated as compatible.
+     * Allowlist check mirroring native detect_backend_kind(): Qualcomm
+     * V4L2 driver families ("iris", "tavarua") are treated as compatible.
      */
     public static boolean isQualcommV4l2DriverName(final String name) {
         if (name == null) {
@@ -64,9 +64,16 @@ public final class TunerDriverDetector {
         }
         return (
                 normalized.contains("iris") ||
-                normalized.contains("tavarua") ||
-                normalized.contains("rtc6226")
+                normalized.contains("tavarua")
         );
+    }
+
+    /** Matches Richwave RTC6226 FM driver name ("rtc6226"), mirroring native. */
+    public static boolean isRtc6226DriverName(final String name) {
+        if (name == null) {
+            return false;
+        }
+        return name.trim().toLowerCase(Locale.US).contains("rtc6226");
     }
 
     /** Matches Samsung Exynos S610 FM driver name ("s610-radio"), mirroring native. */
@@ -88,6 +95,8 @@ public final class TunerDriverDetector {
         switch (backend.trim().toLowerCase(Locale.US)) {
             case "v4l2_qcom":
                 return TunerDriver.V4L2_QCOM;
+            case "v4l2_rtc6226":
+                return TunerDriver.V4L2_RTC6226;
             case "v4l2_exynos":
                 return TunerDriver.V4L2_EXYNOS;
             case "hal_helium":
@@ -137,6 +146,9 @@ public final class TunerDriverDetector {
             final boolean hasFmHeliumLibrary
     ) {
         if (v4l2DriverName != null) {
+            if (hasDevRadio0 && isRtc6226DriverName(v4l2DriverName)) {
+                return TunerDriver.V4L2_RTC6226;
+            }
             if (hasDevRadio0 && isQualcommV4l2DriverName(v4l2DriverName)) {
                 return TunerDriver.V4L2_QCOM;
             }

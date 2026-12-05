@@ -57,7 +57,10 @@ int main(int argc, char **argv) {
     const bool needs_shutdown_settle = (
             g_backend != nullptr &&
             !g_backend_shutdown &&
-            g_backend->kind() == BackendKind::kV4l2Qcom
+            (
+                    g_backend->kind() == BackendKind::kV4l2Qcom ||
+                    g_backend->kind() == BackendKind::kV4l2Rtc6226
+            )
     );
 
     shutdown_backend();
