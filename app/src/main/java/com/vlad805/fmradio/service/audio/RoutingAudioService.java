@@ -11,7 +11,6 @@ import android.media.AudioFormat;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioRecord;
-import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Environment;
 import android.os.SystemClock;
@@ -38,13 +37,8 @@ public class RoutingAudioService extends AudioService {
 	// Values from @hide Android API
 	private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
 	private static final String EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
-	private static final int SAMSUNG_FM_AUDIO_SOURCE = 11;
 	private static final int FM_ROUTE_SETTLE_TIMEOUT_MS = 300;
 	private static final int FM_ROUTE_POLL_INTERVAL_MS = 25;
-	private static final int[] S610_VOLUME_GAINS = {
-			0, 16, 23, 32, 45, 64, 90, 128, 181, 256, 362, 512, 724, 1024, 1447, 2047
-	};
-	private static final float S610_MAX_COMPENSATION_GAIN = 64.0f;
 
 	public interface RemoteVolumeHost {
 		void setRemoteVolumeProvider(VolumeProviderCompat provider);
@@ -56,9 +50,8 @@ public class RoutingAudioService extends AudioService {
 	private boolean mVolumeListenerRegistered = false;
 	private AudioOutput mOutput = AudioOutput.HEADPHONES;
 	private volatile RemoteVolumeHost mRemoteVolumeHost;
-	private volatile VolumeProviderCompat mExynosRecordingVolumeProvider;
 
-	/** Guards capture lifecycle and Exynos recording volume state without colliding with AudioService monitor. */
+	/** Guards capture lifecycle without colliding with AudioService monitor. */
 	private final Object mCaptureLock = new Object();
 
 	/** FM input capture kept alive while pre-roll or on-demand recording is active. */
@@ -259,34 +252,21 @@ public class RoutingAudioService extends AudioService {
 				.setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
 				.build();
 
-		final SamsungS610Audio exynosPolicy = mPolicy instanceof SamsungS610Audio
-				? (SamsungS610Audio) mPolicy
-				: null;
-		final boolean isExynos = exynosPolicy != null;
-		if (isExynos && mAudioManager != null) {
-			// Intentionally spelled "fmradio_recoding" (without 'r') to match Samsung's audio HAL key.
-			mAudioManager.setParameters("fmradio_recoding=on");
-		}
+		mPolicy.beforeCaptureStart();
 
-		final AudioRecord audioRecord = createFmAudioRecord(format, bufferSize * 2, fmTuner, pcmFormat, isExynos);
+		final AudioRecord audioRecord = createFmAudioRecord(format, bufferSize * 2, fmTuner, pcmFormat);
 		if (audioRecord == null) {
-			if (isExynos && mAudioManager != null) {
-				mAudioManager.setParameters("fmradio_recoding=off");
-			}
+			mPolicy.onCaptureStartFailed();
 			throw new RecordError("AudioRecord init failed");
 		}
 
 		mRecordingAudioRecord = audioRecord;
-		if (isExynos) {
-			startExynosRecordingVolumeSession(exynosPolicy);
-		}
+		mPolicy.onCaptureStarted(mRemoteVolumeHost);
 
 		// AudioRecord is created with bufferSize * 2 bytes; each PCM_16BIT sample is 2 bytes,
 		// so its internal ringbuffer holds bufferSize * 2 / 2 = bufferSize shorts.
 		final int recordBufferShorts = (bufferSize * 2) / 2;
-		final ExynosGainCompensationTracker gainTracker = exynosPolicy != null
-				? new ExynosGainCompensationTracker(recordBufferShorts, exynosPolicy.getAppliedVolume())
-				: null;
+		final RoutedAudioPolicy.CapturePcmProcessor pcmProcessor = mPolicy.createCapturePcmProcessor(recordBufferShorts);
 
 		mRecordingThread = new Thread(() -> {
 			final short[] buffer = new short[bufferSize / 2];
@@ -305,12 +285,8 @@ public class RoutingAudioService extends AudioService {
 							}
 							break;
 						}
-						if (exynosPolicy != null && gainTracker != null) {
-							final int gainIndex = gainTracker.nextEffectiveVolume(
-									exynosPolicy.getAppliedVolume(),
-									read
-							);
-							compensateExynosVolume(buffer, read, gainIndex);
+						if (pcmProcessor != null) {
+							pcmProcessor.process(buffer, read);
 						}
 						mPcmSession.append(buffer, read);
 					} else if (read == AudioRecord.ERROR_DEAD_OBJECT) {
@@ -335,12 +311,7 @@ public class RoutingAudioService extends AudioService {
 							mPcmRecorder = null;
 							mCaptureStartedForRecording = false;
 						}
-						if (exynosPolicy != null) {
-							releaseExynosRecordingVolumeSession(exynosPolicy);
-							if (mAudioManager != null) {
-								mAudioManager.setParameters("fmradio_recoding=off");
-							}
-						}
+						mPolicy.onCaptureStopped(mRemoteVolumeHost);
 					}
 				}
 				if (ownsAudioRecord) {
@@ -433,107 +404,9 @@ public class RoutingAudioService extends AudioService {
 		}
 		audioRecord.release();
 		synchronized (mCaptureLock) {
-			if (mRecordingAudioRecord == null && mPolicy instanceof SamsungS610Audio) {
-				releaseExynosRecordingVolumeSession((SamsungS610Audio) mPolicy);
-				if (mAudioManager != null) {
-					mAudioManager.setParameters("fmradio_recoding=off");
-				}
+			if (mRecordingAudioRecord == null) {
+				mPolicy.onCaptureStopped(mRemoteVolumeHost);
 			}
-		}
-	}
-
-	private void startExynosRecordingVolumeSession(final SamsungS610Audio exynosPolicy) {
-		synchronized (mCaptureLock) {
-			if (mAudioManager == null || mExynosRecordingVolumeProvider != null) {
-				return;
-			}
-			final int maxVolume = Math.max(1, mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-			final int currentVolume = Math.max(
-					0,
-					Math.min(maxVolume, mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
-			);
-			final VolumeProviderCompat provider = new VolumeProviderCompat(
-					VolumeProviderCompat.VOLUME_CONTROL_ABSOLUTE,
-					maxVolume,
-					currentVolume
-			) {
-				@Override
-				public void onAdjustVolume(final int direction) {
-					if (direction != 0) {
-						adjustExynosStreamVolume(direction);
-					}
-				}
-
-				@Override
-				public void onSetVolumeTo(final int volume) {
-					setExynosStreamVolume(volume);
-				}
-			};
-
-			mExynosRecordingVolumeProvider = provider;
-			exynosPolicy.setRecordingVolumeProvider(provider);
-			final RemoteVolumeHost host = mRemoteVolumeHost;
-			if (host != null) {
-				host.setRemoteVolumeProvider(provider);
-			}
-		}
-	}
-
-	private void releaseExynosRecordingVolumeSession(final SamsungS610Audio exynosPolicy) {
-		synchronized (mCaptureLock) {
-			final boolean hadProvider = mExynosRecordingVolumeProvider != null;
-			mExynosRecordingVolumeProvider = null;
-			exynosPolicy.setRecordingVolumeProvider(null);
-			if (hadProvider) {
-				final RemoteVolumeHost host = mRemoteVolumeHost;
-				if (host != null) {
-					host.setRemoteVolumeProvider(null);
-				}
-			}
-		}
-	}
-
-	static int computeAdjustedStreamVolume(
-			final int currentVolume,
-			final int maxVolume,
-			final int direction
-	) {
-		final int step;
-		if (direction == AudioManager.ADJUST_RAISE) {
-			step = 1;
-		} else if (direction == AudioManager.ADJUST_LOWER) {
-			step = -1;
-		} else if (direction == AudioManager.ADJUST_MUTE) {
-			return 0;
-		} else {
-			return Math.max(0, Math.min(maxVolume, currentVolume));
-		}
-		return Math.max(0, Math.min(maxVolume, currentVolume + step));
-	}
-
-	private void adjustExynosStreamVolume(final int direction) {
-		if (mAudioManager == null) {
-			return;
-		}
-		final int maxVolume = mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-		final int currentVolume = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
-		final int target = computeAdjustedStreamVolume(currentVolume, maxVolume, direction);
-		if (target != currentVolume) {
-			setExynosStreamVolume(target);
-		}
-	}
-
-	private void setExynosStreamVolume(final int volume) {
-		if (mAudioManager == null) {
-			return;
-		}
-		final int maxVolume = mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-		final int target = Math.max(0, Math.min(maxVolume, volume));
-		Log.d(TAG, "setExynosStreamVolume: setting STREAM_MUSIC=" + target + "/" + maxVolume);
-		mAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI);
-		final VolumeProviderCompat provider = mExynosRecordingVolumeProvider;
-		if (provider != null) {
-			provider.setCurrentVolume(target);
 		}
 	}
 
@@ -659,12 +532,9 @@ public class RoutingAudioService extends AudioService {
 			final AudioFormat format,
 			final int bufferBytes,
 			final AudioDeviceInfo fmTuner,
-			final PcmFormat pcmFormat,
-			final boolean isExynos
+			final PcmFormat pcmFormat
 	) {
-		final int[] sources = isExynos
-				? new int[]{SAMSUNG_FM_AUDIO_SOURCE, MediaRecorder.AudioSource.DEFAULT}
-				: new int[]{MediaRecorder.AudioSource.DEFAULT};
+		final int[] sources = mPolicy.getCaptureAudioSources();
 		final AudioRecord[] selected = new AudioRecord[1];
 		final CaptureCandidate winner = selectVerifiedFmCapture(
 				sources,
@@ -726,74 +596,6 @@ public class RoutingAudioService extends AudioService {
 				FM_ROUTE_POLL_INTERVAL_MS
 		);
 		return winner != null ? selected[0] : null;
-	}
-
-	/**
-	 * Tracks Exynos hardware volume transitions across buffered PCM reads.
-	 * When hardware gain drops (compensation increases), samples already sitting
-	 * in the AudioRecord ringbuffer were captured at the older higher gain and
-	 * must not receive the higher compensation multiplier until drained.
-	 */
-	static final class ExynosGainCompensationTracker {
-		private final int mRecordBufferShorts;
-		private int mCurrentVolume;
-		private int mConservativeVolume;
-		private int mDrainRemainingShorts;
-
-		ExynosGainCompensationTracker(final int recordBufferShorts, final int initialVolume) {
-			mRecordBufferShorts = Math.max(0, recordBufferShorts);
-			mCurrentVolume = initialVolume;
-			mConservativeVolume = initialVolume;
-			mDrainRemainingShorts = 0;
-		}
-
-		int nextEffectiveVolume(final int appliedVolume, final int readShorts) {
-			if (appliedVolume != mCurrentVolume) {
-				if (mCurrentVolume > 0 && appliedVolume > 0 && appliedVolume < mCurrentVolume) {
-					mConservativeVolume = Math.max(mConservativeVolume, mCurrentVolume);
-					mDrainRemainingShorts = mRecordBufferShorts;
-				} else {
-					mConservativeVolume = appliedVolume;
-					mDrainRemainingShorts = 0;
-				}
-				mCurrentVolume = appliedVolume;
-			}
-
-			if (mDrainRemainingShorts > 0) {
-				final int effective = Math.max(mConservativeVolume, mCurrentVolume);
-				mDrainRemainingShorts = Math.max(0, mDrainRemainingShorts - Math.max(0, readShorts));
-				return effective;
-			}
-			return mCurrentVolume;
-		}
-	}
-
-	static void compensateExynosVolume(final short[] buffer, final int length, final int volumeIndex) {
-		if (buffer == null || volumeIndex <= 0 || volumeIndex >= S610_VOLUME_GAINS.length - 1) {
-			return;
-		}
-		final int chipGain = S610_VOLUME_GAINS[volumeIndex];
-		if (chipGain <= 0) {
-			return;
-		}
-		final int fullScaleGain = S610_VOLUME_GAINS[S610_VOLUME_GAINS.length - 1];
-		final int maxScaledNumerator = Math.round(S610_MAX_COMPENSATION_GAIN * chipGain);
-		final int numerator = Math.min(fullScaleGain, maxScaledNumerator);
-		final int halfDenominator = chipGain / 2;
-		final int limit = Math.min(length, buffer.length);
-		for (int i = 0; i < limit; ++i) {
-			final int sample = buffer[i];
-			final int scaled = sample >= 0
-					? (sample * numerator + halfDenominator) / chipGain
-					: (sample * numerator - halfDenominator) / chipGain;
-			if (scaled > Short.MAX_VALUE) {
-				buffer[i] = Short.MAX_VALUE;
-			} else if (scaled < Short.MIN_VALUE) {
-				buffer[i] = Short.MIN_VALUE;
-			} else {
-				buffer[i] = (short) scaled;
-			}
-		}
 	}
 
 	private void ensureRecordingPermissions() throws RecordError {
