@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="rds_program_types">
+        <item></item>
+        <item>Wiadomości</item>
+        <item>Sprawy bieżące</item>
+        <item>Informacje</item>
+        <item>Sport</item>
+        <item>Edukacja</item>
+        <item>Teatr</item>
+        <item>Kultura</item>
+        <item>Nauka</item>
+        <item>Różne</item>
+        <item>Muzyka pop</item>
+        <item>Muzyka rock</item>
+        <item>Lekka muzyka</item>
+        <item>Lekka klasyka</item>
+        <item>Klasyka</item>
+        <item>Inna muzyka</item>
+        <item>Pogoda</item>
+        <item>Finanse</item>
+        <item>Dla dzieci</item>
+        <item>Społeczeństwo</item>
+        <item>Religia</item>
+        <item>Telefon do studia</item>
+        <item>Podróże</item>
+        <item>Rozrywka</item>
+        <item>Jazz</item>
+        <item>Country</item>
+        <item>Muzyka krajowa</item>
+        <item>Złote przeboje</item>
+        <item>Folk</item>
+        <item>Dokument</item>
+        <item>Test alarmu</item>
+        <item>Alarm</item>
+    </string-array>
+
+    <string-array name="rbds_program_types">
+        <item></item>
+        <item>Wiadomości</item>
+        <item>Informacje</item>
+        <item>Sport</item>
+        <item>Rozmowy</item>
+        <item>Rock</item>
+        <item>Klasyczny rock</item>
+        <item>Hity dla dorosłych</item>
+        <item>Soft rock</item>
+        <item>Top 40</item>
+        <item>Country</item>
+        <item>Złote przeboje</item>
+        <item>Spokojna</item>
+        <item>Nostalgia</item>
+        <item>Jazz</item>
+        <item>Klasyka</item>
+        <item>R&amp;B</item>
+        <item>Soft R&amp;B</item>
+        <item>Języki obce</item>
+        <item>Muzyka religijna</item>
+        <item>Audycje religijne</item>
+        <item>Osobowości</item>
+        <item>Publiczne</item>
+        <item>Studenckie</item>
+        <item>Rozmowy (hiszp.)</item>
+        <item>Muzyka latynoska</item>
+        <item>Hip-hop</item>
+        <item>Nieprzypisane</item>
+        <item>Nieprzypisane</item>
+        <item>Pogoda</item>
+        <item>Test alarmu</item>
+        <item>Alarm</item>
+    </string-array>
+</resources>

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="rds_program_types">
+        <item></item>
+        <item>Новости</item>
+        <item>События</item>
+        <item>Информация</item>
+        <item>Спорт</item>
+        <item>Образование</item>
+        <item>Театр</item>
+        <item>Культура</item>
+        <item>Наука</item>
+        <item>Разное</item>
+        <item>Поп-музыка</item>
+        <item>Рок-музыка</item>
+        <item>Лёгкая музыка</item>
+        <item>Лёгкая классика</item>
+        <item>Классика</item>
+        <item>Другая музыка</item>
+        <item>Погода</item>
+        <item>Финансы</item>
+        <item>Детям</item>
+        <item>Общество</item>
+        <item>Религия</item>
+        <item>Прямой эфир</item>
+        <item>Путешествия</item>
+        <item>Досуг</item>
+        <item>Джаз</item>
+        <item>Кантри</item>
+        <item>Отечественная</item>
+        <item>Ретро</item>
+        <item>Фолк</item>
+        <item>Документальное</item>
+        <item>Тест тревоги</item>
+        <item>Тревога</item>
+    </string-array>
+
+    <string-array name="rbds_program_types">
+        <item></item>
+        <item>Новости</item>
+        <item>Информация</item>
+        <item>Спорт</item>
+        <item>Разговорное</item>
+        <item>Рок</item>
+        <item>Классический рок</item>
+        <item>Хиты для взрослых</item>
+        <item>Софт-рок</item>
+        <item>Топ-40</item>
+        <item>Кантри</item>
+        <item>Ретро</item>
+        <item>Спокойная</item>
+        <item>Ностальгия</item>
+        <item>Джаз</item>
+        <item>Классика</item>
+        <item>R&amp;B</item>
+        <item>Софт R&amp;B</item>
+        <item>Иностранное</item>
+        <item>Религ. музыка</item>
+        <item>Религ. передачи</item>
+        <item>Авторское</item>
+        <item>Общественное</item>
+        <item>Студенческое</item>
+        <item>Испан. разговор.</item>
+        <item>Латино</item>
+        <item>Хип-хоп</item>
+        <item>Не назначено</item>
+        <item>Не назначено</item>
+        <item>Погода</item>
+        <item>Тест ЧС</item>
+        <item>ЧС</item>
+    </string-array>
+</resources>

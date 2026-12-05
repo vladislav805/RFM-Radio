@@ -307,7 +307,7 @@ public final class RadioUIView {
 		}
 
 		final int region = mStorage.getRegion();
-		final String ptyName = UtilsLocalization.getProgramType(pty, region);
+		final String ptyName = UtilsLocalization.getProgramType(getContext(), pty, region);
 		mLastPtyText = (ptyName == null || ptyName.trim().isEmpty()) ? placeholder : ptyName;
 
 		if (!mStatusShown) {

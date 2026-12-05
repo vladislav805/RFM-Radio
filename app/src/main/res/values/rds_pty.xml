@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="rds_program_types">
+        <item></item>
+        <item>News</item>
+        <item>Affairs</item>
+        <item>Information</item>
+        <item>Sport</item>
+        <item>Education</item>
+        <item>Drama</item>
+        <item>Culture</item>
+        <item>Science</item>
+        <item>Varied</item>
+        <item>Pop</item>
+        <item>Rock</item>
+        <item>Easy</item>
+        <item>Light Classic</item>
+        <item>Classical</item>
+        <item>Other Music</item>
+        <item>Weather</item>
+        <item>Finance</item>
+        <item>Children</item>
+        <item>Social</item>
+        <item>Religion</item>
+        <item>Phone-in</item>
+        <item>Travel</item>
+        <item>Leisure</item>
+        <item>Jazz</item>
+        <item>Country</item>
+        <item>National</item>
+        <item>Oldies</item>
+        <item>Folk</item>
+        <item>Documentary</item>
+        <item>Alarm Test</item>
+        <item>Alarm</item>
+    </string-array>
+
+    <string-array name="rbds_program_types">
+        <item></item>
+        <item>News</item>
+        <item>Information</item>
+        <item>Sports</item>
+        <item>Talk</item>
+        <item>Rock</item>
+        <item>Classic Rock</item>
+        <item>Adult Hits</item>
+        <item>Soft Rock</item>
+        <item>Top 40</item>
+        <item>Country</item>
+        <item>Oldies</item>
+        <item>Soft</item>
+        <item>Nostalgia</item>
+        <item>Jazz</item>
+        <item>Classical</item>
+        <item>R&amp;B</item>
+        <item>Soft R&amp;B</item>
+        <item>Foreign</item>
+        <item>Relig. Music</item>
+        <item>Relig. Talk</item>
+        <item>Personality</item>
+        <item>Public</item>
+        <item>College</item>
+        <item>Spanish Talk</item>
+        <item>Latin</item>
+        <item>Hip Hop</item>
+        <item>Unassigned</item>
+        <item>Unassigned</item>
+        <item>Weather</item>
+        <item>Emerg. Test</item>
+        <item>Emergency</item>
+    </string-array>
+</resources>
