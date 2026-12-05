@@ -20,6 +20,7 @@
 #include "backend/v4l2_qcom/v4l2_qcom_backend.h"
 #include "backend/v4l2_rtc6226/v4l2_rtc6226_backend.h"
 #include "ctl_server.h"
+#include "region_profile.h"
 
 namespace {
 
@@ -192,6 +193,25 @@ public:
         return last_frequency_khz_;
     }
 
+    uint32_t last_tuner_rangelow_khz() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return last_tuner_rangelow_khz_;
+    }
+
+    uint32_t last_tuner_rangehigh_khz() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return last_tuner_rangehigh_khz_;
+    }
+
+    std::optional<int32_t> last_ctrl_value(uint32_t ctrl_id) const {
+        std::lock_guard<std::mutex> lock(mu_);
+        const auto it = ctrl_values_.find(ctrl_id);
+        if (it == ctrl_values_.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
+
     bool event_thread_started() const {
         return this->is_event_thread_started();
     }
@@ -312,6 +332,7 @@ protected:
                 errno = EBADF;
                 return -1;
             }
+            ctrl_values_[ctrl->id] = ctrl->value;
             if (ctrl->id == static_cast<uint32_t>(kV4l2CtrlState)) {
                 if (ctrl->value == RX && emit_ready_on_rx && !kIsRtc6226) {
                     events_.push_back(kEvtRadioReady);
@@ -344,6 +365,7 @@ protected:
         }
 
         if (request == VIDIOC_S_TUNER) {
+            const auto *tuner = static_cast<const struct v4l2_tuner *>(arg);
             std::unique_lock<std::mutex> lock(mu_);
             if (!device_open_ || fd != active_fd_) {
                 errno = EBADF;
@@ -362,6 +384,8 @@ protected:
                 errno = EINVAL;
                 return -1;
             }
+            last_tuner_rangelow_khz_ = this->freq_to_khz(tuner->rangelow);
+            last_tuner_rangehigh_khz_ = this->freq_to_khz(tuner->rangehigh);
             return 0;
         }
 
@@ -473,6 +497,9 @@ private:
     int get_tuner_ioctl_calls_ = 0;
     int sleep_10ms_calls_ = 0;
     uint32_t last_frequency_khz_ = 0;
+    uint32_t last_tuner_rangelow_khz_ = 0;
+    uint32_t last_tuner_rangehigh_khz_ = 0;
+    std::map<uint32_t, int32_t> ctrl_values_;
 };
 
 using FakeV4l2QcomBackend = FakeV4l2BackendT<V4l2QcomBackend>;
@@ -1135,6 +1162,70 @@ TEST(V4l2QcomLifecycleTest, OpenFailureHardFails) {
     EXPECT_STREQ(backend.last_error(), "ERR_FAILED");
     EXPECT_FALSE(backend.enable(cfg));
     EXPECT_STREQ(backend.last_error(), "ERR_FAILED");
+}
+
+TEST(V4l2QcomLifecycleTest, RegionProfileDrivesTunerLimitsAndScanStart) {
+    const StartupRegion regions[] = {
+            StartupRegion::kEurope,
+            StartupRegion::kUnitedStates,
+            StartupRegion::kJapan,
+            StartupRegion::kJapanWide,
+    };
+
+    for (const StartupRegion region : regions) {
+        FakeV4l2QcomBackend backend;
+        const StartupConfig cfg = make_default_config();
+
+        ASSERT_TRUE(backend.init());
+        ASSERT_TRUE(backend.enable(cfg));
+
+        const RegionProfile &profile = get_region_profile(region);
+        ASSERT_TRUE(backend.set_region(region));
+        EXPECT_EQ(backend.last_tuner_rangelow_khz(), profile.lower_frequency_khz);
+        EXPECT_EQ(backend.last_tuner_rangehigh_khz(), profile.upper_frequency_khz);
+        EXPECT_EQ(
+                backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlRegion)),
+                std::optional<int32_t>(profile.legacy_band)
+        );
+        EXPECT_EQ(
+                backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlEmphasis)),
+                std::optional<int32_t>(profile.emphasis)
+        );
+        EXPECT_EQ(
+                backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlRdsStandard)),
+                std::optional<int32_t>(profile.rds_standard)
+        );
+
+        ASSERT_TRUE(backend.search());
+        EXPECT_EQ(backend.last_frequency_khz(), profile.lower_frequency_khz);
+
+        backend.shutdown();
+    }
+}
+
+TEST(V4l2QcomLifecycleTest, Rtc6226RegionProfileDrivesTunerLimitsAndStereoFallback) {
+    FakeV4l2Rtc6226Backend backend;
+    const StartupConfig cfg = make_default_config();
+
+    ASSERT_TRUE(backend.init());
+    ASSERT_TRUE(backend.enable(cfg));
+
+    const RegionProfile &japan = get_region_profile(StartupRegion::kJapan);
+    ASSERT_TRUE(backend.set_region(StartupRegion::kJapan));
+    EXPECT_EQ(backend.last_tuner_rangelow_khz(), japan.lower_frequency_khz);
+    EXPECT_EQ(backend.last_tuner_rangehigh_khz(), japan.upper_frequency_khz);
+
+    // When VIDIOC_G_TUNER fails during stereo change, RTC6226 restores bounds from RegionProfile.
+    backend.fail_get_tuner = true;
+    ASSERT_TRUE(backend.set_stereo(false));
+    EXPECT_EQ(backend.last_tuner_rangelow_khz(), japan.lower_frequency_khz);
+    EXPECT_EQ(backend.last_tuner_rangehigh_khz(), japan.upper_frequency_khz);
+
+    ASSERT_TRUE(backend.search());
+    EXPECT_EQ(backend.last_frequency_khz(), japan.lower_frequency_khz);
+    ASSERT_TRUE(backend.cancel_search());
+
+    backend.shutdown();
 }
 
 } // namespace

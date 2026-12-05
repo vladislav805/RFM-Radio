@@ -28,7 +28,7 @@ protected:
 
     bool should_use_direct_transport_on_open() override;
     bool wait_for_power_on_ready() override;
-    bool receiver_set_band(radio_band_t band) override;
+    bool receiver_set_band(StartupRegion region) override;
     bool receiver_get_rmssi(int *rmssi) override;
     bool receiver_set_stereo_mode(stereo_t mode) override;
     int32_t read_buffer(uint8_t *buf, uint32_t buffer_size, int index) override;

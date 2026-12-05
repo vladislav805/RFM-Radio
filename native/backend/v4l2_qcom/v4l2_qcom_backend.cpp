@@ -90,30 +90,6 @@ bool has_fm_patch_downloader() {
     return false;
 }
 
-// Fills lower and upper frequency boundaries for a radio band.
-void make_frequency_limit_by_band(radio_band_t band, band_limit_freq *limits) {
-    switch (band) {
-        case FM_RX_JAPAN_STANDARD: {
-            limits->lower_limit = 76000;
-            limits->upper_limit = 95000;
-            break;
-        }
-
-        case FM_RX_JAPAN_WIDE: {
-            limits->lower_limit = 76000;
-            limits->upper_limit = 108000;
-            break;
-        }
-
-        case FM_RX_US_EUROPE:
-        default: {
-            limits->lower_limit = 87500;
-            limits->upper_limit = 108000;
-            break;
-        }
-    }
-}
-
 }  // namespace
 
 V4l2BootstrapMode classify_v4l2_bootstrap_mode(
@@ -148,7 +124,6 @@ V4l2QcomBackend::V4l2QcomBackend(const Logger &logger) : V4l2BackendBase(logger)
     fm_storage_.mute_mode = FM_RX_NO_MUTE;
     fm_storage_.stereo_type = FM_RX_STEREO;
     fm_storage_.space_type = FM_RX_SPACE_100KHZ;
-    fm_storage_.band_type = FM_RX_US_EUROPE;
     fm_storage_.state = OFF;
     fm_storage_.rds.program_id = 0;
     fm_storage_.rds.program_type = 0;
@@ -158,10 +133,6 @@ V4l2QcomBackend::V4l2QcomBackend(const Logger &logger) : V4l2BackendBase(logger)
 
 V4l2QcomBackend::~V4l2QcomBackend() {
     shutdown();
-}
-
-void V4l2QcomBackend::fill_band_limits(radio_band_t band, band_limit_freq *limits) {
-    make_frequency_limit_by_band(band, limits);
 }
 
 bool V4l2QcomBackend::should_use_direct_transport_on_open() {
@@ -246,7 +217,7 @@ bool V4l2QcomBackend::enable(const StartupConfig &config) {
     }
 
     if (!set_status(
-            receiver_set_band(static_cast<radio_band_t>(profile.legacy_band)),
+            receiver_set_band(config.region),
             kErrCantSetRegion
     ) || !set_stereo(config.stereo)) {
         return rollback_enable();
@@ -374,7 +345,7 @@ bool V4l2QcomBackend::set_region(StartupRegion region) {
             profile.rds_standard);
 
     if (!set_status(
-            receiver_set_band(static_cast<radio_band_t>(profile.legacy_band)),
+            receiver_set_band(region),
             kErrCantSetRegion
     )) {
         return false;
@@ -544,16 +515,16 @@ bool V4l2QcomBackend::receiver_set_rds_state(bool enable) {
 }
 
 // Sets radio band limits and region control.
-bool V4l2QcomBackend::receiver_set_band(radio_band_t band) {
-    band_limit_freq limits = {};
-    make_frequency_limit_by_band(band, &limits);
+bool V4l2QcomBackend::receiver_set_band(StartupRegion region) {
+    const RegionProfile &profile = get_region_profile(region);
+    const auto band = static_cast<radio_band_t>(profile.legacy_band);
 
     // Tavarua/Iris use this private control to select their hardware region.
     struct v4l2_tuner tuner = {
             .index = 0,
             .type = V4L2_TUNER_RADIO,
-            .rangelow = khz_to_freq(limits.lower_limit),
-            .rangehigh = khz_to_freq(limits.upper_limit),
+            .rangelow = khz_to_freq(profile.lower_frequency_khz),
+            .rangehigh = khz_to_freq(profile.upper_frequency_khz),
             .signal = 0,
     };
 
@@ -562,7 +533,7 @@ bool V4l2QcomBackend::receiver_set_band(radio_band_t band) {
     }
 
     if (set_v4l2_ctrl(kV4l2CtrlRegion, band)) {
-        fm_storage_.band_type = band;
+        current_region_ = region;
         return true;
     }
 
@@ -1202,11 +1173,10 @@ bool V4l2QcomBackend::command_start_scan() {
         return false;
     }
 
-    band_limit_freq limits = {};
-    make_frequency_limit_by_band(fm_storage_.band_type, &limits);
-    log("search", "scan start frequency_khz=%d", limits.lower_limit);
+    const RegionProfile &profile = get_region_profile(current_region_);
+    log("search", "scan start frequency_khz=%u", profile.lower_frequency_khz);
 
-    if (!command_tune_frequency(limits.lower_limit)) {
+    if (!command_tune_frequency(profile.lower_frequency_khz)) {
         std::lock_guard<std::mutex> lock(state_lock_);
         legacy_scan_.start_failed();
         return false;

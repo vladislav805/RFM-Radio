@@ -82,11 +82,6 @@ typedef enum {
 	FM_RX_NO_RDS_SYSTEM = 0x2
 } rds_system_t;
 
-typedef struct {
-	uint32 lower_limit;
-	uint32 upper_limit;
-} band_limit_freq;
-
 typedef enum {
 	FM_RDS_NOT_SYNCED = 0x0,
 	FM_RDS_SYNCED = 0x1
@@ -185,7 +180,6 @@ typedef struct {
     mute_t mute_mode;
     stereo_t stereo_type;
     channel_space_t space_type;
-    radio_band_t band_type;
     fm_tuner_state state;
     fm_rds_storage rds;
     fm_available_t avail;

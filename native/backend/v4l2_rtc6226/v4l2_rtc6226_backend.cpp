@@ -1,5 +1,6 @@
 #include "v4l2_rtc6226_backend.h"
 #include "../../ctl_server.h"
+#include "../../region_profile.h"
 #include "../../rmssi.h"
 
 #include <cstdio>
@@ -111,15 +112,14 @@ bool V4l2Rtc6226Backend::wait_for_power_on_ready() {
 }
 
 // Updates the RTC6226 band limits while preserving the configured audmode.
-bool V4l2Rtc6226Backend::receiver_set_band(radio_band_t band) {
-    band_limit_freq limits = {};
-    fill_band_limits(band, &limits);
+bool V4l2Rtc6226Backend::receiver_set_band(StartupRegion region) {
+    const RegionProfile &profile = get_region_profile(region);
 
     struct v4l2_tuner tuner = {
             .index = 0,
             .type = V4L2_TUNER_RADIO,
-            .rangelow = khz_to_freq(limits.lower_limit),
-            .rangehigh = khz_to_freq(limits.upper_limit),
+            .rangelow = khz_to_freq(profile.lower_frequency_khz),
+            .rangehigh = khz_to_freq(profile.upper_frequency_khz),
             .audmode = fm_storage_.stereo_type == FM_RX_STEREO
                     ? static_cast<uint32_t>(V4L2_TUNER_MODE_STEREO)
                     : static_cast<uint32_t>(V4L2_TUNER_MODE_MONO),
@@ -131,7 +131,7 @@ bool V4l2Rtc6226Backend::receiver_set_band(radio_band_t band) {
         return false;
     }
 
-    fm_storage_.band_type = band;
+    current_region_ = region;
     return true;
 }
 
@@ -191,10 +191,9 @@ bool V4l2Rtc6226Backend::receiver_set_stereo_mode(stereo_t mode) {
             tuner.rangelow == 0 ||
             tuner.rangehigh == 0
     ) {
-        band_limit_freq limits = {};
-        fill_band_limits(fm_storage_.band_type, &limits);
-        tuner.rangelow = khz_to_freq(limits.lower_limit);
-        tuner.rangehigh = khz_to_freq(limits.upper_limit);
+        const RegionProfile &profile = get_region_profile(current_region_);
+        tuner.rangelow = khz_to_freq(profile.lower_frequency_khz);
+        tuner.rangehigh = khz_to_freq(profile.upper_frequency_khz);
     }
 
     tuner.audmode = mode == FM_RX_STEREO

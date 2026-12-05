@@ -70,7 +70,7 @@ protected:
     // Extension points for V4L2/Tavarua-compatible subclasses (e.g., Richwave RTC6226).
     virtual bool should_use_direct_transport_on_open();
     virtual bool wait_for_power_on_ready();
-    virtual bool receiver_set_band(radio_band_t band);
+    virtual bool receiver_set_band(StartupRegion region);
     virtual bool receiver_get_rmssi(int *rmssi);
     virtual bool receiver_set_stereo_mode(stereo_t mode);
     virtual int32_t read_buffer(uint8_t *buf, uint32_t buffer_size, int index);
@@ -79,7 +79,6 @@ protected:
 
     bool can_request_signal_metric();
     bool command_publish_rmssi();
-    static void fill_band_limits(radio_band_t band, band_limit_freq *limits);
 
     // Reports whether an event thread handle is currently joinable.
     bool is_event_thread_started() const {
@@ -93,6 +92,7 @@ protected:
 
     std::atomic<bool> power_on_completed_{false};
     std::atomic<bool> thread_running_{false};
+    StartupRegion current_region_ = StartupRegion::kEurope;
     fm_current_storage fm_storage_{};
 
 private:
