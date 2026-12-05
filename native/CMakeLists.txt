@@ -53,6 +53,7 @@ if(RFM_NATIVE_TESTS)
         backend/v4l2_exynos/v4l2_exynos_backend.cpp
         backend/v4l2_exynos/s610_rds_decoder.cpp
         backend/hal_helium/hal_helium_backend.cpp
+        backend/hal_helium/hal_helium_callbacks.cpp
         hex_dump.cpp
         ctl_server.cpp
         command_router.cpp
@@ -95,6 +96,7 @@ add_executable(
     backend/v4l2_exynos/v4l2_exynos_backend.cpp
     backend/v4l2_exynos/s610_rds_decoder.cpp
     backend/hal_helium/hal_helium_backend.cpp
+    backend/hal_helium/hal_helium_callbacks.cpp
     hex_dump.cpp
     system.cpp
 )

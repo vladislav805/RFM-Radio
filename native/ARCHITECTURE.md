@@ -74,7 +74,7 @@ Android
 | `native/backend/v4l2_base/` | Abstract V4L2 base class (`V4l2BackendBase`) |
 | `native/backend/v4l2_qcom/` | Qualcomm V4L2 backend, Tavarua event processing and scan state |
 | `native/backend/v4l2_exynos/` | Samsung Exynos V4L2 backend, driver controls and `S610RdsDecoder` |
-| `native/backend/hal_helium/` | Qualcomm Helium backend (`hal_helium_backend.cpp`, `hal_helium_types.h`) |
+| `native/backend/hal_helium/` | Qualcomm Helium backend (`hal_helium_backend.cpp`, `hal_helium_callbacks.cpp`, `hal_helium_abi.h`, `hal_helium_types.h`) |
 | `native/ctl_server.cpp` | Standard-I/O command loop, process-liveness handling, and asynchronous event writer |
 | `native/ctl_json.cpp` | JSON serialization and state-patch deduplication |
 | `native/ctl_protocol.cpp` | Strict request-ID and command-line frame parser |
@@ -94,8 +94,10 @@ Android
 
 | Path | Responsibility |
 | --- | --- |
-| `native/backend/hal_helium/hal_helium_backend.cpp` | `HalHeliumBackend` `Backend` implementation, HAL loading, state, controls, callbacks, scan, RDS |
-| `native/backend/hal_helium/hal_helium_types.h` | Reconstructed binary ABI for `fm_helium.so` and Helium runtime state types |
+| `native/backend/hal_helium/hal_helium_backend.cpp` | `HalHeliumBackend` `Backend` implementation, HAL loading, state, controls, event handlers, scan, RDS |
+| `native/backend/hal_helium/hal_helium_callbacks.cpp` | Vendor `kCallbacks` table and static C callback trampolines |
+| `native/backend/hal_helium/hal_helium_abi.h` | Reconstructed binary ABI for `fm_helium.so` (`fm_hal_callbacks_t`, `fm_interface_t`, HCI payloads) |
+| `native/backend/hal_helium/hal_helium_types.h` | Helium internal runtime state types (`HeliumRuntimeState` and sub-structs) |
 
 ### Qualcomm V4L2 Layer
 
@@ -443,7 +445,7 @@ the table above. Treat changes to this mapping as hardware-sensitive.
 
 ### ABI and Initialization
 
-`native/backend/hal_helium/hal_helium_types.h` manually reconstructs Qualcomm's binary ABI:
+`native/backend/hal_helium/hal_helium_abi.h` manually reconstructs Qualcomm's binary ABI:
 
 - callback function signatures and callback-table order
 - `fm_interface_t`

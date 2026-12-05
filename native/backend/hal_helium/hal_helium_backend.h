@@ -139,6 +139,12 @@ private:
     static void fm_get_station_debug_param_cb(int value, int status);
     static void enable_slimbus_cb(int status);
     static void enable_softmute_cb(int status);
+    static void log_length_prefixed_payload(
+            const char *scope,
+            const char *name,
+            const char *payload,
+            int extra_len = 0
+    );
 
     static HalHeliumBackend *active_instance_;
     static const fm_hal_callbacks_t kCallbacks;

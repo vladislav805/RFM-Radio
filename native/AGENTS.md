@@ -19,7 +19,7 @@ main/cpp` builds the app’s MP3 and Opus recording encoders.
 | `backend/v4l2_qcom/` | Qualcomm V4L2 backend. `v4l2_qcom_events.cpp` handles the Tavarua event queue and reads the associated driver buffers. |
 | `backend/v4l2_rtc6226/` | Richwave RTC6226 V4L2 subclass (`V4l2Rtc6226Backend : public V4l2QcomBackend`) for standalone I2C startup, FIFO-indexed `read()` ABI, tuner range preservation, and `rxsubchans` stereo status (`BackendKind::kV4l2Rtc6226`, protocol token `v4l2_rtc6226`). |
 | `backend/v4l2_exynos/` | Samsung Exynos S610 V4L2 backend, driver controls and raw RDS block decoder (`s610_rds_decoder.cpp`) |
-| `backend/hal_helium/` | Qualcomm Helium backend (`hal_helium_backend.cpp`, `hal_helium_types.h`) |
+| `backend/hal_helium/` | Qualcomm Helium backend (`hal_helium_backend.cpp`, `hal_helium_callbacks.cpp`, `hal_helium_abi.h`, `hal_helium_types.h`) |
 | `backend/qcom_fm_controls.h` | Shared Qualcomm V4L2 control IDs |
 | `hex_dump.cpp` / `.h` | Shared hex dump string formatting utility |
 | `ctl_server.cpp` | stdio command loop, async event writer, state cache |
