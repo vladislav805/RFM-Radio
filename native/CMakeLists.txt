@@ -22,6 +22,30 @@ elseif(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8-a")
 endif()
 
+set(FMBIN_COMMON_SOURCES
+    command_router.cpp
+    ctl_server.cpp
+    ctl_json.cpp
+    ctl_protocol.cpp
+    startup_config.cpp
+    region_profile.cpp
+    scan_result.cpp
+    rds_parser.cpp
+    rt_plus_context.cpp
+    periodic_deadline.cpp
+    backend_factory.cpp
+    backend/v4l2_qcom/v4l2_qcom_backend.cpp
+    backend/v4l2_qcom/v4l2_qcom_events.cpp
+    backend/v4l2_qcom/v4l2_scan_state.cpp
+    backend/v4l2_rtc6226/v4l2_rtc6226_backend.cpp
+    backend/v4l2_exynos/v4l2_exynos_backend.cpp
+    backend/v4l2_exynos/s610_rds_decoder.cpp
+    backend/hal_helium/hal_helium_backend.cpp
+    backend/hal_helium/hal_helium_callbacks.cpp
+    hex_dump.cpp
+    system.cpp
+)
+
 if(RFM_NATIVE_TESTS)
     find_package(GTest REQUIRED)
     enable_testing()
@@ -46,27 +70,7 @@ if(RFM_NATIVE_TESTS)
         tests/hal_shutdown_test.cpp
         tests/hal_metric_test.cpp
         tests/backend_factory_test.cpp
-        backend_factory.cpp
-        backend/v4l2_qcom/v4l2_qcom_backend.cpp
-        backend/v4l2_qcom/v4l2_qcom_events.cpp
-        backend/v4l2_rtc6226/v4l2_rtc6226_backend.cpp
-        backend/v4l2_exynos/v4l2_exynos_backend.cpp
-        backend/v4l2_exynos/s610_rds_decoder.cpp
-        backend/hal_helium/hal_helium_backend.cpp
-        backend/hal_helium/hal_helium_callbacks.cpp
-        hex_dump.cpp
-        ctl_server.cpp
-        command_router.cpp
-        rds_parser.cpp
-        rt_plus_context.cpp
-        ctl_json.cpp
-        startup_config.cpp
-        region_profile.cpp
-        scan_result.cpp
-        backend/v4l2_qcom/v4l2_scan_state.cpp
-        periodic_deadline.cpp
-        ctl_protocol.cpp
-        system.cpp
+        ${FMBIN_COMMON_SOURCES}
     )
     target_include_directories(rfm_native_tests PRIVATE .)
     target_link_libraries(rfm_native_tests GTest::gtest_main)
@@ -78,27 +82,7 @@ endif()
 add_executable(
     fmbin
     main.cpp
-    command_router.cpp
-    ctl_server.cpp
-    ctl_json.cpp
-    ctl_protocol.cpp
-    startup_config.cpp
-    region_profile.cpp
-    scan_result.cpp
-    rds_parser.cpp
-    rt_plus_context.cpp
-    periodic_deadline.cpp
-    backend_factory.cpp
-    backend/v4l2_qcom/v4l2_qcom_backend.cpp
-    backend/v4l2_qcom/v4l2_qcom_events.cpp
-    backend/v4l2_qcom/v4l2_scan_state.cpp
-    backend/v4l2_rtc6226/v4l2_rtc6226_backend.cpp
-    backend/v4l2_exynos/v4l2_exynos_backend.cpp
-    backend/v4l2_exynos/s610_rds_decoder.cpp
-    backend/hal_helium/hal_helium_backend.cpp
-    backend/hal_helium/hal_helium_callbacks.cpp
-    hex_dump.cpp
-    system.cpp
+    ${FMBIN_COMMON_SOURCES}
 )
 
 target_include_directories(
