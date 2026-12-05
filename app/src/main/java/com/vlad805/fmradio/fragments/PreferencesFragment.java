@@ -16,7 +16,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
+import androidx.core.os.LocaleListCompat;
 import androidx.preference.EditTextPreference;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
@@ -55,6 +57,8 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	private static final int REQUEST_RECORD_AUDIO_FOR_PRE_ROLL = 1001;
 	private static final String KEY_ABOUT = "pref_about";
 	private static final String KEY_INFO_VERSION = "pref_info_version";
+	private static final String KEY_APP_LANGUAGE = "app_language";
+	private static final String LANGUAGE_SYSTEM = "system";
 
 	private ProgressDialog mProgress;
 
@@ -94,6 +98,17 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 				final CharSequence title = getPreferenceScreen() != null ? getPreferenceScreen().getTitle() : null;
 				ab.setTitle(title != null && title.length() > 0 ? title : getString(R.string.pref_activity_title));
 			}
+		}
+	}
+
+	@Override
+	public void onResume() {
+		super.onResume();
+
+		final ListPreference language = findPreference(KEY_APP_LANGUAGE);
+
+		if (language != null) {
+			language.setValue(resolveCurrentLanguageValue(language));
 		}
 	}
 
@@ -255,6 +270,22 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			});
 		}
 
+		final ListPreference language = findPreference(KEY_APP_LANGUAGE);
+
+		if (language != null) {
+			language.setValue(resolveCurrentLanguageValue(language));
+			language.setOnPreferenceChangeListener((preference, newValue) -> {
+				final String raw = newValue instanceof String ? (String) newValue : LANGUAGE_SYSTEM;
+				final LocaleListCompat target = LANGUAGE_SYSTEM.equals(raw)
+						? LocaleListCompat.getEmptyLocaleList()
+						: LocaleListCompat.forLanguageTags(raw);
+
+				AppCompatDelegate.setApplicationLocales(target);
+
+				return true;
+			});
+		}
+
 		final Preference about = findPreference(KEY_ABOUT);
 		if (about != null) {
 			about.setOnPreferenceClickListener(this);
@@ -271,6 +302,31 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			));
 			version.setOnPreferenceClickListener(this);
 		}
+	}
+
+	private static String resolveCurrentLanguageValue(@NonNull final ListPreference preference) {
+		final LocaleListCompat locales = AppCompatDelegate.getApplicationLocales();
+		if (locales.isEmpty()) {
+			return LANGUAGE_SYSTEM;
+		}
+
+		final Locale primary = locales.get(0);
+		if (primary == null) {
+			return LANGUAGE_SYSTEM;
+		}
+
+		final String tag = primary.getLanguage();
+		final CharSequence[] values = preference.getEntryValues();
+
+		if (values != null) {
+			for (final CharSequence entry : values) {
+				if (tag.equalsIgnoreCase(entry.toString())) {
+					return entry.toString();
+				}
+			}
+		}
+
+		return LANGUAGE_SYSTEM;
 	}
 
 	private void disableUnsupportedPreference(@Nullable final Preference preference) {

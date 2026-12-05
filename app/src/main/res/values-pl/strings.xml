@@ -195,6 +195,8 @@
     <string name="pref_app_theme_system">Systemowy</string>
     <string name="pref_app_theme_light">Jasny</string>
     <string name="pref_app_theme_dark">Ciemny</string>
+    <string name="pref_app_language">Język</string>
+    <string name="pref_app_language_system">Systemowy</string>
     <string name="recordings_title">Nagrania</string>
     <string name="recordings_empty">Nie znaleziono nagrań</string>
     <string name="recordings_root_label">RFM-Recordings</string>

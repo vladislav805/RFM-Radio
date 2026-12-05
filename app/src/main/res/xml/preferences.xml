@@ -175,6 +175,17 @@
             app:title="@string/pref_app_theme"
             app:useSimpleSummaryProvider="true" />
 
+        <ListPreference
+            app:defaultValue="system"
+            app:dialogTitle="@string/pref_app_language"
+            app:entries="@array/pref_app_language_entries"
+            app:entryValues="@array/pref_app_language_values"
+            app:icon="@drawable/ic_language"
+            app:key="app_language"
+            app:persistent="false"
+            app:title="@string/pref_app_language"
+            app:useSimpleSummaryProvider="true" />
+
     </PreferenceScreen>
 
     <PreferenceScreen

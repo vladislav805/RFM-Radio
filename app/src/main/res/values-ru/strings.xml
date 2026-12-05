@@ -195,6 +195,8 @@
     <string name="pref_app_theme_system">Как в системе</string>
     <string name="pref_app_theme_light">Светлая</string>
     <string name="pref_app_theme_dark">Тёмная</string>
+    <string name="pref_app_language">Язык</string>
+    <string name="pref_app_language_system">Как в системе</string>
     <string name="recordings_title">Записи</string>
     <string name="recordings_empty">Записи не найдены</string>
     <string name="recordings_root_label">RFM-Recordings</string>
