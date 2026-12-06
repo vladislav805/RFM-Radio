@@ -57,6 +57,8 @@ import com.vlad805.fmradio.helper.ProgressDialog;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.preferences.BandUtils;
 import com.vlad805.fmradio.preferences.DescriptionPreference;
+import com.vlad805.fmradio.preferences.RecordingPathInfoPreference;
+import com.vlad805.fmradio.service.recording.RecordingStorage;
 
 import org.json.JSONObject;
 
@@ -75,6 +77,8 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	private static final String KEY_INFO_VERSION = "pref_info_version";
 	private static final String KEY_APP_LANGUAGE = "app_language";
 	private static final String LANGUAGE_SYSTEM = "system";
+	private static final String KEY_RECORDING_PATH_DESCRIPTION = "recording_path_description";
+	private static final int PREVIEW_FREQUENCY_KHZ = 103400;
 
 	private ProgressDialog mProgress;
 
@@ -365,10 +369,54 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	}
 
 	private void configureInteractivePreferences(final TunerDriver driver) {
-		for (final String key : new String[]{Storage.Key.RECORDING_DIRECTORY, Storage.Key.RECORDING_FILENAME}) {
-			final EditTextPreference textPref = findPreference(key);
+		final RecordingPathInfoPreference recordingPathInfo = findPreference(KEY_RECORDING_PATH_DESCRIPTION);
+		final EditTextPreference recordingDirectory = findPreference(Storage.Key.RECORDING_DIRECTORY);
+		final EditTextPreference recordingFilename = findPreference(Storage.Key.RECORDING_FILENAME);
+		final ListPreference recordingFormat = findPreference(Storage.Key.RECORDING_FORMAT);
+
+		for (final EditTextPreference textPref : new EditTextPreference[]{recordingDirectory, recordingFilename}) {
 			if (textPref != null) {
 				textPref.setOnBindEditTextListener(editText -> editText.setInputType(InputType.TYPE_CLASS_TEXT));
+			}
+		}
+
+		if (recordingPathInfo != null) {
+			updateRecordingPathPreview(recordingPathInfo, null, null, null);
+			if (recordingDirectory != null) {
+				recordingDirectory.setOnPreferenceChangeListener((preference, newValue) -> {
+					updateRecordingPathPreview(
+							recordingPathInfo,
+							newValue instanceof String ? (String) newValue : null,
+							null,
+							null
+					);
+					return true;
+				});
+			}
+			if (recordingFilename != null) {
+				recordingFilename.setOnPreferenceChangeListener((preference, newValue) -> {
+					updateRecordingPathPreview(
+							recordingPathInfo,
+							null,
+							newValue instanceof String ? (String) newValue : null,
+							null
+					);
+					return true;
+				});
+			}
+			if (recordingFormat != null) {
+				recordingFormat.setOnPreferenceChangeListener((preference, newValue) -> {
+					Integer parsedFormat = null;
+					if (newValue instanceof String) {
+						try {
+							parsedFormat = Integer.parseInt(((String) newValue).trim());
+						} catch (final NumberFormatException ignored) {
+							parsedFormat = null;
+						}
+					}
+					updateRecordingPathPreview(recordingPathInfo, null, null, parsedFormat);
+					return true;
+				});
 			}
 		}
 
@@ -430,6 +478,21 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			));
 			version.setOnPreferenceClickListener(this);
 		}
+	}
+
+	private void updateRecordingPathPreview(
+			@NonNull final RecordingPathInfoPreference infoPref,
+			@Nullable final String overrideDirectory,
+			@Nullable final String overrideFilename,
+			@Nullable final Integer overrideFormat
+	) {
+		final Storage storage = Storage.get(requireContext());
+		final String dir = overrideDirectory != null ? overrideDirectory : storage.getRecordingDirectory();
+		final String file = overrideFilename != null ? overrideFilename : storage.getRecordingFilename();
+		final int format = overrideFormat != null ? overrideFormat : storage.getRecordingFormat();
+		infoPref.setPreviewPath(
+				RecordingStorage.formatDisplayPathPreview(dir, file, PREVIEW_FREQUENCY_KHZ, format)
+		);
 	}
 
 	private static String resolveCurrentLanguageValue(@NonNull final ListPreference preference) {

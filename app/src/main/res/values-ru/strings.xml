@@ -83,14 +83,24 @@
 	<string name="pref_recording_format_mp3_192">MP3 192 кбит/с</string>
 	<string name="pref_recording_format_opus_96">Opus 96 кбит/с</string>
 	<string name="pref_recording_name_title">Название файла</string>
-	<string name="pref_recording_path_name_description" tools:ignore="TypographyDashes">Доступные переменные:\n$y - год\n$m - месяц\n$d - день в месяце\n$h - час\n$i - минута\n$s - секунда\n$f - часота (например, 103.4 МГц = 1034)\n$r - случайное число из диапазона 10000-99999\nЗаписи сохраняются внутри Music/RFM-Recordings.\nЗначение директории должно быть относительным путём внутри этого корня.\nПример:\nДиректория: station/$y-$m-$d -> Music/RFM-Recordings/station/2020-01-27\nНазвание файла: Rec-$h_$i_$s_$f -> Rec_23_01_49_0906.wav\nКрайне не рекомендуется использовать нелатинские символы</string>
+	<string name="pref_recording_info_intro">Записи сохраняются в Music/RFM-Recordings. Доступные переменные:</string>
+	<string name="pref_recording_var_year">год</string>
+	<string name="pref_recording_var_month">месяц</string>
+	<string name="pref_recording_var_day">день</string>
+	<string name="pref_recording_var_hour">час</string>
+	<string name="pref_recording_var_minute">минута</string>
+	<string name="pref_recording_var_second">секунда</string>
+	<string name="pref_recording_var_frequency">частота (103.4 МГц = 1034)</string>
+	<string name="pref_recording_var_random">случайное (10000–99999)</string>
+	<string name="pref_recording_preview_label">Пример пути</string>
+	<string name="pref_recording_preview_invalid">Некорректный путь или имя файла</string>
 	<string name="pref_recording_path_title">Поддиректория для сохранения</string>
 	<string name="pref_recording_save_past">Записывать предыдущие 5 секунд</string>
 	<string name="pref_recording_save_past_summary">Добавлять к записи пять секунд эфира до нажатия кнопки записи</string>
 	<string name="pref_recording_save_past_warning_title">Включить историю записи?</string>
 	<string name="pref_recording_save_past_warning_message">Для этого захват FM-аудио будет постоянно активен во время работы радио, что увеличит расход батареи. Android будет показывать индикатор записи, даже когда запись в файл не ведётся. Это ограничение Android.</string>
 	<string name="pref_recording_show_notify">Показывать уведомление</string>
-	<string name="pref_recording_show_notify_summary">По завершению записи показывать уведомление с информаций о сохраненном файле</string>
+	<string name="pref_recording_show_notify_summary">По завершению записи показывать уведомление с информацией о сохранённом файле</string>
 	<string name="pref_tuner_antenna">Антенна</string>
 	<string name="pref_tuner_antenna_external">Наушники / внешняя (0)</string>
 	<string name="pref_tuner_antenna_internal">Встроенная (1)</string>
@@ -125,9 +135,9 @@
 	<string name="pref_version_check_fresh_title">Всё хорошо!</string>
 	<string name="pref_version_check_fresh_content">Установлена последняя версия. Обновление не требуется.</string>
 	<string name="pref_version_check_need_update_title">Доступно обновление</string>
-	<string name="pref_version_check_need_update_content">Последняя версия: v%1$s (%2$d)\nУстановленная врсия: %3$s (v%4$d)\n\nИзменения:\n%5$s\n\nОткрыть страницу релиза, чтобы скачать установщик?</string>
+	<string name="pref_version_check_need_update_content">Последняя версия: v%1$s (%2$d)\nУстановленная версия: %3$s (v%4$d)\n\nИзменения:\n%5$s\n\nОткрыть страницу релиза, чтобы скачать установщик?</string>
 	<string name="pref_version_check_need_update_ok">Обновить</string>
-	<string name="pref_notification_seek_by_favorites">Навигироаться по избранному</string>
+	<string name="pref_notification_seek_by_favorites">Навигация по избранному</string>
 	<string name="pref_notification_seek_by_favorites_enabled">Используя стрелки в уведомлении перемещаться на предыдущую/следующую избранную радиостанцию</string>
 	<string name="pref_notification_seek_by_favorites_disabled">Используя стрелки в уведомлении искать быстрым поиском предыдущую/следующую радиостанцию</string>
     <string name="main_error_launching">Во время запуска тюнера произошла ошибка. Приложение не может работать на этом устройстве.</string>

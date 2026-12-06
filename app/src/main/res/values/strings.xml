@@ -90,7 +90,17 @@
 	<string name="pref_recording_path_value" translatable="false">$y-$m-$d</string>
 	<string name="pref_recording_name_title">Filename</string>
 	<string name="pref_recording_name_value" translatable="false">FM-$h$i$s-$f</string>
-	<string name="pref_recording_path_name_description" tools:ignore="TypographyDashes">Available variables:\n$y - year\n$m - month\n$d - day of month\n$h - hour\n$i - minute\n$s - second\n$f - frequency (e.g., 103.4 MHz = 1034)\n$r - random number 10000-99999\nRecordings are stored inside Music/RFM-Recordings.\nThe directory value must stay relative to that root.\nExample:\nDirectory: station/$y-$m-$d -> Music/RFM-Recordings/station/2020-01-27\nFilename: Rec-$h_$i_$s_$f -> Rec_23_01_49_0906.wav</string>
+	<string name="pref_recording_info_intro">Recordings are saved inside Music/RFM-Recordings. Available variables:</string>
+	<string name="pref_recording_var_year">year</string>
+	<string name="pref_recording_var_month">month</string>
+	<string name="pref_recording_var_day">day</string>
+	<string name="pref_recording_var_hour">hour</string>
+	<string name="pref_recording_var_minute">minute</string>
+	<string name="pref_recording_var_second">second</string>
+	<string name="pref_recording_var_frequency">frequency (103.4 MHz = 1034)</string>
+	<string name="pref_recording_var_random">random (10000–99999)</string>
+	<string name="pref_recording_preview_label">Preview</string>
+	<string name="pref_recording_preview_invalid">Invalid path or filename</string>
 	<string name="pref_recording_format_title">Recording format</string>
 	<string name="pref_recording_format_wav">WAV PCM 16bit</string>
 	<string name="pref_recording_format_mp3_128">MP3 128kbps</string>

@@ -139,9 +139,8 @@
             app:key="recording_group_storage"
             app:title="@string/pref_recording_group_storage">
 
-            <com.vlad805.fmradio.preferences.DescriptionPreference
-                app:key="recording_path_description"
-                app:summary="@string/pref_recording_path_name_description" />
+            <com.vlad805.fmradio.preferences.RecordingPathInfoPreference
+                app:key="recording_path_description" />
 
             <EditTextPreference
                 app:defaultValue="@string/pref_recording_path_value"

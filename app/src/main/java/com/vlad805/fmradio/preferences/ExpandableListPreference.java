@@ -12,6 +12,9 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.preference.ListPreference;
+import androidx.preference.Preference;
+import androidx.preference.PreferenceGroup;
+import androidx.preference.PreferenceManager;
 import androidx.preference.PreferenceViewHolder;
 
 import com.google.android.material.color.MaterialColors;
@@ -23,7 +26,10 @@ import java.util.Objects;
  * ListPreference that expands inline inside its card instead of opening a modal dialog.
  */
 public class ExpandableListPreference extends ListPreference {
+	private static final long CHEVRON_ANIMATION_MS = 180L;
+
 	private boolean mExpanded = false;
+	private boolean mAnimateChevron = false;
 
 	public ExpandableListPreference(@NonNull final Context context) {
 		super(context);
@@ -58,19 +64,59 @@ public class ExpandableListPreference extends ListPreference {
 		setLayoutResource(R.layout.pref_row_expandable);
 	}
 
+	public void collapse() {
+		if (!mExpanded) {
+			return;
+		}
+		mExpanded = false;
+		mAnimateChevron = true;
+		notifyChanged();
+	}
+
 	@Override
 	protected void onClick() {
 		if (!isEnabled()) {
 			return;
 		}
-		mExpanded = !mExpanded;
+		final boolean willExpand = !mExpanded;
+		if (willExpand) {
+			collapseSiblings();
+		}
+		mExpanded = willExpand;
+		mAnimateChevron = true;
 		notifyChanged();
+	}
+
+	private void collapseSiblings() {
+		final PreferenceManager manager = getPreferenceManager();
+		if (manager == null || manager.getPreferenceScreen() == null) {
+			return;
+		}
+		collapseOtherExpandables(manager.getPreferenceScreen(), this);
+	}
+
+	private static void collapseOtherExpandables(
+			@NonNull final PreferenceGroup group,
+			@NonNull final ExpandableListPreference except
+	) {
+		for (int i = 0; i < group.getPreferenceCount(); i++) {
+			final Preference child = group.getPreference(i);
+			if (child == except) {
+				continue;
+			}
+			if (child instanceof ExpandableListPreference) {
+				((ExpandableListPreference) child).collapse();
+			} else if (child instanceof PreferenceGroup) {
+				collapseOtherExpandables((PreferenceGroup) child, except);
+			}
+		}
 	}
 
 	@Override
 	public void setEnabled(final boolean enabled) {
 		if (!enabled && mExpanded) {
 			mExpanded = false;
+			mAnimateChevron = false;
 		}
 		super.setEnabled(enabled);
 	}
@@ -82,7 +128,18 @@ public class ExpandableListPreference extends ListPreference {
 		final View chevron = holder.findViewById(R.id.pref_expand_chevron);
 		if (chevron != null) {
 			chevron.setVisibility(isEnabled() ? View.VISIBLE : View.GONE);
-			chevron.setRotation(mExpanded ? 180f : 0f);
+			chevron.animate().cancel();
+			final float targetRotation = mExpanded ? 180f : 0f;
+			if (mAnimateChevron) {
+				mAnimateChevron = false;
+				chevron.setRotation(mExpanded ? 0f : 180f);
+				chevron.animate()
+						.rotation(targetRotation)
+						.setDuration(CHEVRON_ANIMATION_MS)
+						.start();
+			} else {
+				chevron.setRotation(targetRotation);
+			}
 		}
 
 		final LinearLayout container = (LinearLayout) holder.findViewById(R.id.pref_expand_options);
@@ -140,6 +197,7 @@ public class ExpandableListPreference extends ListPreference {
 					}
 				}
 				mExpanded = false;
+				mAnimateChevron = true;
 				notifyChanged();
 			});
 

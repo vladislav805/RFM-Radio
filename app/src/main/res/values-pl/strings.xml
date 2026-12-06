@@ -108,7 +108,17 @@
 	<string name="pref_recording_group_storage">Pamięć</string>
 	<string name="pref_recording_path_title">Podkatalog do zapisywania</string>
 	<string name="pref_recording_name_title">Nazwa pliku</string>
-	<string name="pref_recording_path_name_description" tools:ignore="TypographyDashes">Dostępne zmienne:\n$y - rok\n$m - miesiąc\n$d - dzień miesiąca\n$h - godzina\n$i - minuta\n$s - sekunda\n$f - częstotliwość (np., 103.4 MHz = 1034)\n$r - losowy numer 10000-99999\nNagrania są zapisywane w katalogu Music/RFM-Recordings.\nWartość katalogu musi być ścieżką względną wewnątrz tego katalogu.\nPrzykład:\nKatalog: station/$y-$m-$d -> Music/RFM-Recordings/station/2020-01-27\nNazwa Pliku: Rec-$h_$i_$s_$f -> Rec_23_01_49_0906.wav</string>
+	<string name="pref_recording_info_intro">Nagrania są zapisywane w Music/RFM-Recordings. Dostępne zmienne:</string>
+	<string name="pref_recording_var_year">rok</string>
+	<string name="pref_recording_var_month">miesiąc</string>
+	<string name="pref_recording_var_day">dzień</string>
+	<string name="pref_recording_var_hour">godzina</string>
+	<string name="pref_recording_var_minute">minuta</string>
+	<string name="pref_recording_var_second">sekunda</string>
+	<string name="pref_recording_var_frequency">częstotliwość (103.4 MHz = 1034)</string>
+	<string name="pref_recording_var_random">losowe (10000–99999)</string>
+	<string name="pref_recording_preview_label">Podgląd</string>
+	<string name="pref_recording_preview_invalid">Nieprawidłowa ścieżka lub nazwa pliku</string>
 	<string name="pref_recording_format_title">Format Nagrywania</string>
 	<string name="pref_recording_format_wav">WAV PCM 16-bit</string>
 	<string name="pref_recording_format_mp3_128">MP3 128 kb/s</string>

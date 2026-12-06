@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import androidx.annotation.Nullable;
+import com.vlad805.fmradio.C;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.helper.RecordSchemaHelper;
 import com.vlad805.fmradio.service.fm.RecordError;
@@ -22,6 +24,42 @@ public final class RecordingStorage {
     /** Android 9 and older need direct file access to write recordings into Music. */
     public static boolean requiresStoragePermission(final Context context) {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q;
+    }
+
+    /** Formats a live preview of the published recording path using the same sanitization rules as recording. */
+    @Nullable
+    public static String formatDisplayPathPreview(
+            final String directoryTemplate,
+            final String filenameTemplate,
+            final int kHz,
+            final int format
+    ) {
+        final String extension;
+        switch (format) {
+            case C.RecordFormat.MP3_128:
+            case C.RecordFormat.MP3_192:
+                extension = "mp3";
+                break;
+            case C.RecordFormat.OPUS_96:
+                extension = "opus";
+                break;
+            case C.RecordFormat.WAV:
+            default:
+                extension = "wav";
+                break;
+        }
+
+        try {
+            final String relativeDirectory = sanitizeRelativeDirectory(
+                    RecordSchemaHelper.prepareString(directoryTemplate != null ? directoryTemplate : "", kHz)
+            );
+            final String displayName = sanitizeFilename(
+                    RecordSchemaHelper.prepareString(filenameTemplate != null ? filenameTemplate : "", kHz)
+            ) + "." + extension;
+            return buildDisplayPath(relativeDirectory, displayName);
+        } catch (final RecordError ignored) {
+            return null;
+        }
     }
 
     public static RecordingTarget create(
