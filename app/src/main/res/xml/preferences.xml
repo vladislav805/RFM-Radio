@@ -118,7 +118,7 @@
         app:title="@string/pref_header_recording">
 
         <com.vlad805.fmradio.preferences.ExpandableListPreference
-            app:defaultValue="0"
+            app:defaultValue="1"
             app:dialogTitle="@string/pref_recording_format_title"
             app:entries="@array/pref_recording_format_entries"
             app:entryValues="@array/pref_recording_format_values"

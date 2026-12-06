@@ -78,7 +78,7 @@ public final class Storage {
 
 		static final String RECORDING_DIRECTORY = "$y-$m-$d";
 		static final String RECORDING_FILENAME = "FM-$h$i$s-$f";
-		static final int RECORDING_FORMAT = C.RecordFormat.WAV;
+		static final int RECORDING_FORMAT = C.RecordFormat.MP3_192;
 		/** Pre-roll capture is opt-in because it keeps audio capture active. */
 		static final boolean RECORDING_SAVE_PAST = false;
 		static final boolean RECORDING_SHOW_NOTIFY = true;
