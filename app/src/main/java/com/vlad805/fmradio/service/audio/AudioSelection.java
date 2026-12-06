@@ -15,11 +15,9 @@ public final class AudioSelection {
     }
 
     private final Path mPath;
-    private final boolean mStartsBeforeTuner;
 
-    private AudioSelection(final Path path, final boolean startsBeforeTuner) {
+    private AudioSelection(final Path path) {
         mPath = path;
-        mStartsBeforeTuner = startsBeforeTuner;
     }
 
     public static AudioSelection resolve(final TunerDriver driver) {
@@ -28,7 +26,7 @@ public final class AudioSelection {
 
     public static AudioSelection resolve(final TunerDriver driver, final int sdkInt) {
         if (driver == null || driver == TunerDriver.NONE) {
-            return new AudioSelection(Path.NONE, false);
+            return new AudioSelection(Path.NONE);
         }
 
         final Path path;
@@ -37,16 +35,11 @@ public final class AudioSelection {
         } else {
             path = Path.PCM_LOOPBACK;
         }
-        final boolean startsBeforeTuner = driver == TunerDriver.HAL_HELIUM;
-        return new AudioSelection(path, startsBeforeTuner);
+        return new AudioSelection(path);
     }
 
     public Path path() {
         return mPath;
-    }
-
-    public boolean startsBeforeTuner() {
-        return mStartsBeforeTuner;
     }
 
     public PcmFormat pcmFormat() {

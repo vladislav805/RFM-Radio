@@ -100,7 +100,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - `enable()`: idempotent (no-op if status is already `INSTALLING`, `INSTALLED`,
   `LAUNCHING`, `LAUNCHED`, `ENABLING`, or `ENABLED`). Promotes the service via
   `startService(ACTION_START)` and drives `prepareBinary()` → `INSTALLED` →
-  `launch()` → `LAUNCHED` → `attachAudioService()` + `beforeEnable()` +
+  `launch()` → `LAUNCHED` → `attachAudioService()` +
   `enable()` → `ENABLED` → `onEnabled()` + `startForeground()`.
 - `stopPlaybackSession(boolean gracefulTunerDisable)`: separated from
   `onDestroy()` so `disable()` works cleanly even while `MainActivity` remains

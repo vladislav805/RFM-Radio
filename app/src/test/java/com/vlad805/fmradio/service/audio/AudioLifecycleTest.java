@@ -13,7 +13,35 @@ import static org.junit.Assert.assertEquals;
 
 public class AudioLifecycleTest {
     @Test
-    public void heliumStartsBeforeEnableDoesNotRestartOnEnabledAndStopsBeforeDisable() {
+    public void startsOnEnabledOnceAndStopsOnTerminalStopAcrossAllDrivers() {
+        for (final TunerDriver driver : new TunerDriver[]{
+                TunerDriver.V4L2_QCOM,
+                TunerDriver.HAL_HELIUM,
+                TunerDriver.V4L2_EXYNOS
+        }) {
+            final List<String> events = new ArrayList<>();
+            final AudioLifecycle lifecycle = new AudioLifecycle(
+                    AudioSelection.resolve(driver, 31),
+                    () -> events.add("startAudio"),
+                    () -> events.add("stopAudio")
+            );
+
+            events.add("enable");
+            lifecycle.onEnabled();
+            lifecycle.onEnabled();
+            lifecycle.stop();
+            lifecycle.stop();
+            events.add("disable");
+
+            assertEquals(
+                    Arrays.asList("enable", "startAudio", "stopAudio", "disable"),
+                    events
+            );
+        }
+    }
+
+    @Test
+    public void stopBeforeEnabledPreventsLateStart() {
         final List<String> events = new ArrayList<>();
         final AudioLifecycle lifecycle = new AudioLifecycle(
                 AudioSelection.resolve(TunerDriver.HAL_HELIUM, 31),
@@ -21,56 +49,10 @@ public class AudioLifecycleTest {
                 () -> events.add("stopAudio")
         );
 
-        lifecycle.beforeEnable();
-        events.add("enable");
-        lifecycle.onEnabled();
-        lifecycle.beforeDisable();
-        events.add("disable");
-        lifecycle.stop();
-
-        assertEquals(
-                Arrays.asList("startAudio", "enable", "stopAudio", "disable"),
-                events
-        );
-    }
-
-    @Test
-    public void v4l2StartsOnEnabledAndStopsOnTerminalStop() {
-        final List<String> events = new ArrayList<>();
-        final AudioLifecycle lifecycle = new AudioLifecycle(
-                AudioSelection.resolve(TunerDriver.V4L2_QCOM, 31),
-                () -> events.add("startAudio"),
-                () -> events.add("stopAudio")
-        );
-
-        lifecycle.beforeEnable();
-        events.add("enable");
-        lifecycle.onEnabled();
-        lifecycle.beforeDisable();
-        events.add("disable");
-        lifecycle.stop();
-
-        assertEquals(
-                Arrays.asList("enable", "startAudio", "disable", "stopAudio"),
-                events
-        );
-    }
-
-    @Test
-    public void failureOrTeardownReleasesPrestartedAudioOnceAndIgnoresLateEnabled() {
-        final List<String> events = new ArrayList<>();
-        final AudioLifecycle lifecycle = new AudioLifecycle(
-                AudioSelection.resolve(TunerDriver.HAL_HELIUM, 31),
-                () -> events.add("startAudio"),
-                () -> events.add("stopAudio")
-        );
-
-        lifecycle.beforeEnable();
-        lifecycle.stop();
         lifecycle.stop();
         lifecycle.onEnabled();
 
-        assertEquals(Arrays.asList("startAudio", "stopAudio"), events);
+        assertEquals(Collections.emptyList(), events);
     }
 
     @Test
@@ -82,9 +64,7 @@ public class AudioLifecycleTest {
                 () -> events.add("stopAudio")
         );
 
-        lifecycle.beforeEnable();
         lifecycle.onEnabled();
-        lifecycle.beforeDisable();
         lifecycle.stop();
 
         assertEquals(Collections.emptyList(), events);

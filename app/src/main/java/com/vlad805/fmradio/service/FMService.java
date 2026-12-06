@@ -480,9 +480,6 @@ public class FMService extends Service implements RadioServiceController, FMEven
         mNotifications.cancelRecordingProgress();
 
         if (mAudioLifecycle != null) {
-            if (gracefulTunerDisable) {
-                mAudioLifecycle.beforeDisable();
-            }
             mAudioLifecycle.stop();
             mAudioLifecycle = null;
         } else if (mAudioService != null) {
@@ -592,9 +589,6 @@ public class FMService extends Service implements RadioServiceController, FMEven
                         mTunerDriverKind = mTunerDriver.getDriverKind();
                     }
                     attachAudioService(mTunerDriverKind);
-                    if (mAudioLifecycle != null) {
-                        mAudioLifecycle.beforeEnable();
-                    }
                     if (mTunerDriver != null) {
                         mTunerDriver.enable();
                     }

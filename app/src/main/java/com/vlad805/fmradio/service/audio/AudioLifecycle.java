@@ -17,25 +17,11 @@ public final class AudioLifecycle {
         mStopAudio = stopAudio;
     }
 
-    public void beforeEnable() {
-        if (mStopped || mSelection.path() == AudioSelection.Path.NONE || !mSelection.startsBeforeTuner()) {
-            return;
-        }
-        startOnce();
-    }
-
     public void onEnabled() {
         if (mStopped || mSelection.path() == AudioSelection.Path.NONE) {
             return;
         }
         startOnce();
-    }
-
-    public void beforeDisable() {
-        if (mStopped || mSelection.path() == AudioSelection.Path.NONE || !mSelection.startsBeforeTuner()) {
-            return;
-        }
-        stopIfStarted();
     }
 
     public void stop() {

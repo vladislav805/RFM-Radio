@@ -51,7 +51,7 @@ Key flows:
 - **Enable chain**: `enable()` is idempotent (ignores `INSTALLING`..`ENABLED`),
   promotes the service via `startService(ACTION_START)`, and runs
   `prepareBinary() → INSTALLED → launch() → LAUNCHED → attachAudioService() +
-  beforeEnable() + enable() → ENABLED → onEnabled() + startForeground()`.
+  enable() → ENABLED → onEnabled() + startForeground()`.
   `ROOT_ACCESS_DENIED` and `FATAL_ERROR` clean up audio/tuner and call
   `stopSelf()`.
 - **Playback session teardown (`stopPlaybackSession()`)**: separated from
