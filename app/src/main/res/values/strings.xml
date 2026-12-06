@@ -159,6 +159,11 @@
 	<string name="pref_tuner_notch_filter_auto">Auto</string>
 	<string name="pref_tuner_notch_filter_low">Low</string>
 	<string name="pref_tuner_notch_filter_high">High</string>
+	<string name="pref_tuner_signal_threshold">Seek sensitivity</string>
+	<string name="pref_tuner_signal_threshold_very_weak">Maximum (very weak stations)</string>
+	<string name="pref_tuner_signal_threshold_weak">High (default)</string>
+	<string name="pref_tuner_signal_threshold_strong">Medium (strong stations)</string>
+	<string name="pref_tuner_signal_threshold_very_strong">Low (very strong only)</string>
     <string name="pref_tuner_antenna_error">Error while set antenna. Please, return valid value (usually 0)</string>
     <string name="pref_version_check_error">An error occurred during the request: %s</string>
     <string name="pref_version_check_invalid_response">Invalid server response</string>

@@ -416,6 +416,25 @@ bool V4l2QcomBackend::set_notch_filter(int mode) {
     return set_status(set_v4l2_ctrl(kV4l2CtrlSetNotchFilter, mode), kErrFailed);
 }
 
+// Configures hardware seek/scan signal threshold preset.
+bool V4l2QcomBackend::set_signal_threshold(SignalThreshold threshold) {
+    const SignalThresholdPreset preset = resolve_signal_threshold_preset(threshold);
+    log(
+            "search",
+            "set signal_threshold=%s level=%d sinr=%d",
+            signal_threshold_name(threshold),
+            preset.qcom_signal_level,
+            preset.sinr_threshold_db
+    );
+
+    if (!set_v4l2_ctrl(kV4l2CtrlSignalThreshold, preset.qcom_signal_level)) {
+        return set_status(false, kErrFailed);
+    }
+
+    set_v4l2_ctrl(kV4l2CtrlSinrThreshold, preset.sinr_threshold_db);
+    return set_status(true, nullptr);
+}
+
 // Toggles slimbus transport (no-op on V4L2).
 bool V4l2QcomBackend::set_slimbus(bool /*enabled*/) {
     return set_status(true, nullptr);

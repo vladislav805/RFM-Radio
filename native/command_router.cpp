@@ -279,6 +279,25 @@ response_t handle_notch_filter(const CommandContext &command) {
     return make_ok();
 }
 
+response_t handle_signal_threshold(const CommandContext &command) {
+    SignalThreshold threshold;
+    if (
+            command.args.size() != 2 ||
+            !parse_signal_threshold_name(command.args[1], &threshold)
+    ) {
+        return make_error(kErrInvalidConfig);
+    }
+
+    Backend *backend = command.get_backend();
+    if (
+            backend == nullptr ||
+            !backend->set_signal_threshold(threshold)
+    ) {
+        return make_backend_error(backend);
+    }
+    return make_ok();
+}
+
 response_t handle_volume(const CommandContext &command) {
     if (command.args.size() < 2) {
         return make_error(kErrNoArg);
@@ -362,6 +381,7 @@ constexpr CommandEntry kCommands[] = {
         {"slimbus", handle_slimbus},
         {"set_soft_mute", handle_soft_mute},
         {"set_notch_filter", handle_notch_filter},
+        {"set_signal_threshold", handle_signal_threshold},
         {"set_volume", handle_volume},
         {"set_force_use", handle_force_use},
 };

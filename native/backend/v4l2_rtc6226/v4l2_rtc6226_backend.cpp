@@ -1,4 +1,5 @@
 #include "v4l2_rtc6226_backend.h"
+#include "../qcom_fm_controls.h"
 #include "../../ctl_server.h"
 #include "../../region_profile.h"
 #include "../../rmssi.h"
@@ -12,6 +13,7 @@
 namespace {
 
 constexpr Logger kRtc6226Log{"rtc6226"};
+constexpr const char *kErrFailed = "ERR_FAILED";
 constexpr int kRtc6226TunerProbeMaxAttempts = 10;
 constexpr uint32_t kRtc6226MaxReadBytes = 256;
 
@@ -40,6 +42,19 @@ bool V4l2Rtc6226Backend::enable(const StartupConfig &config) {
     // Reception status is session-specific and must be reported on the first RTC6226 poll.
     reported_stereo_.store(-1);
     return V4l2QcomBackend::enable(config);
+}
+
+// RTC6226 V4L2_CID_PRIVATE_RTC6226_SIGNAL_TH writes SEEKCFG1[11:8] = rssi / 4
+// (4 dBuV step, range 0..60 dBuV, driver DEFAULT_RSSI_TH = 8 dBuV).
+bool V4l2Rtc6226Backend::set_signal_threshold(SignalThreshold threshold) {
+    const SignalThresholdPreset preset = resolve_signal_threshold_preset(threshold);
+    log(
+            "search",
+            "set signal_threshold=%s rssi_dbuv=%d",
+            signal_threshold_name(threshold),
+            preset.rtc6226_rssi_dbuv
+    );
+    return set_status(set_v4l2_ctrl(kV4l2CtrlSignalThreshold, preset.rtc6226_rssi_dbuv), kErrFailed);
 }
 
 // RTC6226 exposes signal strength and actual stereo reception through

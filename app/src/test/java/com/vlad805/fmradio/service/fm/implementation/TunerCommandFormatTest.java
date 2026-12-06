@@ -35,4 +35,15 @@ public class TunerCommandFormatTest {
         assertEquals(100, TunerCommandFormat.spacingKhz(0));
         assertEquals(100, TunerCommandFormat.spacingKhz(99));
     }
+
+    @Test
+    public void normalizesSignalThresholdNames() {
+        assertEquals("very_weak", TunerCommandFormat.signalThresholdName("very_weak"));
+        assertEquals("weak", TunerCommandFormat.signalThresholdName("weak"));
+        assertEquals("strong", TunerCommandFormat.signalThresholdName("strong"));
+        assertEquals("very_strong", TunerCommandFormat.signalThresholdName("very_strong"));
+        assertEquals("weak", TunerCommandFormat.signalThresholdName(null));
+        assertEquals("weak", TunerCommandFormat.signalThresholdName("1"));
+        assertEquals("weak", TunerCommandFormat.signalThresholdName("unknown"));
+    }
 }

@@ -32,6 +32,24 @@ final class TunerCommandFormat {
         }
     }
 
+    static String signalThresholdName(final String threshold) {
+        if (threshold == null) {
+            return "weak";
+        }
+        switch (threshold) {
+            case "very_weak":
+            case "weak":
+            case "strong":
+            case "very_strong": {
+                return threshold;
+            }
+
+            default: {
+                return "weak";
+            }
+        }
+    }
+
     static String enable(
             final int frequencyKhz,
             final int regionId,

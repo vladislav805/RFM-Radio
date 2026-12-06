@@ -11,6 +11,8 @@ namespace {
 
 int off_requests;
 int last_notch_filter;
+int last_signal_threshold;
+int last_sinr_threshold;
 bool reject_off;
 bool reject_tune;
 std::thread enabled_thread;
@@ -18,6 +20,12 @@ std::thread enabled_thread;
 int fake_set(int id, int value) {
     if (id == kV4l2CtrlSetNotchFilter) {
         last_notch_filter = value;
+    }
+    if (id == kV4l2CtrlSignalThreshold) {
+        last_signal_threshold = value;
+    }
+    if (id == kV4l2CtrlSinrThreshold) {
+        last_sinr_threshold = value;
     }
     if (id == kV4l2CtrlState && value == 1) {
         enabled_thread = std::thread(HalHeliumBackend::enabled_cb);
@@ -44,6 +52,8 @@ protected:
     void SetUp() override {
         off_requests = 0;
         last_notch_filter = -1;
+        last_signal_threshold = -1;
+        last_sinr_threshold = -1;
         reject_off = false;
         reject_tune = false;
         backend = static_cast<HalHeliumBackend *>(create_hal_helium_backend());
@@ -178,6 +188,21 @@ TEST_F(HalShutdownTest, NotchFilterValidatesRangeAndWritesControl) {
     EXPECT_FALSE(backend->set_notch_filter(-1));
     EXPECT_FALSE(backend->set_notch_filter(3));
     EXPECT_EQ(last_notch_filter, 0);
+}
+
+TEST_F(HalShutdownTest, SignalThresholdWritesPresetAndSinrControls) {
+    EXPECT_TRUE(backend->set_signal_threshold(SignalThreshold::kVeryWeak));
+    EXPECT_EQ(last_signal_threshold, 0);
+    EXPECT_EQ(last_sinr_threshold, 0);
+    EXPECT_TRUE(backend->set_signal_threshold(SignalThreshold::kWeak));
+    EXPECT_EQ(last_signal_threshold, 1);
+    EXPECT_EQ(last_sinr_threshold, 3);
+    EXPECT_TRUE(backend->set_signal_threshold(SignalThreshold::kStrong));
+    EXPECT_EQ(last_signal_threshold, 2);
+    EXPECT_EQ(last_sinr_threshold, 8);
+    EXPECT_TRUE(backend->set_signal_threshold(SignalThreshold::kVeryStrong));
+    EXPECT_EQ(last_signal_threshold, 3);
+    EXPECT_EQ(last_sinr_threshold, 16);
 }
 
 }  // namespace

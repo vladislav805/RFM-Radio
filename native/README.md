@@ -107,6 +107,7 @@ The unified binary accepts the same external command API used before the merge:
 - `set_stereo <0|1>`
 - `set_soft_mute <0|1>`
 - `set_notch_filter <0|1|2>`
+- `set_signal_threshold <very_weak|weak|strong|very_strong>`
 - `set_volume <0..15>`
 - `set_force_use <usage> <config>`
 - `set_antenna <value>`

@@ -38,6 +38,20 @@
         <item>3</item>
     </string-array>
 
+    <string-array name="pref_tuner_signal_threshold_entries" translatable="false">
+        <item>@string/pref_tuner_signal_threshold_very_weak</item>
+        <item>@string/pref_tuner_signal_threshold_weak</item>
+        <item>@string/pref_tuner_signal_threshold_strong</item>
+        <item>@string/pref_tuner_signal_threshold_very_strong</item>
+    </string-array>
+
+    <string-array name="pref_tuner_signal_threshold_values" translatable="false">
+        <item>very_weak</item>
+        <item>weak</item>
+        <item>strong</item>
+        <item>very_strong</item>
+    </string-array>
+
     <string-array name="pref_tuner_notch_filter_entries" translatable="false">
         <item>@string/pref_tuner_notch_filter_auto</item>
         <item>@string/pref_tuner_notch_filter_low</item>

@@ -358,6 +358,11 @@ public final class NativeTunerController {
             case Storage.Key.TUNER_NOTCH_FILTER:
                 sendCommand(new Request("set_notch_filter " + value));
                 break;
+            case Storage.Key.TUNER_SIGNAL_THRESHOLD:
+                sendCommand(new Request(
+                        "set_signal_threshold " + TunerCommandFormat.signalThresholdName(value)
+                ));
+                break;
             case Storage.Key.TUNER_ANTENNA:
                 sendCommand(new Request("set_antenna " + value).onResponse(str -> {
                     if (str.startsWith("ERR_UNV_ANT")) {
@@ -384,6 +389,7 @@ public final class NativeTunerController {
             case Storage.Key.TUNER_STEREO:
             case Storage.Key.TUNER_SOFT_MUTE:
             case Storage.Key.TUNER_NOTCH_FILTER:
+            case Storage.Key.TUNER_SIGNAL_THRESHOLD:
             case Storage.Key.TUNER_ANTENNA:
             case Storage.Key.TUNER_POWER_MODE:
             case Storage.Key.RDS_AUTO_AF:
@@ -411,6 +417,10 @@ public final class NativeTunerController {
                 }
                 case Storage.Key.TUNER_NOTCH_FILTER: {
                     value = String.valueOf(mStorage.getNotchFilter());
+                    break;
+                }
+                case Storage.Key.TUNER_SIGNAL_THRESHOLD: {
+                    value = mStorage.getSignalThreshold();
                     break;
                 }
                 case Storage.Key.TUNER_SPACING: {
@@ -525,6 +535,7 @@ public final class NativeTunerController {
         final boolean autoAf = mStorage.isAutoAfEnabled();
         final boolean softMute = mStorage.isSoftMuteEnabled();
         final int notchFilter = mStorage.getNotchFilter();
+        final String signalThreshold = mStorage.getSignalThreshold();
 
         final String command = TunerCommandFormat.enable(
                 frequency,
@@ -542,6 +553,9 @@ public final class NativeTunerController {
             }
             if (notchFilter != Storage.DEFAULT_NOTCH_FILTER) {
                 applyPreference(Storage.Key.TUNER_NOTCH_FILTER, String.valueOf(notchFilter));
+            }
+            if (!Storage.DEFAULT_SIGNAL_THRESHOLD.equals(signalThreshold)) {
+                applyPreference(Storage.Key.TUNER_SIGNAL_THRESHOLD, signalThreshold);
             }
             callback.onResult(null);
         }).onError(error -> callback.onError(new Error("Failed to enable tuner", error))));

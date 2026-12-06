@@ -25,6 +25,13 @@ public:
     bool set_volume(int volume) override {
         return set_status(volume == 7, "ERR_VOLUME");
     }
+
+    bool set_signal_threshold(SignalThreshold threshold) override {
+        last_signal_threshold = threshold;
+        return set_status(true, "");
+    }
+
+    SignalThreshold last_signal_threshold = SignalThreshold::kWeak;
 };
 
 Backend *test_backend() {
@@ -46,6 +53,10 @@ TEST(CommandRouter, RejectsInvalidRequestsBeforeBackendLookup) {
             {"set_spacing 75", "ERR_IVD_CFG"},
             {"set_soft_mute 1 extra", "ERR_IVD_CFG"},
             {"set_notch_filter 3", "ERR_IVD_CFG"},
+            {"set_signal_threshold", "ERR_IVD_CFG"},
+            {"set_signal_threshold 1", "ERR_IVD_CFG"},
+            {"set_signal_threshold unknown", "ERR_IVD_CFG"},
+            {"set_signal_threshold weak extra", "ERR_IVD_CFG"},
     };
     for (const auto &item : cases) {
         SCOPED_TRACE(item.command);
@@ -81,6 +92,26 @@ TEST(CommandRouter, ForceUseRunsWithoutRadioBackend) {
     const auto response = route_command("set_force_use 1 0", unexpected_backend, unexpected_shutdown);
     EXPECT_EQ(0, response.code);
     EXPECT_STREQ("ok", response.data);
+}
+
+TEST(CommandRouter, SignalThresholdParsesNamedPresets) {
+    const struct {
+        const char *command;
+        SignalThreshold expected;
+    } cases[] = {
+            {"set_signal_threshold very_weak", SignalThreshold::kVeryWeak},
+            {"set_signal_threshold weak", SignalThreshold::kWeak},
+            {"set_signal_threshold strong", SignalThreshold::kStrong},
+            {"set_signal_threshold very_strong", SignalThreshold::kVeryStrong},
+    };
+    auto *backend = static_cast<CommandTestBackend *>(test_backend());
+    for (const auto &item : cases) {
+        SCOPED_TRACE(item.command);
+        const auto response = route_command(item.command, test_backend, unexpected_shutdown);
+        EXPECT_EQ(0, response.code);
+        EXPECT_STREQ("ok", response.data);
+        EXPECT_EQ(item.expected, backend->last_signal_threshold);
+    }
 }
 
 TEST(CommandRouter, BothExitCommandsInvokeShutdownWithoutBackendLookup) {

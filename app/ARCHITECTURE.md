@@ -197,7 +197,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `MAX_IMPORT_BYTES`, name sanitizing, `_N` uniquification),
   `exportList`/`exportAllLists` (ZIP), `migrateLegacyFavorites()` from
   `/sdcard/RFM/favorites`.
-- `enums/TunerDriver.java` — `V4L2_QCOM` / `V4L2_EXYNOS` / `HAL_HELIUM` / `NONE`,
+- `enums/TunerDriver.java` — `V4L2_QCOM` / `V4L2_RTC6226` / `V4L2_EXYNOS` / `HAL_HELIUM` / `NONE`,
   carrying backend capability flags (`hasKnownCapabilities`, `supportsSoftMute`,
   `supportsNotchFilter`, `supportsAntenna`, `supportsAutoAf`,
   `supportsJapanWide`, `supportsStereoDetection`, `getJapanStandardUpperKhz`).
@@ -241,13 +241,14 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - `enable()`: one atomic
   `enable freq= region= spacing= stereo= soft_mute= antenna= af=` command
   formatted by `TunerCommandFormat` from preferences (saved frequency clamped
-  to `BandUtils` band limits), followed by a non-default `set_notch_filter`
-  when configured.
+  to `BandUtils` band limits), followed by non-default `set_notch_filter`
+  and `set_signal_threshold` when configured.
 - `disable()`: sends `disable` (5 s timeout) and then detaches and stops the
   `NativeProcessSession` on `"NativeTunerStop"` so no root `fmbin` lingers.
 - `applyPreference` maps preferences to `set_spacing`, `set_region`,
-  `set_stereo`, `set_soft_mute`, `set_notch_filter`, `set_antenna` (emitting
-  `onInvalidAntennaError()` on `ERR_UNV_ANT`), `power_mode`, `auto_af`.
+  `set_stereo`, `set_soft_mute`, `set_notch_filter`, `set_signal_threshold`,
+  `set_antenna` (emitting `onInvalidAntennaError()` on `ERR_UNV_ANT`),
+  `power_mode`, `auto_af`.
   `setupTunerByPreferences(changed)` reads `SharedPreferences` via `Storage`
   and applies; a spacing change re-applies stereo afterwards (vendor quirk).
 - `setFrequency`: HAL only — suppresses a repeated tune within
@@ -552,11 +553,12 @@ inside `Storage.java`.
 | `tuner_soft_mute` | true | weak-signal attenuation |
 | `tuner_notch_filter` | `"0"` (0) | 0=Auto, 1=Low, 2=High EMI notch filter |
 | `tuner_antenna` | `"0"` (0) | 0 headphones, 1 internal |
+| `tuner_signal_threshold` | `"weak"` | `very_weak` / `weak` / `strong` / `very_strong` seek sensitivity |
 | `tuner_power_mode` | false | false=normal, true=low |
 | `rds_auto_af` | false | automatic AF jump |
 | `recording_directory` | `$y-$m-$d` | directory template |
 | `recording_filename` | `FM-$h$i$s-$f` | filename template |
-| `recording_mode` | `"0"` (0) | 0=WAV, 1=MP3 192, 2=MP3 128, 3=Opus 96 |
+| `recording_mode` | `"1"` (1) | 0=WAV, 1=MP3 192, 2=MP3 128, 3=Opus 96 |
 | `recording_save_past` | false | 5 s pre-roll (confirm + mic permission) |
 | `recording_show_notify` | true | recording progress notification |
 | `app_auto_startup` | false | start audio on app launch |

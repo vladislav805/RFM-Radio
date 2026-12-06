@@ -104,7 +104,7 @@ Key flows:
   ready handshake, `init` with 10 s timeout. `enable()` sends one atomic
   `enable` command formatted by `TunerCommandFormat` from preferences
   (frequency clamped to `BandUtils` band limits) plus any non-default
-  `set_notch_filter`. `disable()` sends `disable` (5 s timeout) and then stops
+  `set_notch_filter` and `set_signal_threshold`. `disable()` sends `disable` (5 s timeout) and then stops
   the `NativeProcessSession` so no root `fmbin` lingers.
 - `TunerCommandFormat` — package-private command formatter for `regionName`,
   `spacingKhz`, and the atomic `enable` command.
@@ -220,7 +220,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 - Settings (`PreferencesFragment` + `res/xml/preferences.xml` + `res/values/arrays.xml`):
   `tuner_region` (1=EU, 2=JP, 3=JP wide, 4=US), `tuner_spacing` (1=50, 2=100,
   3=200 kHz), `tuner_stereo`, `tuner_soft_mute`, `tuner_notch_filter`,
-  `tuner_antenna`, `tuner_power_mode`, `rds_auto_af`,
+  `tuner_antenna`, `tuner_signal_threshold`, `tuner_power_mode`, `rds_auto_af`,
   `recording_directory`/`recording_filename` (templates `$f $y $m $d $h $i $s
   $r`), `recording_mode`, `recording_save_past`,
   `recording_show_notify`, `app_auto_startup`, `app_favorites_columns`, `app_theme`,

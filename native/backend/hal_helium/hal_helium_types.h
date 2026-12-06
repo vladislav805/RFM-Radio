@@ -4,6 +4,7 @@
 
 #include <condition_variable>
 
+#include "../../backend.h"
 #include "../../rt_plus_context.h"
 #include "../../region_profile.h"
 #include "../../scan_result.h"
@@ -123,6 +124,9 @@ struct HeliumRuntimeState {
 
     // Selected antenna index.
     int antenna = 0;
+
+    // Seek/scan signal threshold preset (default: weak).
+    SignalThreshold signal_threshold = SignalThreshold::kWeak;
 
     // Active startup region profile.
     StartupRegion region = StartupRegion::kEurope;

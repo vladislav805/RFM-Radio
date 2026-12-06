@@ -871,6 +871,26 @@ bool V4l2ExynosBackend::set_notch_filter(const int /*mode*/) {
     return set_status(true, "");
 }
 
+bool V4l2ExynosBackend::set_signal_threshold(const SignalThreshold threshold) {
+    const SignalThresholdPreset preset = resolve_signal_threshold_preset(threshold);
+    const int32_t rssi_th = static_cast<int32_t>(static_cast<uint8_t>(preset.s610_rssi_dbm));
+
+    log(
+            "search",
+            "set signal_threshold=%s dbm=%d rssi_th=%d",
+            signal_threshold_name(threshold),
+            preset.s610_rssi_dbm,
+            rssi_th
+    );
+
+    std::lock_guard<std::mutex> lock(state_lock_);
+    if (!enabled_.load()) {
+        return set_status(false, kErrFailed);
+    }
+
+    return set_status(set_v4l2_ctrl(kS610CidRssiTh, rssi_th), kErrFailed);
+}
+
 bool V4l2ExynosBackend::set_slimbus(const bool /*enabled*/) {
     return set_status(true, "");
 }

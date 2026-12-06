@@ -82,6 +82,16 @@
                 app:title="@string/pref_tuner_antenna"
                 app:useSimpleSummaryProvider="true" />
 
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="weak"
+                app:dialogTitle="@string/pref_tuner_signal_threshold"
+                app:entries="@array/pref_tuner_signal_threshold_entries"
+                app:entryValues="@array/pref_tuner_signal_threshold_values"
+                app:icon="@drawable/ic_signal_threshold"
+                app:key="tuner_signal_threshold"
+                app:title="@string/pref_tuner_signal_threshold"
+                app:useSimpleSummaryProvider="true" />
+
             <SwitchPreferenceCompat
                 app:defaultValue="false"
                 app:icon="@drawable/ic_power"

@@ -35,9 +35,7 @@ constexpr int kEnableWaitTimeoutMs = 2000;
 constexpr int kShutdownWaitTimeoutMs = 2000;
 constexpr uint64_t kRmssiRequestTimeoutMs = 5000;
 
-// Qualcomm's stock WEAK threshold. Device scans found no useful benefit from
-// stricter values, while the previous value (0x40) matched no known ABI scale.
-constexpr int kDefaultSignalThreshold = -100;
+// Qualcomm's stock WEAK threshold preset (0=VERY_WEAK, 1=WEAK, 2=STRONG, 3=VERY_STRONG).
 // Sweeping across the entire frequency range stops at each station found and pauses for N seconds.
 constexpr int kDefaultSeekDwell = 2;
 
@@ -228,9 +226,22 @@ bool HalHeliumBackend::vendor_get(int id, int *value, const char *message) {
     return true;
 }
 
-// Writes Qualcomm's default signal search threshold.
+// Writes the configured signal search threshold preset (default: weak).
 bool HalHeliumBackend::apply_signal_threshold() {
-    return vendor_set(kV4l2CtrlSignalThreshold, kDefaultSignalThreshold, "failed to set signal threshold");
+    SignalThreshold threshold = SignalThreshold::kWeak;
+    {
+        std::lock_guard<std::mutex> lock(state_lock_);
+        threshold = state_.signal_threshold;
+    }
+
+    const SignalThresholdPreset preset = resolve_signal_threshold_preset(threshold);
+    if (!vendor_set(kV4l2CtrlSignalThreshold, preset.qcom_signal_level, "failed to set signal threshold")) {
+        return false;
+    }
+
+    vendor_set(kV4l2CtrlSinrThreshold, preset.sinr_threshold_db, "failed to set sinr threshold");
+
+    return true;
 }
 
 // Enables raw RDS group 3A discovery for RT+ and ODA.
@@ -861,6 +872,29 @@ bool HalHeliumBackend::set_notch_filter(int mode) {
 
     log("audio", "set notch_filter=%d", mode);
     return set_status(vendor_set(kV4l2CtrlSetNotchFilter, mode, "failed to set notch filter"));
+}
+
+// Configures hardware seek/scan signal threshold preset.
+bool HalHeliumBackend::set_signal_threshold(SignalThreshold threshold) {
+    const SignalThresholdPreset preset = resolve_signal_threshold_preset(threshold);
+
+    log(
+            "search",
+            "set signal_threshold=%s level=%d sinr=%d",
+            signal_threshold_name(threshold),
+            preset.qcom_signal_level,
+            preset.sinr_threshold_db
+    );
+
+    if (!vendor_set(kV4l2CtrlSignalThreshold, preset.qcom_signal_level, "failed to set signal threshold")) {
+        return set_status(false);
+    }
+
+    vendor_set(kV4l2CtrlSinrThreshold, preset.sinr_threshold_db, "failed to set sinr threshold");
+
+    std::lock_guard<std::mutex> lock(state_lock_);
+    state_.signal_threshold = threshold;
+    return set_status(true);
 }
 
 // Enables or disables Slimbus digital audio transport.

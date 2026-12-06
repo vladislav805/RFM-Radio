@@ -19,6 +19,7 @@ public:
     }
 
     bool enable(const StartupConfig &config) override;
+    bool set_signal_threshold(SignalThreshold threshold) override;
     bool request_signal_metric() override;
 
 protected:

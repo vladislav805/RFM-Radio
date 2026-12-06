@@ -1228,4 +1228,45 @@ TEST(V4l2QcomLifecycleTest, Rtc6226RegionProfileDrivesTunerLimitsAndStereoFallba
     backend.shutdown();
 }
 
+TEST(V4l2QcomLifecycleTest, SignalThresholdWritesPresetOnQcomAndDbuvOnRtc6226) {
+    {
+        FakeV4l2QcomBackend backend;
+        ASSERT_TRUE(backend.init());
+        ASSERT_TRUE(backend.enable(make_default_config()));
+
+        EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kVeryWeak));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSignalThreshold)), std::optional<int32_t>(0));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSinrThreshold)), std::optional<int32_t>(0));
+        EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kWeak));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSignalThreshold)), std::optional<int32_t>(1));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSinrThreshold)), std::optional<int32_t>(3));
+        EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kStrong));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSignalThreshold)), std::optional<int32_t>(2));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSinrThreshold)), std::optional<int32_t>(8));
+        EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kVeryStrong));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSignalThreshold)), std::optional<int32_t>(3));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSinrThreshold)), std::optional<int32_t>(16));
+
+        backend.shutdown();
+    }
+
+    {
+        FakeV4l2Rtc6226Backend backend;
+        ASSERT_TRUE(backend.init());
+        ASSERT_TRUE(backend.enable(make_default_config()));
+
+        EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kVeryWeak));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSignalThreshold)), std::optional<int32_t>(4));
+        EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kWeak));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSignalThreshold)), std::optional<int32_t>(8));
+        EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kStrong));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSignalThreshold)), std::optional<int32_t>(16));
+        EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kVeryStrong));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSignalThreshold)), std::optional<int32_t>(24));
+        EXPECT_EQ(backend.last_ctrl_value(static_cast<uint32_t>(kV4l2CtrlSinrThreshold)), std::nullopt);
+
+        backend.shutdown();
+    }
+}
+
 } // namespace

@@ -29,6 +29,7 @@ public final class Storage {
 		public static final String TUNER_STEREO = "tuner_stereo";
 		public static final String TUNER_SOFT_MUTE = "tuner_soft_mute";
 		public static final String TUNER_NOTCH_FILTER = "tuner_notch_filter";
+		public static final String TUNER_SIGNAL_THRESHOLD = "tuner_signal_threshold";
 
 		public static final String RDS_AUTO_AF = "rds_auto_af";
 
@@ -61,6 +62,7 @@ public final class Storage {
 	// Shared defaults needed by external callers.
 	public static final int DEFAULT_LAST_FREQUENCY = 87500;
 	public static final int DEFAULT_NOTCH_FILTER = 0;
+	public static final String DEFAULT_SIGNAL_THRESHOLD = "weak";
 	public static final String DEFAULT_FAVORITES_LIST = "default";
 
 	/** Default values kept alongside their keys (package-private for StorageTest). */
@@ -72,6 +74,7 @@ public final class Storage {
 		static final boolean TUNER_STEREO = true;
 		static final boolean TUNER_SOFT_MUTE = true;
 		static final int TUNER_NOTCH_FILTER = DEFAULT_NOTCH_FILTER;
+		static final String TUNER_SIGNAL_THRESHOLD = DEFAULT_SIGNAL_THRESHOLD;
 		static final boolean TUNER_POWER_MODE = false;
 
 		static final boolean RDS_AUTO_AF = false;
@@ -162,6 +165,11 @@ public final class Storage {
 
 	public int getNotchFilter() {
 		return getPrefInt(Key.TUNER_NOTCH_FILTER, Default.TUNER_NOTCH_FILTER);
+	}
+
+	@NonNull
+	public String getSignalThreshold() {
+		return getPrefString(Key.TUNER_SIGNAL_THRESHOLD, Default.TUNER_SIGNAL_THRESHOLD);
 	}
 
 	public int getAntenna() {

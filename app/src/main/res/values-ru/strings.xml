@@ -154,6 +154,11 @@
 	<string name="pref_tuner_notch_filter_auto">Авто</string>
 	<string name="pref_tuner_notch_filter_low">Нижний (Low)</string>
 	<string name="pref_tuner_notch_filter_high">Верхний (High)</string>
+	<string name="pref_tuner_signal_threshold">Чувствительность поиска</string>
+	<string name="pref_tuner_signal_threshold_very_weak">Максимальная (очень слабые станции)</string>
+	<string name="pref_tuner_signal_threshold_weak">Высокая (по умолчанию)</string>
+	<string name="pref_tuner_signal_threshold_strong">Средняя (сильные станции)</string>
+	<string name="pref_tuner_signal_threshold_very_strong">Низкая (только очень сильные)</string>
 	<string name="pref_tuner_power_mode">Энергосбережение</string>
 	<string name="pref_tuner_power_mode_low">Когда приложение работает в фоновом режиме, тюнер потребляет меньше
 		энергии.</string>

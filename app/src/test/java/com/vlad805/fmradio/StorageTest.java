@@ -84,6 +84,7 @@ public class StorageTest {
         assertEquals(Storage.Default.TUNER_STEREO, storage.isStereoEnabled());
         assertEquals(Storage.Default.TUNER_SOFT_MUTE, storage.isSoftMuteEnabled());
         assertEquals(Storage.Default.TUNER_NOTCH_FILTER, storage.getNotchFilter());
+        assertEquals(Storage.Default.TUNER_SIGNAL_THRESHOLD, storage.getSignalThreshold());
         assertEquals(Storage.Default.TUNER_ANTENNA, storage.getAntenna());
         assertEquals(Storage.Default.TUNER_POWER_MODE, storage.isLowPowerMode());
         assertEquals(Storage.Default.RDS_AUTO_AF, storage.isAutoAfEnabled());
@@ -130,6 +131,7 @@ public class StorageTest {
         storageDefaults.put(Storage.Key.TUNER_STEREO, String.valueOf(storage.isStereoEnabled()));
         storageDefaults.put(Storage.Key.TUNER_SOFT_MUTE, String.valueOf(storage.isSoftMuteEnabled()));
         storageDefaults.put(Storage.Key.TUNER_NOTCH_FILTER, String.valueOf(storage.getNotchFilter()));
+        storageDefaults.put(Storage.Key.TUNER_SIGNAL_THRESHOLD, storage.getSignalThreshold());
         storageDefaults.put(Storage.Key.TUNER_ANTENNA, String.valueOf(storage.getAntenna()));
         storageDefaults.put(Storage.Key.TUNER_POWER_MODE, String.valueOf(storage.isLowPowerMode()));
         storageDefaults.put(Storage.Key.RDS_AUTO_AF, String.valueOf(storage.isAutoAfEnabled()));

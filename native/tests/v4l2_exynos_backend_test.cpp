@@ -1041,4 +1041,21 @@ TEST(V4l2ExynosBackendTest, SeekShutdownUnblocksInFlightSeekWithoutSeekDone) {
     EXPECT_EQ(output.find("\"type\":\"seek_done\""), std::string::npos) << output;
 }
 
+TEST(V4l2ExynosBackendTest, SignalThresholdWritesUnsignedRssiThreshold) {
+    ScanFakeBackend backend;
+    ASSERT_TRUE(backend.init());
+    ASSERT_TRUE(backend.enable(make_default_config()));
+
+    EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kVeryWeak));
+    EXPECT_EQ(backend.get_written_ctrl(kS610CidRssiTh), 151);
+    EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kWeak));
+    EXPECT_EQ(backend.get_written_ctrl(kS610CidRssiTh), 156);
+    EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kStrong));
+    EXPECT_EQ(backend.get_written_ctrl(kS610CidRssiTh), 160);
+    EXPECT_TRUE(backend.set_signal_threshold(SignalThreshold::kVeryStrong));
+    EXPECT_EQ(backend.get_written_ctrl(kS610CidRssiTh), 166);
+
+    ASSERT_TRUE(backend.disable());
+}
+
 }  // namespace
