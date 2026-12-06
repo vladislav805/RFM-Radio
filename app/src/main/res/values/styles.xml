@@ -23,11 +23,16 @@
 	</style>
 
 	<style name="RfmPreferenceTheme" parent="PreferenceThemeOverlay">
+		<item name="preferenceCategoryStyle">@style/RfmPreferenceCategory</item>
 		<item name="preferenceStyle">@style/RfmPreference</item>
 		<item name="preferenceScreenStyle">@style/RfmPreferenceScreen</item>
 		<item name="dialogPreferenceStyle">@style/RfmDialogPreference</item>
 		<item name="editTextPreferenceStyle">@style/RfmEditTextPreference</item>
 		<item name="switchPreferenceCompatStyle">@style/RfmSwitchPreference</item>
+	</style>
+
+	<style name="RfmPreferenceCategory" parent="Preference.Category.Material">
+		<item name="android:layout">@layout/pref_category_header</item>
 	</style>
 
 	<style name="RfmPreference" parent="Preference.Material">
@@ -36,6 +41,7 @@
 
 	<style name="RfmPreferenceScreen" parent="Preference.PreferenceScreen.Material">
 		<item name="android:layout">@layout/pref_row</item>
+		<item name="android:widgetLayout">@layout/pref_widget_chevron</item>
 	</style>
 
 	<style name="RfmDialogPreference" parent="Preference.DialogPreference.Material">

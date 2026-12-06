@@ -1,14 +1,20 @@
 package com.vlad805.fmradio.fragments;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -18,16 +24,25 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.os.LocaleListCompat;
 import androidx.preference.EditTextPreference;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
+import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceFragmentCompat;
+import androidx.preference.PreferenceGroupAdapter;
+import androidx.preference.PreferenceScreen;
+import androidx.preference.PreferenceViewHolder;
 import androidx.preference.SwitchPreferenceCompat;
 import androidx.preference.TwoStatePreference;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.shape.CornerFamily;
+import com.google.android.material.shape.MaterialShapeDrawable;
+import com.google.android.material.shape.ShapeAppearanceModel;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.transition.MaterialSharedAxis;
 import com.vlad805.fmradio.BuildConfig;
@@ -41,6 +56,7 @@ import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.ProgressDialog;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.preferences.BandUtils;
+import com.vlad805.fmradio.preferences.DescriptionPreference;
 
 import org.json.JSONObject;
 
@@ -122,9 +138,139 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		final RecyclerView listView = getListView();
 		listView.setTransitionGroup(true);
 		final float density = getResources().getDisplayMetrics().density;
+		final int topPad = Math.round(8f * density);
 		final int bottomPad = Math.round(16f * density);
-		listView.setPadding(listView.getPaddingLeft(), listView.getPaddingTop(), listView.getPaddingRight(), bottomPad);
+		listView.setPadding(listView.getPaddingLeft(), topPad, listView.getPaddingRight(), bottomPad);
 		listView.setClipToPadding(false);
+		listView.addItemDecoration(new GroupedCardDividerDecoration(requireContext()));
+	}
+
+	@NonNull
+	@Override
+	@SuppressLint("RestrictedApi")
+	protected RecyclerView.Adapter onCreateAdapter(@NonNull final PreferenceScreen preferenceScreen) {
+		return new GroupedPreferenceAdapter(preferenceScreen);
+	}
+
+	private static boolean isCardItem(@Nullable final Preference preference) {
+		return preference != null
+				&& !(preference instanceof PreferenceCategory)
+				&& !(preference instanceof DescriptionPreference);
+	}
+
+	@SuppressLint("RestrictedApi")
+	private static final class GroupedPreferenceAdapter extends PreferenceGroupAdapter {
+		GroupedPreferenceAdapter(@NonNull final PreferenceScreen screen) {
+			super(screen);
+		}
+
+		@Override
+		public void onBindViewHolder(@NonNull final PreferenceViewHolder holder, final int position) {
+			super.onBindViewHolder(holder, position);
+
+			final Preference item = getItem(position);
+			final View view = holder.itemView;
+			final float density = view.getResources().getDisplayMetrics().density;
+			final ViewGroup.LayoutParams rawParams = view.getLayoutParams();
+			final ViewGroup.MarginLayoutParams params = rawParams instanceof ViewGroup.MarginLayoutParams
+					? (ViewGroup.MarginLayoutParams) rawParams
+					: null;
+
+			if (!isCardItem(item)) {
+				view.setBackground(null);
+				if (params != null) {
+					params.setMargins(0, 0, 0, 0);
+					view.setLayoutParams(params);
+				}
+				return;
+			}
+
+			final boolean prevIsCard = position > 0 && isCardItem(getItem(position - 1));
+			final boolean nextIsCard = position + 1 < getItemCount() && isCardItem(getItem(position + 1));
+
+			final float radius = 16f * density;
+			final float topRadius = prevIsCard ? 0f : radius;
+			final float bottomRadius = nextIsCard ? 0f : radius;
+
+			final ShapeAppearanceModel shape = ShapeAppearanceModel.builder()
+					.setTopLeftCorner(CornerFamily.ROUNDED, topRadius)
+					.setTopRightCorner(CornerFamily.ROUNDED, topRadius)
+					.setBottomLeftCorner(CornerFamily.ROUNDED, bottomRadius)
+					.setBottomRightCorner(CornerFamily.ROUNDED, bottomRadius)
+					.build();
+
+			final int surfaceColor = MaterialColors.getColor(
+					view,
+					com.google.android.material.R.attr.colorSurfaceContainer
+			);
+			final int rippleColor = MaterialColors.getColor(
+					view,
+					androidx.appcompat.R.attr.colorControlHighlight
+			);
+
+			final MaterialShapeDrawable background = new MaterialShapeDrawable(shape);
+			background.setFillColor(ColorStateList.valueOf(surfaceColor));
+
+			final MaterialShapeDrawable mask = new MaterialShapeDrawable(shape);
+			mask.setFillColor(ColorStateList.valueOf(0xFFFFFFFF));
+
+			view.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), background, mask));
+
+			if (params != null) {
+				final int horizontalMargin = Math.round(16f * density);
+				final int topMargin = prevIsCard ? 0 : Math.round(4f * density);
+				final int bottomMargin = nextIsCard ? 0 : Math.round(8f * density);
+				params.setMargins(horizontalMargin, topMargin, horizontalMargin, bottomMargin);
+				view.setLayoutParams(params);
+			}
+		}
+	}
+
+	@SuppressLint("RestrictedApi")
+	private static final class GroupedCardDividerDecoration extends RecyclerView.ItemDecoration {
+		private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final float mHeightPx;
+
+		GroupedCardDividerDecoration(@NonNull final Context context) {
+			final float density = context.getResources().getDisplayMetrics().density;
+			mHeightPx = Math.max(1f, density);
+			final int outlineColor = MaterialColors.getColor(
+					context,
+					com.google.android.material.R.attr.colorOutlineVariant,
+					0x33888888
+			);
+			mPaint.setColor(ColorUtils.setAlphaComponent(outlineColor, 0x66));
+		}
+
+		@Override
+		public void onDrawOver(
+				@NonNull final Canvas canvas,
+				@NonNull final RecyclerView parent,
+				@NonNull final RecyclerView.State state
+		) {
+			final RecyclerView.Adapter<?> rawAdapter = parent.getAdapter();
+			if (!(rawAdapter instanceof PreferenceGroupAdapter)) {
+				return;
+			}
+			final PreferenceGroupAdapter adapter = (PreferenceGroupAdapter) rawAdapter;
+
+			final int childCount = parent.getChildCount();
+			for (int i = 0; i < childCount; i++) {
+				final View child = parent.getChildAt(i);
+				final int position = parent.getChildAdapterPosition(child);
+				if (position == RecyclerView.NO_POSITION || position + 1 >= adapter.getItemCount()) {
+					continue;
+				}
+				if (!isCardItem(adapter.getItem(position)) || !isCardItem(adapter.getItem(position + 1))) {
+					continue;
+				}
+
+				final float left = child.getLeft();
+				final float right = child.getRight();
+				final float bottom = child.getBottom() + child.getTranslationY();
+				canvas.drawRect(left, bottom - mHeightPx, right, bottom, mPaint);
+			}
+		}
 	}
 
 	@Override
@@ -162,10 +308,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 				messageView.setVisibility(View.VISIBLE);
 			}
 
-			final int inputType = Storage.Key.TUNER_ANTENNA.equals(editPref.getKey())
-					? InputType.TYPE_CLASS_NUMBER
-					: InputType.TYPE_CLASS_TEXT;
-			editText.setInputType(inputType);
+			editText.setInputType(InputType.TYPE_CLASS_TEXT);
 			if (editPref.getText() != null) {
 				editText.setText(editPref.getText());
 				editText.setSelection(editPref.getText().length());
@@ -222,21 +365,6 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	}
 
 	private void configureInteractivePreferences(final TunerDriver driver) {
-		if (!driver.hasKnownCapabilities() || driver.supportsAntenna()) {
-			final EditTextPreference antenna = findPreference(Storage.Key.TUNER_ANTENNA);
-			if (antenna != null) {
-				antenna.setOnBindEditTextListener(editText -> editText.setInputType(InputType.TYPE_CLASS_NUMBER));
-				antenna.setOnPreferenceChangeListener((preference, newValue) -> {
-					final String raw = newValue instanceof String ? (String) newValue : null;
-					if (!Storage.isValidNonNegativeInt(raw)) {
-						Toast.makeText(requireContext(), R.string.pref_tuner_antenna_error, Toast.LENGTH_SHORT).show();
-						return false;
-					}
-					return true;
-				});
-			}
-		}
-
 		for (final String key : new String[]{Storage.Key.RECORDING_DIRECTORY, Storage.Key.RECORDING_FILENAME}) {
 			final EditTextPreference textPref = findPreference(key);
 			if (textPref != null) {

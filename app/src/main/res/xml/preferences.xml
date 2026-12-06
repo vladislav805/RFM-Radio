@@ -7,68 +7,90 @@
         app:key="screen_tuner"
         app:title="@string/pref_header_tuner">
 
-        <ListPreference
-            app:defaultValue="1"
-            app:dialogTitle="@string/pref_tuner_region"
-            app:entries="@array/pref_tuner_region_entries"
-            app:entryValues="@array/pref_tuner_region_values"
-            app:icon="@drawable/ic_band"
-            app:key="tuner_region"
-            app:title="@string/pref_tuner_region"
-            app:useSimpleSummaryProvider="true" />
+        <PreferenceCategory
+            app:iconSpaceReserved="false"
+            app:key="tuner_group_band"
+            app:title="@string/pref_tuner_group_band">
 
-        <ListPreference
-            app:defaultValue="2"
-            app:dialogTitle="@string/pref_tuner_spacing"
-            app:entries="@array/pref_tuner_spacing_entries"
-            app:entryValues="@array/pref_tuner_spacing_values"
-            app:icon="@drawable/ic_step_freq"
-            app:key="tuner_spacing"
-            app:title="@string/pref_tuner_spacing"
-            app:useSimpleSummaryProvider="true" />
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="1"
+                app:dialogTitle="@string/pref_tuner_region"
+                app:entries="@array/pref_tuner_region_entries"
+                app:entryValues="@array/pref_tuner_region_values"
+                app:icon="@drawable/ic_band"
+                app:key="tuner_region"
+                app:title="@string/pref_tuner_region"
+                app:useSimpleSummaryProvider="true" />
 
-        <SwitchPreferenceCompat
-            app:defaultValue="true"
-            app:icon="@drawable/ic_stereo"
-            app:key="tuner_stereo"
-            app:summaryOff="@string/pref_tuner_stereo_off"
-            app:summaryOn="@string/pref_tuner_stereo_on"
-            app:title="@string/pref_tuner_stereo" />
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="2"
+                app:dialogTitle="@string/pref_tuner_spacing"
+                app:entries="@array/pref_tuner_spacing_entries"
+                app:entryValues="@array/pref_tuner_spacing_values"
+                app:icon="@drawable/ic_step_freq"
+                app:key="tuner_spacing"
+                app:title="@string/pref_tuner_spacing"
+                app:useSimpleSummaryProvider="true" />
 
-        <SwitchPreferenceCompat
-            app:defaultValue="true"
-            app:icon="@drawable/ic_soft_mute"
-            app:key="tuner_soft_mute"
-            app:summaryOff="@string/pref_tuner_soft_mute_off"
-            app:summaryOn="@string/pref_tuner_soft_mute_on"
-            app:title="@string/pref_tuner_soft_mute" />
+        </PreferenceCategory>
 
-        <ListPreference
-            app:defaultValue="0"
-            app:dialogTitle="@string/pref_tuner_notch_filter"
-            app:entries="@array/pref_tuner_notch_filter_entries"
-            app:entryValues="@array/pref_tuner_notch_filter_values"
-            app:icon="@drawable/ic_notch_filter"
-            app:key="tuner_notch_filter"
-            app:title="@string/pref_tuner_notch_filter"
-            app:useSimpleSummaryProvider="true" />
+        <PreferenceCategory
+            app:iconSpaceReserved="false"
+            app:key="tuner_group_audio"
+            app:title="@string/pref_tuner_group_audio">
 
-        <EditTextPreference
-            app:defaultValue="0"
-            app:dialogMessage="@string/pref_tuner_antenna_message"
-            app:dialogTitle="@string/pref_tuner_antenna"
-            app:icon="@drawable/ic_antenna"
-            app:key="tuner_antenna"
-            app:title="@string/pref_tuner_antenna"
-            app:useSimpleSummaryProvider="true" />
+            <SwitchPreferenceCompat
+                app:defaultValue="true"
+                app:icon="@drawable/ic_stereo"
+                app:key="tuner_stereo"
+                app:summaryOff="@string/pref_tuner_stereo_off"
+                app:summaryOn="@string/pref_tuner_stereo_on"
+                app:title="@string/pref_tuner_stereo" />
 
-        <SwitchPreferenceCompat
-            app:defaultValue="false"
-            app:icon="@drawable/ic_power"
-            app:key="tuner_power_mode"
-            app:summaryOff="@string/pref_tuner_power_mode_normal"
-            app:summaryOn="@string/pref_tuner_power_mode_low"
-            app:title="@string/pref_tuner_power_mode" />
+            <SwitchPreferenceCompat
+                app:defaultValue="true"
+                app:icon="@drawable/ic_soft_mute"
+                app:key="tuner_soft_mute"
+                app:summaryOff="@string/pref_tuner_soft_mute_off"
+                app:summaryOn="@string/pref_tuner_soft_mute_on"
+                app:title="@string/pref_tuner_soft_mute" />
+
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="0"
+                app:dialogTitle="@string/pref_tuner_notch_filter"
+                app:entries="@array/pref_tuner_notch_filter_entries"
+                app:entryValues="@array/pref_tuner_notch_filter_values"
+                app:icon="@drawable/ic_notch_filter"
+                app:key="tuner_notch_filter"
+                app:title="@string/pref_tuner_notch_filter"
+                app:useSimpleSummaryProvider="true" />
+
+        </PreferenceCategory>
+
+        <PreferenceCategory
+            app:iconSpaceReserved="false"
+            app:key="tuner_group_hardware"
+            app:title="@string/pref_tuner_group_hardware">
+
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="0"
+                app:dialogTitle="@string/pref_tuner_antenna"
+                app:entries="@array/pref_tuner_antenna_entries"
+                app:entryValues="@array/pref_tuner_antenna_values"
+                app:icon="@drawable/ic_antenna"
+                app:key="tuner_antenna"
+                app:title="@string/pref_tuner_antenna"
+                app:useSimpleSummaryProvider="true" />
+
+            <SwitchPreferenceCompat
+                app:defaultValue="false"
+                app:icon="@drawable/ic_power"
+                app:key="tuner_power_mode"
+                app:summaryOff="@string/pref_tuner_power_mode_normal"
+                app:summaryOn="@string/pref_tuner_power_mode_low"
+                app:title="@string/pref_tuner_power_mode" />
+
+        </PreferenceCategory>
 
     </PreferenceScreen>
 
@@ -77,11 +99,8 @@
         app:key="screen_rds"
         app:title="@string/pref_header_rds">
 
-        <Preference
-            app:enabled="false"
-            app:iconSpaceReserved="false"
-            app:key="tuner_rds_description"
-            app:summary="@string/pref_tuner_rds_description" />
+        <com.vlad805.fmradio.preferences.RdsInfoPreference
+            app:key="tuner_rds_description" />
 
         <SwitchPreferenceCompat
             app:defaultValue="false"
@@ -98,25 +117,7 @@
         app:key="screen_recording"
         app:title="@string/pref_header_recording">
 
-        <EditTextPreference
-            app:defaultValue="@string/pref_recording_path_value"
-            app:dialogMessage="@string/pref_recording_path_name_description"
-            app:dialogTitle="@string/pref_recording_path_title"
-            app:icon="@drawable/ic_directory"
-            app:key="recording_directory"
-            app:title="@string/pref_recording_path_title"
-            app:useSimpleSummaryProvider="true" />
-
-        <EditTextPreference
-            app:defaultValue="@string/pref_recording_name_value"
-            app:dialogMessage="@string/pref_recording_path_name_description"
-            app:dialogTitle="@string/pref_recording_name_title"
-            app:icon="@drawable/ic_file_music"
-            app:key="recording_filename"
-            app:title="@string/pref_recording_name_title"
-            app:useSimpleSummaryProvider="true" />
-
-        <ListPreference
+        <com.vlad805.fmradio.preferences.ExpandableListPreference
             app:defaultValue="0"
             app:dialogTitle="@string/pref_recording_format_title"
             app:entries="@array/pref_recording_format_entries"
@@ -133,12 +134,46 @@
             app:summary="@string/pref_recording_save_past_summary"
             app:title="@string/pref_recording_save_past" />
 
-        <SwitchPreferenceCompat
-            app:defaultValue="true"
-            app:icon="@drawable/ic_notifications"
-            app:key="recording_show_notify"
-            app:summary="@string/pref_recording_show_notify_summary"
-            app:title="@string/pref_recording_show_notify" />
+        <PreferenceCategory
+            app:iconSpaceReserved="false"
+            app:key="recording_group_storage"
+            app:title="@string/pref_recording_group_storage">
+
+            <com.vlad805.fmradio.preferences.DescriptionPreference
+                app:key="recording_path_description"
+                app:summary="@string/pref_recording_path_name_description" />
+
+            <EditTextPreference
+                app:defaultValue="@string/pref_recording_path_value"
+                app:dialogTitle="@string/pref_recording_path_title"
+                app:icon="@drawable/ic_directory"
+                app:key="recording_directory"
+                app:title="@string/pref_recording_path_title"
+                app:useSimpleSummaryProvider="true" />
+
+            <EditTextPreference
+                app:defaultValue="@string/pref_recording_name_value"
+                app:dialogTitle="@string/pref_recording_name_title"
+                app:icon="@drawable/ic_file_music"
+                app:key="recording_filename"
+                app:title="@string/pref_recording_name_title"
+                app:useSimpleSummaryProvider="true" />
+
+        </PreferenceCategory>
+
+        <PreferenceCategory
+            app:iconSpaceReserved="false"
+            app:key="recording_group_notifications"
+            app:title="@string/pref_header_notifications">
+
+            <SwitchPreferenceCompat
+                app:defaultValue="true"
+                app:icon="@drawable/ic_notifications"
+                app:key="recording_show_notify"
+                app:summary="@string/pref_recording_show_notify_summary"
+                app:title="@string/pref_recording_show_notify" />
+
+        </PreferenceCategory>
 
     </PreferenceScreen>
 
@@ -147,35 +182,7 @@
         app:key="screen_app"
         app:title="@string/pref_header_app">
 
-        <SwitchPreferenceCompat
-            app:defaultValue="false"
-            app:icon="@drawable/ic_autostart"
-            app:key="app_auto_startup"
-            app:summaryOff="@string/pref_auto_startup_disabled"
-            app:summaryOn="@string/pref_app_auto_startup_enabled"
-            app:title="@string/pref_app_auto_startup" />
-
-        <ListPreference
-            app:defaultValue="3"
-            app:dialogTitle="@string/pref_app_favorites_columns"
-            app:entries="@array/pref_app_favorites_columns"
-            app:entryValues="@array/pref_app_favorites_columns"
-            app:icon="@drawable/ic_grid_view"
-            app:key="app_favorites_columns"
-            app:title="@string/pref_app_favorites_columns"
-            app:useSimpleSummaryProvider="true" />
-
-        <ListPreference
-            app:defaultValue="system"
-            app:dialogTitle="@string/pref_app_theme"
-            app:entries="@array/pref_app_theme_entries"
-            app:entryValues="@array/pref_app_theme_values"
-            app:icon="@drawable/ic_theme"
-            app:key="app_theme"
-            app:title="@string/pref_app_theme"
-            app:useSimpleSummaryProvider="true" />
-
-        <ListPreference
+        <com.vlad805.fmradio.preferences.ExpandableListPreference
             app:defaultValue="system"
             app:dialogTitle="@string/pref_app_language"
             app:entries="@array/pref_app_language_entries"
@@ -185,6 +192,48 @@
             app:persistent="false"
             app:title="@string/pref_app_language"
             app:useSimpleSummaryProvider="true" />
+
+        <PreferenceCategory
+            app:iconSpaceReserved="false"
+            app:key="app_group_appearance"
+            app:title="@string/pref_app_group_appearance">
+
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="system"
+                app:dialogTitle="@string/pref_app_theme"
+                app:entries="@array/pref_app_theme_entries"
+                app:entryValues="@array/pref_app_theme_values"
+                app:icon="@drawable/ic_theme"
+                app:key="app_theme"
+                app:title="@string/pref_app_theme"
+                app:useSimpleSummaryProvider="true" />
+
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="3"
+                app:dialogTitle="@string/pref_app_favorites_columns"
+                app:entries="@array/pref_app_favorites_columns"
+                app:entryValues="@array/pref_app_favorites_columns"
+                app:icon="@drawable/ic_grid_view"
+                app:key="app_favorites_columns"
+                app:title="@string/pref_app_favorites_columns"
+                app:useSimpleSummaryProvider="true" />
+
+        </PreferenceCategory>
+
+        <PreferenceCategory
+            app:iconSpaceReserved="false"
+            app:key="app_group_startup"
+            app:title="@string/pref_app_group_startup">
+
+            <SwitchPreferenceCompat
+                app:defaultValue="false"
+                app:icon="@drawable/ic_autostart"
+                app:key="app_auto_startup"
+                app:summaryOff="@string/pref_auto_startup_disabled"
+                app:summaryOn="@string/pref_app_auto_startup_enabled"
+                app:title="@string/pref_app_auto_startup" />
+
+        </PreferenceCategory>
 
     </PreferenceScreen>
 
@@ -219,7 +268,8 @@
         <Preference
             app:icon="@drawable/ic_info"
             app:key="pref_about"
-            app:title="@string/menu_about" />
+            app:title="@string/menu_about"
+            app:widgetLayout="@layout/pref_widget_chevron" />
 
         <Preference
             app:icon="@drawable/ic_update"
