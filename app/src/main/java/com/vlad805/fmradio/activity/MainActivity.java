@@ -618,6 +618,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             }
 
             mFavoriteController.replaceCurrentListStations(stations);
+            if (frequencies.length > 0 && mRadioClient != null) {
+                mRadioClient.setFrequency(frequencies[0]);
+            }
         }
 
         @Override
