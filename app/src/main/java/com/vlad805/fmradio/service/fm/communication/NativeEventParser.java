@@ -179,8 +179,34 @@ public final class NativeEventParser {
                 patch.setPty(pty);
             }
 
+            if (rds.has("ptyn")) {
+                patch.setPtyn(sanitizeRdsText(rds.optString("ptyn", "")));
+            }
+
+            if (rds.has("ct")) {
+                final String ct = rds.optString("ct", "").trim();
+                if (!ct.isEmpty() && !ct.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")) {
+                    logWarn("Invalid CT payload");
+                    return null;
+                }
+                patch.setCt(ct);
+            }
+
             if (rds.has("tp")) {
                 patch.setTp(rds.optBoolean("tp", false));
+            }
+
+            if (rds.has("ta")) {
+                patch.setTa(rds.optBoolean("ta", false));
+            }
+
+            if (rds.has("ms")) {
+                final String ms = rds.optString("ms", "").trim();
+                if (!ms.isEmpty() && !"music".equals(ms) && !"speech".equals(ms)) {
+                    logWarn("Invalid MS payload");
+                    return null;
+                }
+                patch.setMs(ms);
             }
 
             if (rds.has("af")) {

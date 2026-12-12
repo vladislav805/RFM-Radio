@@ -38,10 +38,13 @@ public final class RadioUIView {
 	private final Context mContext;
 	private final Storage mStorage;
 	private final TextView mFrequencyView;
+	private final TextView mRdsCt;
 	private final TextView mRdsPs;
 	private final TextView mRdsRt;
 	private final TextView mRdsPty;
 	private final TextView mRdsTp;
+	private final TextView mRdsTa;
+	private final TextView mRdsMs;
 	private final TextView mRdsPtyLabel;
 	private final TextView mRdsPi;
 
@@ -57,10 +60,12 @@ public final class RadioUIView {
 	private boolean mShowRtPlusMode = false;
 	private boolean mStatusShown;
 	private String mLastPtyText = "";
+	private String mLastPtyKindLabel = "";
 	private String mLastDisplayedPty = "";
 	private String mLastPtyLabel = "";
 	private String mLastPsText = "";
 	private String mLastPiText = "";
+	private String mLastCtText = "";
 	private String mLastRtText = "";
 	private boolean mShowingEmptyRt = true;
 	private ValueAnimator mRtAppendAnimator;
@@ -70,10 +75,13 @@ public final class RadioUIView {
 		mStorage = Storage.get(mContext);
 
 		mFrequencyView = root.findViewById(R.id.frequency_mhz);
+		mRdsCt = root.findViewById(R.id.frequency_ct);
 		mRdsPs = root.findViewById(R.id.frequency_ps);
 		mRdsRt = root.findViewById(R.id.frequency_rt);
 		mRdsPty = root.findViewById(R.id.frequency_pty);
 		mRdsTp = root.findViewById(R.id.frequency_tp);
+		mRdsTa = root.findViewById(R.id.frequency_ta);
+		mRdsMs = root.findViewById(R.id.frequency_ms);
 		mRdsPtyLabel = root.findViewById(R.id.frequency_pty_label);
 		mRdsPi = root.findViewById(R.id.frequency_pi);
 
@@ -212,7 +220,11 @@ public final class RadioUIView {
 				state.getRt(),
 				state.getRtPlus(),
 				state.getPty(),
+				state.getPtyn(),
+				state.getCt(),
 				state.hasTrafficProgramme(),
+				state.hasTrafficAnnouncement(),
+				state.getMusicSpeech(),
 				state.getPi(),
 				state.getCountry()
 		);
@@ -228,7 +240,11 @@ public final class RadioUIView {
 				snapshot.getRt(),
 				snapshot.getRtPlus(),
 				snapshot.getPty(),
+				"",
+				"",
 				snapshot.hasTrafficProgramme(),
+				false,
+				"",
 				snapshot.getPi(),
 				snapshot.getCountry()
 		);
@@ -239,11 +255,32 @@ public final class RadioUIView {
 			final String rawRt,
 			final RtPlusInfo rawRtPlus,
 			final int pty,
+			final String rawPtyn,
+			final String rawCt,
 			final boolean tp,
+			final boolean ta,
+			final String rawMs,
 			final String rawPi,
 			final String rawCountry
 	) {
 		mRdsTp.setVisibility(tp ? View.VISIBLE : View.GONE);
+		if (mRdsTa != null) {
+			mRdsTa.setVisibility(ta ? View.VISIBLE : View.GONE);
+		}
+		if (mRdsMs != null) {
+			final String ms = rawMs != null ? rawMs.trim() : "";
+			if ("music".equals(ms)) {
+				mRdsMs.setText(R.string.rds_ms_music_label);
+				mRdsMs.setContentDescription(getContext().getString(R.string.rds_ms_music_description));
+				mRdsMs.setVisibility(View.VISIBLE);
+			} else if ("speech".equals(ms)) {
+				mRdsMs.setText(R.string.rds_ms_speech_label);
+				mRdsMs.setContentDescription(getContext().getString(R.string.rds_ms_speech_description));
+				mRdsMs.setVisibility(View.VISIBLE);
+			} else {
+				mRdsMs.setVisibility(View.GONE);
+			}
+		}
 		final String placeholder = getContext().getString(R.string.rds_placeholder);
 
 		final String ps = rawPs != null ? rawPs.trim() : "";
@@ -308,10 +345,40 @@ public final class RadioUIView {
 
 		final int region = mStorage.getRegion();
 		final String ptyName = UtilsLocalization.getProgramType(getContext(), pty, region);
-		mLastPtyText = (ptyName == null || ptyName.trim().isEmpty()) ? placeholder : ptyName;
+		final String ptyBase = ptyName != null ? ptyName.trim() : "";
+		final String ptyn = rawPtyn != null ? rawPtyn.trim() : "";
+		final String ptyPrefix = getContext().getString(R.string.rds_pty_prefix);
+		final String ptynPrefix = getContext().getString(R.string.rds_ptyn_prefix);
+		if (!ptyn.isEmpty() && !ptyBase.isEmpty()) {
+			mLastPtyText = ptyn + " · " + ptyBase;
+			mLastPtyKindLabel = ptynPrefix + " · " + ptyPrefix;
+		} else if (!ptyn.isEmpty()) {
+			mLastPtyText = ptyn;
+			mLastPtyKindLabel = ptynPrefix;
+		} else if (!ptyBase.isEmpty()) {
+			mLastPtyText = ptyBase;
+			mLastPtyKindLabel = ptyPrefix;
+		} else {
+			mLastPtyText = placeholder;
+			mLastPtyKindLabel = ptyPrefix;
+		}
 
 		if (!mStatusShown) {
-			updatePtyDisplay(getContext().getString(R.string.rds_pty_prefix), mLastPtyText);
+			updatePtyDisplay(mLastPtyKindLabel, mLastPtyText);
+		}
+
+		if (mRdsCt != null) {
+			final String ct = formatClockTimeForDisplay(rawCt);
+			if (ct.isEmpty()) {
+				mLastCtText = "";
+				mRdsCt.setVisibility(View.GONE);
+			} else {
+				mRdsCt.setVisibility(View.VISIBLE);
+				if (!ct.equals(mLastCtText)) {
+					mLastCtText = ct;
+					setTextSmooth(mRdsCt, ct);
+				}
+			}
 		}
 
 		final String pi = rawPi != null ? rawPi.trim() : "";
@@ -323,6 +390,21 @@ public final class RadioUIView {
 			mLastPiText = nextPi;
 			setTextSmooth(mRdsPi, nextPi);
 		}
+	}
+
+	private static String formatClockTimeForDisplay(final String rawCt) {
+		if (rawCt == null) {
+			return "";
+		}
+		final String trimmed = rawCt.trim();
+		// Wire format from native is "YYYY-MM-DD HH:MM:SS"; display as "DD.MM.YYYY HH:MM".
+		if (trimmed.length() >= 16 && trimmed.charAt(4) == '-' && trimmed.charAt(7) == '-' && trimmed.charAt(10) == ' ') {
+			return trimmed.substring(8, 10) + "."
+					+ trimmed.substring(5, 7) + "."
+					+ trimmed.substring(0, 4) + " "
+					+ trimmed.substring(11, 16);
+		}
+		return trimmed;
 	}
 
 	private void updateRtPlusButtonVisibility(final boolean visible) {
@@ -400,8 +482,11 @@ public final class RadioUIView {
 	public final void hideStatus() {
 		mStatusShown = false;
 		final String placeholder = getContext().getString(R.string.rds_placeholder);
+		final String label = mLastPtyKindLabel.isEmpty()
+				? getContext().getString(R.string.rds_pty_prefix)
+				: mLastPtyKindLabel;
 		updatePtyDisplay(
-				getContext().getString(R.string.rds_pty_prefix),
+				label,
 				mLastPtyText.isEmpty() ? placeholder : mLastPtyText
 		);
 	}
@@ -488,6 +573,16 @@ public final class RadioUIView {
 
 	public final void clearMetadata() {
 		mRdsTp.setVisibility(View.GONE);
+		if (mRdsTa != null) {
+			mRdsTa.setVisibility(View.GONE);
+		}
+		if (mRdsMs != null) {
+			mRdsMs.setVisibility(View.GONE);
+		}
+		mLastCtText = "";
+		if (mRdsCt != null) {
+			mRdsCt.setVisibility(View.GONE);
+		}
 		final String placeholder = getContext().getString(R.string.rds_placeholder);
 		cancelRtAppendAnimator();
 		if (!placeholder.equals(mLastPsText) && !mLastPsText.isEmpty()) {
@@ -528,8 +623,9 @@ public final class RadioUIView {
 		}
 		setRtPlusMode(false);
 		mLastPtyText = placeholder;
+		mLastPtyKindLabel = getContext().getString(R.string.rds_pty_prefix);
 		if (!mStatusShown) {
-			updatePtyDisplay(getContext().getString(R.string.rds_pty_prefix), placeholder);
+			updatePtyDisplay(mLastPtyKindLabel, placeholder);
 		}
 	}
 }

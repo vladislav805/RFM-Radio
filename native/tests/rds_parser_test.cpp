@@ -994,3 +994,60 @@ TEST(RdsParserTest, RejectsV4l2RawRdsEccWithNonZeroVariantOrBlockError) {
     };
     EXPECT_FALSE(parse_v4l2_raw_rds_ecc(block_error, sizeof(block_error), country));
 }
+
+TEST(RdsParserTest, DecodesClockTimeGroup4aWithMidnightRolloverAndLeapDay) {
+    auto encode_ct = [](uint32_t mjd, int hour, int minute, bool neg, int offset_half,
+                        uint16_t &b, uint16_t &c, uint16_t &d) {
+        b = static_cast<uint16_t>((4U << 12U) | ((mjd >> 15U) & 0x03U));
+        c = static_cast<uint16_t>(((mjd & 0x7FFFU) << 1U) | ((hour >> 4) & 0x01));
+        d = static_cast<uint16_t>(
+                ((hour & 0x0F) << 12) |
+                ((minute & 0x3F) << 6) |
+                (neg ? (1 << 5) : 0) |
+                (offset_half & 0x1F)
+        );
+    };
+
+    char ct[20] = {};
+    uint16_t b = 0, c = 0, d = 0;
+
+    // 2026-12-12 23:07 UTC + 1.0h -> 2026-12-13 00:07:00 (live Love Radio capture MJD 61386).
+    encode_ct(61386, 23, 7, false, 2, b, c, d);
+    ASSERT_TRUE(decode_rds_clock_time(b, c, d, ct));
+    EXPECT_STREQ(ct, "2026-12-13 00:07:00");
+
+    // Rollover backwards across midnight: 2024-03-01 00:30 UTC - 2.0h -> 2024-02-29 22:30:00 (leap day).
+    encode_ct(60370, 0, 30, true, 4, b, c, d);
+    ASSERT_TRUE(decode_rds_clock_time(b, c, d, ct));
+    EXPECT_STREQ(ct, "2024-02-29 22:30:00");
+
+    // Reject invalid hour, minute, offset, and out-of-range MJD.
+    encode_ct(61386, 24, 0, false, 0, b, c, d);
+    EXPECT_FALSE(decode_rds_clock_time(b, c, d, ct));
+    encode_ct(61386, 12, 60, false, 0, b, c, d);
+    EXPECT_FALSE(decode_rds_clock_time(b, c, d, ct));
+    encode_ct(61386, 12, 0, false, 30, b, c, d);
+    EXPECT_FALSE(decode_rds_clock_time(b, c, d, ct));
+    encode_ct(1000, 12, 0, false, 0, b, c, d);
+    EXPECT_FALSE(decode_rds_clock_time(b, c, d, ct));
+}
+
+TEST(RdsParserTest, AssemblesPtynGroup10aAndHandlesAbToggle) {
+    RdsPtynAssembler ptyn;
+    ptyn.reset();
+    char out[32] = {};
+
+    // Live 94.1 MHz capture: seg 0 = "3BE3", seg 1 = "DA\0\0", ab = 1.
+    EXPECT_FALSE(ptyn.feed(0xA130, 0x3342, 0x4533, out));
+    ASSERT_TRUE(ptyn.feed(0xA131, 0x4441, 0x0000, out));
+    EXPECT_STREQ(out, "3BE3DA");
+
+    // Duplicate cycle does not re-emit.
+    EXPECT_FALSE(ptyn.feed(0xA130, 0x3342, 0x4533, out));
+    EXPECT_FALSE(ptyn.feed(0xA131, 0x4441, 0x0000, out));
+
+    // A/B toggle starts a new PTYN ("ROCK    " -> "ROCK").
+    EXPECT_FALSE(ptyn.feed(0xA120, 0x524F, 0x434B, out));
+    ASSERT_TRUE(ptyn.feed(0xA121, 0x2020, 0x2020, out));
+    EXPECT_STREQ(out, "ROCK");
+}

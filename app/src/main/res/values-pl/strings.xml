@@ -101,7 +101,11 @@
 	<string name="pref_rds_info_pi">Program Identification — unikalny 4-znakowy kod hex stacji</string>
 	<string name="pref_rds_info_ecc">Extended Country Code — kraj nadawania (razem z PI)</string>
 	<string name="pref_rds_info_pty">Program Type — gatunek stacji</string>
+	<string name="pref_rds_info_ptyn">Program Type Name — własna nazwa gatunku (do 8 znaków)</string>
+	<string name="pref_rds_info_ct">Clock Time — data i lokalny czas nadawany przez stację</string>
 	<string name="pref_rds_info_tp">Traffic Programme — stacja nadaje komunikaty drogowe</string>
+	<string name="pref_rds_info_ta">Traffic Announcement — komunikat drogowy jest aktualnie nadawany</string>
+	<string name="pref_rds_info_ms">Music/Speech — wskazuje, czy nadawana jest muzyka (MUS), czy mowa (SPC)</string>
 	<string name="pref_rds_info_af">Alternative Frequencies — alternatywne częstotliwości tej samej stacji w sąsiednich regionach</string>
 	<string name="pref_not_supported_by_device">Nieobsługiwane przez urządzenie</string>
 	<string name="pref_header_recording">Nagrywanie</string>

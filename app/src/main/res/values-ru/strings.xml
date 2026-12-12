@@ -74,7 +74,11 @@
 	<string name="pref_rds_info_pi">Program Identification — уникальный 4-значный hex-код станции</string>
 	<string name="pref_rds_info_ecc">Extended Country Code — страна вещания (в паре с PI)</string>
 	<string name="pref_rds_info_pty">Program Type — жанр радиостанции</string>
+	<string name="pref_rds_info_ptyn">Program Type Name — уточнение жанра от станции (до 8 символов)</string>
+	<string name="pref_rds_info_ct">Clock Time — дата и местное время, передаваемые станцией</string>
 	<string name="pref_rds_info_tp">Traffic Programme — станция передаёт дорожные сводки</string>
+	<string name="pref_rds_info_ta">Traffic Announcement — прямо сейчас в эфире дорожная сводка</string>
+	<string name="pref_rds_info_ms">Music/Speech — флаг типа эфира: музыка (MUS) или речь (SPC)</string>
 	<string name="pref_rds_info_af">Alternative Frequencies — альтернативные частоты той же станции в соседних регионах</string>
 	<string name="pref_not_supported_by_device">Не поддерживается устройством</string>
 	<string name="pref_recording_format_title">Формат записи</string>

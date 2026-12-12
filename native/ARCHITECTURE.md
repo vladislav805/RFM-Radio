@@ -348,19 +348,27 @@ State is sent as partial patches:
     "pi": "7756",
     "country": "UA",
     "pty": 7,
+    "ptyn": "3BE3DA",
+    "ct": "2026-12-13 01:48:00",
     "tp": true,
+    "ta": false,
+    "ms": "music",
     "af": [99500, 103200]
   }
 }
 ```
 
 Only changed/present fields are included. Supported state fields are frequency,
-stereo, RMSSI, SINR, PS, RT, PI, country, PTY, TP, RT+ and AF frequencies. RMSSI is a signed
+stereo, RMSSI, SINR, PS, RT, PI, country, PTY, PTYN, CT, TP, TA, M/S, RT+ and AF frequencies. RMSSI is a signed
 receiver value serialized as a top-level `rmssi` field. Country is a two-letter
 code decoded from the registered ECC and PI country-code combination.
-The boolean `rds.tp` turns true when the station signals that it carries traffic
-announcements. It defaults to false. A station metadata reset emits `false`
-when the indicator was on. Patches without `tp` preserve its current value.
+`rds.ptyn` carries the up to 8-character Programme Type Name from group 10A.
+`rds.ct` carries station-local Clock Time and Date from group 4A formatted as
+`YYYY-MM-DD HH:MM:00`.
+The booleans `rds.tp` and `rds.ta` signal Traffic Programme and active Traffic
+Announcement respectively (default `false`); `rds.ms` is `"music"`, `"speech"`,
+or `""` when unknown. A station metadata reset clears these fields when active.
+Patches omitting them preserve their current values.
 
 Seek completion (emitted for single hardware seeks even when landing back on the
 cached frequency):

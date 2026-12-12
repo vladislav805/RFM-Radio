@@ -15,7 +15,11 @@ struct RadioStateJsonCache {
     std::string pi;
     std::string country;
     int pty = RADIO_PATCH_ABSENT_INT;
+    std::string ptyn;
+    std::string ct;
     int tp = 0;
+    int ta = 0;
+    std::string ms;
     int af_khz[kRadioJsonMaxAfCount] = {};
     int af_count = RADIO_PATCH_ABSENT_INT;
     int stereo = RADIO_PATCH_ABSENT_INT;

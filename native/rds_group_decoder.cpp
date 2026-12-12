@@ -24,6 +24,7 @@ int trim_rds_trailing(const unsigned char *buf, int len) {
 
 void RdsGroupDecoder::reset() {
     state_ = State{};
+    state_.ptyn.reset();
     rt_plus_.reset();
 }
 
@@ -59,6 +60,8 @@ std::optional<radio_state_patch_t> RdsGroupDecoder::process_group(
         state_.pi = a;
         state_.has_pi = true;
         state_.last_tp = -1;
+        state_.last_ta = -1;
+        state_.last_ms = -1;
         state_.last_ta_ms = -1;
         std::snprintf(state_.pi_text, sizeof(state_.pi_text), "%04X", a);
         patch.pi = state_.pi_text;
@@ -89,6 +92,21 @@ std::optional<radio_state_patch_t> RdsGroupDecoder::process_group(
         state_.last_tp = tp;
         patch.tp = tp;
         dirty = true;
+    }
+
+    if (group_type == 0 || (group_type == 15 && version_b)) {
+        const int ta = (b >> 4) & 1;
+        const int ms = (b >> 3) & 1;
+        if (ta != state_.last_ta) {
+            state_.last_ta = ta;
+            patch.ta = ta;
+            dirty = true;
+        }
+        if (ms != state_.last_ms) {
+            state_.last_ms = ms;
+            patch.ms = ms != 0 ? "music" : "speech";
+            dirty = true;
+        }
     }
 
     if (group_type == 0 && have_d) {
@@ -240,6 +258,22 @@ std::optional<radio_state_patch_t> RdsGroupDecoder::process_group(
                     update_rt_plus_fields(patch, dirty);
                 }
             }
+        }
+    } else if (group_type == 4 && !version_b && have_c && have_d) {
+        char ct_buf[20] = {};
+        if (decode_rds_clock_time(b, c, d, ct_buf) && std::strcmp(state_.ct, ct_buf) != 0) {
+            std::snprintf(state_.ct, sizeof(state_.ct), "%s", ct_buf);
+            log_("rds", "ct pi=%04x time=%s", state_.pi, state_.ct);
+            patch.ct = state_.ct;
+            dirty = true;
+        }
+    } else if (group_type == 10 && !version_b && have_c && have_d) {
+        char ptyn_buf[32] = {};
+        if (state_.ptyn.feed(b, c, d, ptyn_buf) && std::strcmp(state_.ptyn_utf8, ptyn_buf) != 0) {
+            std::snprintf(state_.ptyn_utf8, sizeof(state_.ptyn_utf8), "%s", ptyn_buf);
+            log_("rds", "ptyn pi=%04x text=`%s`", state_.pi, state_.ptyn_utf8);
+            patch.ptyn = state_.ptyn_utf8;
+            dirty = true;
         }
     } else if (
             state_.rtplus_group >= 0 &&

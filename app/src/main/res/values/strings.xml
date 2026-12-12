@@ -81,7 +81,11 @@
 	<string name="pref_rds_info_pi">Program Identification — unique 4-digit hex station code</string>
 	<string name="pref_rds_info_ecc">Extended Country Code — identifies the broadcast country with PI</string>
 	<string name="pref_rds_info_pty">Program Type — station genre</string>
+	<string name="pref_rds_info_ptyn">Program Type Name — custom genre label (up to 8 characters)</string>
+	<string name="pref_rds_info_ct">Clock Time — station date and local time</string>
 	<string name="pref_rds_info_tp">Traffic Programme — station broadcasts traffic announcements</string>
+	<string name="pref_rds_info_ta">Traffic Announcement — live traffic bulletin is currently on air</string>
+	<string name="pref_rds_info_ms">Music/Speech — indicates whether music (MUS) or speech (SPC) is on air</string>
 	<string name="pref_rds_info_af">Alternative Frequencies — other frequencies for the same station in nearby areas</string>
 	<string name="pref_not_supported_by_device">Not supported by device</string>
 	<string name="pref_header_recording">Recording</string>
@@ -200,7 +204,14 @@
     <string name="rds_pi_prefix" translatable="false">PI</string>
     <string name="rds_tp_label" translatable="false">TP</string>
     <string name="rds_tp_description">This station carries traffic announcements</string>
+    <string name="rds_ta_label" translatable="false">TA</string>
+    <string name="rds_ta_description">Traffic announcement is currently on air</string>
+    <string name="rds_ms_music_label" translatable="false">MUS</string>
+    <string name="rds_ms_music_description">Music broadcast</string>
+    <string name="rds_ms_speech_label" translatable="false">SPC</string>
+    <string name="rds_ms_speech_description">Speech broadcast</string>
     <string name="rds_pty_prefix" translatable="false">PTY</string>
+    <string name="rds_ptyn_prefix" translatable="false">PTYN</string>
     <string name="rds_af_label" translatable="false">AF</string>
     <string name="rds_af_count" translatable="false">AF · %d</string>
     <string name="rds_af_dialog_title">Alternative frequencies (AF)</string>

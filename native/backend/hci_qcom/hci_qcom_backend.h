@@ -178,11 +178,14 @@ private:
     std::condition_variable event_cond_;
 
     RtPlusContext rt_plus_;
+    RdsPtynAssembler ptyn_assembler_;
+    char last_ct_[20] = {};
     bool last_rt_plus_valid_ = false;
     uint8_t last_rt_plus_[15] = {};
     bool last_ecc_valid_ = false;
     uint8_t last_ecc_[12] = {};
     int last_tp_ = -1;
-    int last_ta_ms_ = -1;
+    int last_ta_ = -1;
+    int last_ms_ = -1;
     std::string last_error_;
 };

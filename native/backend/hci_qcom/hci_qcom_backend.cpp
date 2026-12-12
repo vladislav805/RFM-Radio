@@ -119,10 +119,13 @@ void HciQcomBackend::reset_scan_locked() {
 
 void HciQcomBackend::reset_rds_locked() {
     rt_plus_.reset();
+    ptyn_assembler_.reset();
+    last_ct_[0] = '\0';
     last_rt_plus_valid_ = false;
     last_ecc_valid_ = false;
     last_tp_ = -1;
-    last_ta_ms_ = -1;
+    last_ta_ = -1;
+    last_ms_ = -1;
 }
 
 bool HciQcomBackend::is_rds_event_active_locked() const {
@@ -1272,7 +1275,6 @@ void HciQcomBackend::handle_program_service(const uint8_t *params, uint8_t len) 
     const int tp = params[3] != 0 ? 1 : 0;
     const int ta = params[4] != 0 ? 1 : 0;
     const int ms = params[5] != 0 ? 1 : 0;
-    const int ta_ms = (ta << 1) | ms;
 
     radio_state_patch_t patch = radio_state_patch_empty();
     bool log_flags = false;
@@ -1282,10 +1284,19 @@ void HciQcomBackend::handle_program_service(const uint8_t *params, uint8_t len) 
             return;
         }
         const bool tp_changed = update_tp_locked(tp, patch);
-        if (tp_changed || ta_ms != last_ta_ms_) {
-            last_ta_ms_ = ta_ms;
-            log_flags = true;
+        bool ta_changed = false;
+        if (ta != last_ta_) {
+            last_ta_ = ta;
+            patch.ta = ta;
+            ta_changed = true;
         }
+        bool ms_changed = false;
+        if (ms != last_ms_) {
+            last_ms_ = ms;
+            patch.ms = ms != 0 ? "music" : "speech";
+            ms_changed = true;
+        }
+        log_flags = tp_changed || ta_changed || ms_changed;
     }
 
     if (log_flags) {
@@ -1479,42 +1490,76 @@ void HciQcomBackend::handle_raw_rds(const uint8_t *params, uint8_t len) {
         num_groups = available;
     }
 
-    std::lock_guard<std::mutex> lock(state_lock_);
-    if (!is_rds_event_active_locked()) {
-        return;
+    char ct_out[20] = {};
+    bool emit_ct = false;
+    uint16_t ct_pi = 0;
+
+    char ptyn_out[32] = {};
+    bool emit_ptyn = false;
+    uint16_t ptyn_pi = 0;
+
+    {
+        std::lock_guard<std::mutex> lock(state_lock_);
+        if (!is_rds_event_active_locked()) {
+            return;
+        }
+
+        for (int i = 0; i < num_groups; ++i) {
+            const uint8_t *group = params + 1 + static_cast<size_t>(i) * kHciRawRdsGroupBytesWithStatus;
+            const uint8_t status_a = group[8];
+            const uint8_t status_b = group[9];
+            const uint8_t status_c = group[10];
+            const uint8_t status_d = group[11];
+
+            const bool valid_a = (status_a & kHciRawRdsBlockStatusMask) == kHciRawRdsBlockStatusValid;
+            const bool valid_b = (status_b & kHciRawRdsBlockStatusMask) == kHciRawRdsBlockStatusValid;
+            const bool valid_c = (status_c & kHciRawRdsBlockStatusMask) == kHciRawRdsBlockStatusValid;
+            const bool valid_d = (status_d & kHciRawRdsBlockStatusMask) == kHciRawRdsBlockStatusValid;
+            if (!valid_a || !valid_b || !valid_c || !valid_d) {
+                continue;
+            }
+
+            const uint16_t a = static_cast<uint16_t>(group[0] | (group[1] << 8U));
+            const uint16_t b = static_cast<uint16_t>(group[2] | (group[3] << 8U));
+            const uint16_t c = static_cast<uint16_t>(group[4] | (group[5] << 8U));
+            const uint16_t d = static_cast<uint16_t>(group[6] | (group[7] << 8U));
+            if (a == 0) {
+                continue;
+            }
+
+            const int group_type = (b >> 12U) & 0x0FU;
+            const bool version_b = ((b >> 11U) & 0x01U) != 0;
+
+            if (group_type == 4 && !version_b) {
+                char decoded[20] = {};
+                if (decode_rds_clock_time(b, c, d, decoded) && std::strcmp(last_ct_, decoded) != 0) {
+                    std::snprintf(last_ct_, sizeof(last_ct_), "%s", decoded);
+                    std::snprintf(ct_out, sizeof(ct_out), "%s", decoded);
+                    ct_pi = a;
+                    emit_ct = true;
+                }
+            } else if (group_type == 10 && !version_b) {
+                char decoded[32] = {};
+                if (ptyn_assembler_.feed(b, c, d, decoded)) {
+                    std::snprintf(ptyn_out, sizeof(ptyn_out), "%s", decoded);
+                    ptyn_pi = a;
+                    emit_ptyn = true;
+                }
+            }
+        }
     }
 
-    for (int i = 0; i < num_groups; ++i) {
-        const uint8_t *group = params + 1 + static_cast<size_t>(i) * kHciRawRdsGroupBytesWithStatus;
-        const uint8_t status_a = group[8];
-        const uint8_t status_b = group[9];
-        const uint8_t status_c = group[10];
-        const uint8_t status_d = group[11];
-
-        const bool valid_a = (status_a & kHciRawRdsBlockStatusMask) == kHciRawRdsBlockStatusValid;
-        const bool valid_b = (status_b & kHciRawRdsBlockStatusMask) == kHciRawRdsBlockStatusValid;
-        if (!valid_a || !valid_b) {
-            continue;
+    if (emit_ct || emit_ptyn) {
+        radio_state_patch_t patch = radio_state_patch_empty();
+        if (emit_ct) {
+            log("rds", "ct pi=%04x time=%s", ct_pi, ct_out);
+            patch.ct = ct_out;
         }
-
-        const uint16_t a = static_cast<uint16_t>(group[0] | (group[1] << 8U));
-        const uint16_t b = static_cast<uint16_t>(group[2] | (group[3] << 8U));
-        if (a == 0) {
-            continue;
+        if (emit_ptyn) {
+            log("rds", "ptyn pi=%04x text=`%s`", ptyn_pi, ptyn_out);
+            patch.ptyn = ptyn_out;
         }
-
-        const bool valid_c = (status_c & kHciRawRdsBlockStatusMask) == kHciRawRdsBlockStatusValid;
-        const bool valid_d = (status_d & kHciRawRdsBlockStatusMask) == kHciRawRdsBlockStatusValid;
-        const uint16_t c = static_cast<uint16_t>(group[4] | (group[5] << 8U));
-        const uint16_t d = static_cast<uint16_t>(group[6] | (group[7] << 8U));
-
-        // Raw 4A (Clock Time) and 10A (PTYN) groups arrive here with verified
-        // per-block CRC status for future protocol fields beyond HW events.
-        (void) b;
-        (void) valid_c;
-        (void) valid_d;
-        (void) c;
-        (void) d;
+        send_radio_state_patch(&patch);
     }
 }
 

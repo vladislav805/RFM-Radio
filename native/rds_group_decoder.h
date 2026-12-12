@@ -41,6 +41,8 @@ private:
         int pi_hits = 0;
         bool has_pi = false;
         int last_tp = -1;
+        int last_ta = -1;
+        int last_ms = -1;
         int last_ta_ms = -1;
         int pty = -1;
         int pty_candidate = -1;
@@ -62,6 +64,9 @@ private:
         char country[4] = {};
         char country_candidate[4] = {};
         int country_hits = 0;
+        RdsPtynAssembler ptyn = {};
+        char ptyn_utf8[32] = {};
+        char ct[20] = {};
     };
 
     void log_station_flags(uint16_t b, int group_type, bool version_b, int tp);

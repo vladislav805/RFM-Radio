@@ -19,7 +19,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <!-- CENTER: LARGE FREQUENCY + MHz -->
+        <!-- CENTER: LARGE FREQUENCY + MHz + CT (optional) -->
         <TextView
             android:id="@+id/frequency_mhz"
             android:layout_width="wrap_content"
@@ -50,10 +50,30 @@
             android:text="@string/mhz_unit"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="14sp"
-            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintBottom_toTopOf="@+id/frequency_ct"
             app:layout_constraintEnd_toEndOf="@+id/frequency_mhz"
             app:layout_constraintStart_toStartOf="@+id/frequency_mhz"
             app:layout_constraintTop_toBottomOf="@+id/frequency_mhz" />
+
+        <TextView
+            android:id="@+id/frequency_ct"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="11sp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/frequency_unit"
+            tools:text="13.12.2026 01:58"
+            tools:visibility="visible" />
 
         <!-- TOP LEFT: SIGNAL + STEREO/MONO -->
         <com.vlad805.fmradio.view.SignalStrengthView
@@ -145,41 +165,74 @@
             android:textColor="?attr/colorOnSurface"
             android:textSize="14sp"
             android:textStyle="bold"
-            app:layout_constraintBottom_toTopOf="@+id/frequency_ps_label"
+            app:layout_constraintBottom_toTopOf="@+id/frequency_ps_meta_row"
             app:layout_constraintEnd_toStartOf="@+id/frequency_mhz"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@+id/barrier_top_left"
             app:layout_constraintVertical_bias="1"
             tools:text="RADIO ROCK" />
 
-        <TextView
-            android:id="@+id/frequency_ps_label"
+        <LinearLayout
+            android:id="@+id/frequency_ps_meta_row"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:fontFamily="monospace"
-            android:text="PS"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="11sp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            tools:ignore="HardcodedText" />
+            app:layout_constraintStart_toStartOf="parent">
 
-        <TextView
-            android:id="@+id/frequency_tp"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:contentDescription="@string/rds_tp_description"
-            android:fontFamily="monospace"
-            android:text="@string/rds_tp_label"
-            android:textColor="?attr/colorPrimary"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:visibility="gone"
-            app:layout_constraintBaseline_toBaselineOf="@id/frequency_ps_label"
-            app:layout_constraintStart_toEndOf="@id/frequency_ps_label"
-            tools:visibility="visible" />
+            <TextView
+                android:id="@+id/frequency_ps_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="PS"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="11sp"
+                tools:ignore="HardcodedText" />
+
+            <TextView
+                android:id="@+id/frequency_tp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:contentDescription="@string/rds_tp_description"
+                android:fontFamily="monospace"
+                android:text="@string/rds_tp_label"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <TextView
+                android:id="@+id/frequency_ta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:contentDescription="@string/rds_ta_description"
+                android:fontFamily="monospace"
+                android:text="@string/rds_ta_label"
+                android:textColor="?attr/colorError"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <TextView
+                android:id="@+id/frequency_ms"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="monospace"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:text="MUS"
+                tools:visibility="visible" />
+        </LinearLayout>
 
         <!-- TOP RIGHT: PI -->
         <TextView

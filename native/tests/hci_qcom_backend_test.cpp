@@ -398,6 +398,7 @@ TEST_F(HciQcomBackendTest, ProcessedRdsEventsDecodePsTpIncrementalRtRtPlusAndEcc
     constexpr uint8_t kPty = 11;
 
     emit_program_service(kPi, kPty, 1, 0, 1, "MAXIMUM ");
+    emit_program_service(kPi, kPty, 1, 1, 0, "MAXIMUM ");
     emit_ext_country_code(kPi, kPty, 1, 0xE0);
     // Incremental RadioText updates as segments arrive from controller firmware.
     emit_radio_text(kPi, kPty, 1, 0, "CAGE");
@@ -408,12 +409,61 @@ TEST_F(HciQcomBackendTest, ProcessedRdsEventsDecodePsTpIncrementalRtRtPlusAndEcc
     const std::string output = capture.read_all();
     EXPECT_NE(output.find("\"pi\":\"7703\""), std::string::npos) << output;
     EXPECT_NE(output.find("\"tp\":true"), std::string::npos) << output;
+    EXPECT_NE(output.find("\"ms\":\"music\""), std::string::npos) << output;
+    EXPECT_NE(output.find("\"ta\":true"), std::string::npos) << output;
+    EXPECT_NE(output.find("\"ms\":\"speech\""), std::string::npos) << output;
     EXPECT_NE(output.find("\"country\":\"RU\""), std::string::npos) << output;
     EXPECT_NE(output.find("\"ps\":\"MAXIMUM \""), std::string::npos) << output;
     EXPECT_NE(output.find("\"rt\":\"CAGE\""), std::string::npos) << output;
     EXPECT_NE(output.find("\"rt\":\"CAGE - MAKE\""), std::string::npos) << output;
     EXPECT_NE(output.find("\"ITEM.ARTIST\":\"CAGE\""), std::string::npos) << output;
     EXPECT_NE(output.find("\"ITEM.TITLE\":\"MAKE\""), std::string::npos) << output;
+}
+
+TEST_F(HciQcomBackendTest, RawRdsDecodesValid4aCtAnd10aPtynWhileDroppingCorruptedBlocks) {
+    auto emit_raw_12 = [](uint16_t a, uint16_t b, uint16_t c, uint16_t d,
+                          uint8_t sa, uint8_t sb, uint8_t sc, uint8_t sd) {
+        uint8_t pkt[2 + 13] = {};
+        pkt[0] = kHciEvRdsRxData;
+        pkt[1] = 13;
+        pkt[2] = 1;
+        pkt[3] = static_cast<uint8_t>(a & 0xFFU);
+        pkt[4] = static_cast<uint8_t>((a >> 8U) & 0xFFU);
+        pkt[5] = static_cast<uint8_t>(b & 0xFFU);
+        pkt[6] = static_cast<uint8_t>((b >> 8U) & 0xFFU);
+        pkt[7] = static_cast<uint8_t>(c & 0xFFU);
+        pkt[8] = static_cast<uint8_t>((c >> 8U) & 0xFFU);
+        pkt[9] = static_cast<uint8_t>(d & 0xFFU);
+        pkt[10] = static_cast<uint8_t>((d >> 8U) & 0xFFU);
+        pkt[11] = sa;
+        pkt[12] = sb;
+        pkt[13] = sc;
+        pkt[14] = sd;
+        HciQcomBackend::hci_event_cb(pkt);
+    };
+
+    StdoutCapture capture;
+
+    // Corrupted 10A seg 0 (blockStatus C=0x13) must be dropped.
+    emit_raw_12(0x7730, 0xA130, 0x5858, 0x5858, 0x79, 0x7A, 0x13, 0x7D);
+    // Clean 10A seg 0 + seg 1 -> "3BE3DA".
+    emit_raw_12(0x7730, 0xA130, 0x3342, 0x4533, 0x79, 0x7A, 0x7B, 0x7D);
+    emit_raw_12(0x7730, 0xA131, 0x4441, 0x0000, 0x79, 0x7A, 0x7B, 0x7D);
+
+    // Corrupted 4A (blockStatus D=0x0D) must be dropped.
+    const uint32_t mjd = 61386;
+    const uint16_t b4 = static_cast<uint16_t>((4U << 12U) | ((mjd >> 15U) & 0x03U));
+    const uint16_t c4 = static_cast<uint16_t>(((mjd & 0x7FFFU) << 1U) | 1U); // hour bit 4 = 1 (23)
+    const uint16_t d4_bad = static_cast<uint16_t>((7U << 12U) | (55U << 6U) | 2U);
+    const uint16_t d4_ok = static_cast<uint16_t>((7U << 12U) | (7U << 6U) | 2U); // 23:07 UTC + 1h
+    emit_raw_12(0x7733, b4, c4, d4_bad, 0x79, 0x7A, 0x7B, 0x0D);
+    emit_raw_12(0x7733, b4, c4, d4_ok, 0x79, 0x7A, 0x7B, 0x7D);
+
+    const std::string output = capture.read_all();
+    EXPECT_NE(output.find("\"ptyn\":\"3BE3DA\""), std::string::npos) << output;
+    EXPECT_NE(output.find("\"ct\":\"2026-12-13 00:07:00\""), std::string::npos) << output;
+    EXPECT_EQ(output.find("XXXX"), std::string::npos) << output;
+    EXPECT_EQ(output.find("00:55:00"), std::string::npos) << output;
 }
 
 TEST_F(HciQcomBackendTest, ScanCollectsUniqueStationsAndStopsOnWrap) {
