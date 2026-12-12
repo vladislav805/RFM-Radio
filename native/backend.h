@@ -13,7 +13,7 @@ enum class BackendKind {
     kV4l2Qcom,
     kV4l2Rtc6226,
     kV4l2Exynos,
-    kHelium,
+    kHciQcom,
 };
 
 // Seek/scan sensitivity presets exposed by the native command protocol.

@@ -48,7 +48,7 @@ describe("fmbin device integration", () => {
         const ready = await client.waitForReady();
         assert.ok(ready.pid > 0);
         assert.ok(
-            ready.backend && ["v4l2_qcom", "v4l2_exynos", "hal_helium"].includes(ready.backend),
+            ready.backend && ["v4l2_qcom", "v4l2_rtc6226", "v4l2_exynos", "hci_qcom"].includes(ready.backend),
             `unexpected backend: ${String(ready.backend)}`,
         );
 

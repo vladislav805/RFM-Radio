@@ -16,7 +16,7 @@ public class AudioLifecycleTest {
     public void startsOnEnabledOnceAndStopsOnTerminalStopAcrossAllDrivers() {
         for (final TunerDriver driver : new TunerDriver[]{
                 TunerDriver.V4L2_QCOM,
-                TunerDriver.HAL_HELIUM,
+                TunerDriver.HCI_QCOM,
                 TunerDriver.V4L2_EXYNOS
         }) {
             final List<String> events = new ArrayList<>();
@@ -44,7 +44,7 @@ public class AudioLifecycleTest {
     public void stopBeforeEnabledPreventsLateStart() {
         final List<String> events = new ArrayList<>();
         final AudioLifecycle lifecycle = new AudioLifecycle(
-                AudioSelection.resolve(TunerDriver.HAL_HELIUM, 31),
+                AudioSelection.resolve(TunerDriver.HCI_QCOM, 31),
                 () -> events.add("startAudio"),
                 () -> events.add("stopAudio")
         );

@@ -33,7 +33,7 @@ public class PcmFormatTest {
     @Test
     public void routedV4l2Uses48kHzIndependentOfDriverIdentity() {
         final AudioSelection routedV4l2 = AudioSelection.resolve(TunerDriver.V4L2_QCOM, 26);
-        final AudioSelection routedHelium = AudioSelection.resolve(TunerDriver.HAL_HELIUM, 26);
+        final AudioSelection routedHelium = AudioSelection.resolve(TunerDriver.HCI_QCOM, 26);
         final AudioSelection loopbackV4l2 = AudioSelection.resolve(TunerDriver.V4L2_QCOM, 25);
 
         assertEquals(AudioSelection.Path.QUALCOMM_ROUTED, routedV4l2.path());

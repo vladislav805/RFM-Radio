@@ -60,8 +60,8 @@ TEST(CtlJsonTest, BuildsNativeEvent) {
 TEST(CtlJsonTest, BuildsProcessReadyMessage) {
     EXPECT_EQ(build_ready_json(1234), "{\"type\":\"ready\",\"pid\":1234}");
     EXPECT_EQ(
-            build_ready_json(1234, "hal_helium"),
-            "{\"type\":\"ready\",\"pid\":1234,\"backend\":\"hal_helium\"}"
+            build_ready_json(1234, "hci_qcom"),
+            "{\"type\":\"ready\",\"pid\":1234,\"backend\":\"hci_qcom\"}"
     );
 }
 

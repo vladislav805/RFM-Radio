@@ -26,7 +26,7 @@ TEST(BackendFactoryTest, AllowsRtc6226DriverNames) {
     EXPECT_EQ(classify_backend_kind("rtc6226", true, false), BackendKind::kV4l2Rtc6226);
     EXPECT_EQ(classify_backend_kind("rtc6226", true, true), BackendKind::kV4l2Rtc6226);
     EXPECT_EQ(classify_backend_kind("rtc6226", false, false), BackendKind::kNone);
-    EXPECT_EQ(classify_backend_kind("rtc6226", false, true), BackendKind::kHelium);
+    EXPECT_EQ(classify_backend_kind("rtc6226", false, true), BackendKind::kHciQcom);
 }
 
 TEST(BackendFactoryTest, AllowsSamsungS610DriverName) {
@@ -40,7 +40,7 @@ TEST(BackendFactoryTest, AllowsSamsungS610DriverName) {
     EXPECT_EQ(classify_backend_kind("s610-radio", true, true), BackendKind::kV4l2Exynos);
     // Without /dev/radio0 the s610 name is not usable.
     EXPECT_EQ(classify_backend_kind("s610-radio", false, false), BackendKind::kNone);
-    EXPECT_EQ(classify_backend_kind("s610-radio", false, true), BackendKind::kHelium);
+    EXPECT_EQ(classify_backend_kind("s610-radio", false, true), BackendKind::kHciQcom);
 }
 
 TEST(BackendFactoryTest, RejectsUnknownOrEmptyV4l2Names) {
@@ -51,14 +51,14 @@ TEST(BackendFactoryTest, RejectsUnknownOrEmptyV4l2Names) {
     EXPECT_EQ(classify_backend_kind("si4709", true, false), BackendKind::kNone);
     EXPECT_EQ(classify_backend_kind("", true, false), BackendKind::kNone);
 
-    // Rejected V4L2 driver names fall through to HAL Helium when present.
-    EXPECT_EQ(classify_backend_kind("si4709", true, true), BackendKind::kHelium);
-    EXPECT_EQ(classify_backend_kind("", true, true), BackendKind::kHelium);
+    // Rejected V4L2 driver names fall through to Qualcomm FM HCI when present.
+    EXPECT_EQ(classify_backend_kind("si4709", true, true), BackendKind::kHciQcom);
+    EXPECT_EQ(classify_backend_kind("", true, true), BackendKind::kHciQcom);
 }
 
 TEST(BackendFactoryTest, KeepsLegacyFallbackOnlyWhenSysfsNameIsAbsent) {
     EXPECT_EQ(classify_backend_kind(std::nullopt, true, false), BackendKind::kV4l2Qcom);
-    EXPECT_EQ(classify_backend_kind(std::nullopt, false, true), BackendKind::kHelium);
+    EXPECT_EQ(classify_backend_kind(std::nullopt, false, true), BackendKind::kHciQcom);
     EXPECT_EQ(classify_backend_kind(std::nullopt, false, false), BackendKind::kNone);
     EXPECT_EQ(classify_backend_kind("radio-iris", false, false), BackendKind::kNone);
 }
@@ -67,6 +67,6 @@ TEST(BackendFactoryTest, FormatsProtocolBackendNames) {
     EXPECT_STREQ(backend_kind_name(BackendKind::kV4l2Qcom), "v4l2_qcom");
     EXPECT_STREQ(backend_kind_name(BackendKind::kV4l2Rtc6226), "v4l2_rtc6226");
     EXPECT_STREQ(backend_kind_name(BackendKind::kV4l2Exynos), "v4l2_exynos");
-    EXPECT_STREQ(backend_kind_name(BackendKind::kHelium), "hal_helium");
+    EXPECT_STREQ(backend_kind_name(BackendKind::kHciQcom), "hci_qcom");
     EXPECT_STREQ(backend_kind_name(BackendKind::kNone), "none");
 }

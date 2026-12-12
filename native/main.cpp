@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
     }
 
     const int exit_code = result == 0 ? 0 : 1;
-    if (g_backend != nullptr && g_backend->kind() == BackendKind::kHelium) {
+    if (g_backend != nullptr && g_backend->kind() == BackendKind::kHciQcom) {
         // Some Qualcomm libfm-hci builds leave a joinable std::thread in their
         // global fm_hci_t even after FM OFF and the worker's exit. Normal exit
         // runs its destructor and aborts. Backend cleanup and protocol writes

@@ -17,7 +17,7 @@ public final class TunerDriverDetector {
     private TunerDriverDetector() {}
 
     public static TunerDriver getTunerDriver() {
-        return classifyTunerDriver(readV4l2DriverName(), hasDevRadio0(), hasFmHeliumLibrary());
+        return classifyTunerDriver(readV4l2DriverName(), hasDevRadio0(), hasFmHciLibrary());
     }
 
     public static boolean isDeviceSupported() {
@@ -34,6 +34,9 @@ public final class TunerDriverDetector {
         if (context != null) {
             final String stored = Storage.get(context).getDetectedBackend();
             if (!stored.isEmpty()) {
+                if ("HAL_HELIUM".equals(stored)) {
+                    return TunerDriver.HCI_QCOM;
+                }
                 try {
                     final TunerDriver persisted = TunerDriver.valueOf(stored);
                     if (persisted != TunerDriver.NONE) {
@@ -99,8 +102,9 @@ public final class TunerDriverDetector {
                 return TunerDriver.V4L2_RTC6226;
             case "v4l2_exynos":
                 return TunerDriver.V4L2_EXYNOS;
+            case "hci_qcom":
             case "hal_helium":
-                return TunerDriver.HAL_HELIUM;
+                return TunerDriver.HCI_QCOM;
             default:
                 return null;
         }
@@ -137,13 +141,13 @@ public final class TunerDriverDetector {
 
     /**
      * Classifies the active backend from optional sysfs driver name, /dev/radio0
-     * presence, and fm_helium.so presence. Null v4l2DriverName represents an absent
+     * presence, and libfm-hci.so presence. Null v4l2DriverName represents an absent
      * or unreadable sysfs node (e.g. under SELinux in the unprivileged app process).
      */
     static TunerDriver classifyTunerDriver(
             final String v4l2DriverName,
             final boolean hasDevRadio0,
-            final boolean hasFmHeliumLibrary
+            final boolean hasFmHciLibrary
     ) {
         if (v4l2DriverName != null) {
             if (hasDevRadio0 && isRtc6226DriverName(v4l2DriverName)) {
@@ -155,14 +159,14 @@ public final class TunerDriverDetector {
             if (hasDevRadio0 && isSamsungS610DriverName(v4l2DriverName)) {
                 return TunerDriver.V4L2_EXYNOS;
             }
-            return hasFmHeliumLibrary ? TunerDriver.HAL_HELIUM : TunerDriver.NONE;
+            return hasFmHciLibrary ? TunerDriver.HCI_QCOM : TunerDriver.NONE;
         }
 
         if (hasDevRadio0) {
             return TunerDriver.V4L2_QCOM;
         }
 
-        return hasFmHeliumLibrary ? TunerDriver.HAL_HELIUM : TunerDriver.NONE;
+        return hasFmHciLibrary ? TunerDriver.HCI_QCOM : TunerDriver.NONE;
     }
 
     private static String readV4l2DriverName() {
@@ -186,19 +190,21 @@ public final class TunerDriverDetector {
         }
     }
 
-    private static final String[] FM_HELIUM_PATHS = {
-            "/vendor/lib64/fm_helium.so",
-            "/vendor/lib/fm_helium.so",
-            "/system/vendor/lib64/fm_helium.so",
-            "/system/vendor/lib/fm_helium.so",
-            "/system_ext/lib64/fm_helium.so",
-            "/system_ext/lib/fm_helium.so",
-            "/odm/lib64/fm_helium.so",
-            "/odm/lib/fm_helium.so"
+    private static final String[] FM_HCI_PATHS = {
+            "/system_ext/lib64/libfm-hci.so",
+            "/system_ext/lib/libfm-hci.so",
+            "/vendor/lib64/libfm-hci.so",
+            "/vendor/lib/libfm-hci.so",
+            "/system/vendor/lib64/libfm-hci.so",
+            "/system/vendor/lib/libfm-hci.so",
+            "/odm/lib64/libfm-hci.so",
+            "/odm/lib/libfm-hci.so",
+            "/system/lib64/libfm-hci.so",
+            "/system/lib/libfm-hci.so"
     };
 
-    private static boolean hasFmHeliumLibrary() {
-        for (final String path : FM_HELIUM_PATHS) {
+    private static boolean hasFmHciLibrary() {
+        for (final String path : FM_HCI_PATHS) {
             if (new File(path).exists()) {
                 return true;
             }

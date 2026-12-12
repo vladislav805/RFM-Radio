@@ -13,9 +13,9 @@ public class NativeTunerProbeTest {
         assertEquals(NativeTunerController.ProbeResult.Status.OK, qcom.getStatus());
         assertEquals(TunerDriver.V4L2_QCOM, qcom.getDriver());
 
-        final NativeTunerController.ProbeResult helium = NativeTunerController.parseProbeOutput("hal_helium", 0);
-        assertEquals(NativeTunerController.ProbeResult.Status.OK, helium.getStatus());
-        assertEquals(TunerDriver.HAL_HELIUM, helium.getDriver());
+        final NativeTunerController.ProbeResult hci = NativeTunerController.parseProbeOutput("hci_qcom", 0);
+        assertEquals(NativeTunerController.ProbeResult.Status.OK, hci.getStatus());
+        assertEquals(TunerDriver.HCI_QCOM, hci.getDriver());
 
         final NativeTunerController.ProbeResult exynos = NativeTunerController.parseProbeOutput("v4l2_exynos", 0);
         assertEquals(NativeTunerController.ProbeResult.Status.OK, exynos.getStatus());

@@ -808,8 +808,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
 
         final AudioSelection selection = AudioSelection.resolve(resolvedDriver);
-        final boolean isHelium = resolvedDriver == TunerDriver.HAL_HELIUM;
-        final Runnable refreshAudioRoute = isHelium && mTunerDriver != null
+        final boolean isHciQcom = resolvedDriver == TunerDriver.HCI_QCOM;
+        final Runnable refreshAudioRoute = isHciQcom && mTunerDriver != null
                 ? mTunerDriver::refreshAudioRoute
                 : () -> {};
         final AudioService audioService;
@@ -819,7 +819,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 final AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 final QualcommRoutedAudio policy = new QualcommRoutedAudio(
                         audioManager,
-                        !isHelium,
+                        !isHciQcom,
                         refreshAudioRoute
                 );
                 final RoutingAudioService routingAudio = new RoutingAudioService(this, policy);
@@ -852,7 +852,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
             }
 
             case PCM_LOOPBACK: {
-                audioService = new LightAudioService(this, !isHelium, refreshAudioRoute);
+                audioService = new LightAudioService(this, !isHciQcom, refreshAudioRoute);
                 break;
             }
 

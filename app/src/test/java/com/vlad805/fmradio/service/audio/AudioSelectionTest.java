@@ -18,7 +18,7 @@ public class AudioSelectionTest {
             );
             assertEquals(
                     AudioSelection.Path.PCM_LOOPBACK,
-                    AudioSelection.resolve(TunerDriver.HAL_HELIUM, api).path()
+                    AudioSelection.resolve(TunerDriver.HCI_QCOM, api).path()
             );
             assertEquals(
                     AudioSelection.Path.NONE,
@@ -34,7 +34,7 @@ public class AudioSelectionTest {
             );
             assertEquals(
                     AudioSelection.Path.QUALCOMM_ROUTED,
-                    AudioSelection.resolve(TunerDriver.HAL_HELIUM, api).path()
+                    AudioSelection.resolve(TunerDriver.HCI_QCOM, api).path()
             );
             assertEquals(
                     AudioSelection.Path.SAMSUNG_ROUTED,
@@ -51,11 +51,11 @@ public class AudioSelectionTest {
     public void provisionalV4l2OverriddenByHeliumSelectsQualcommRouted() {
         final TunerDriver resolved = TunerDriverDetector.resolveNativeBackend(
                 TunerDriver.V4L2_QCOM,
-                "hal_helium"
+                "hci_qcom"
         );
         final AudioSelection selection = AudioSelection.resolve(resolved, 31);
 
-        assertEquals(TunerDriver.HAL_HELIUM, resolved);
+        assertEquals(TunerDriver.HCI_QCOM, resolved);
         assertEquals(AudioSelection.Path.QUALCOMM_ROUTED, selection.path());
     }
 }

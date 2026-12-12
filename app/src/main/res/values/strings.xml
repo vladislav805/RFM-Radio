@@ -189,7 +189,7 @@
 	<string name="scan_stations_error_tuner_not_enabled">Can\'t search when the tuner is off.</string>
 	<string name="scan_stations_failed">Station scan failed.</string>
 	<string name="unsupported_device_title">Device not supported</string>
-	<string name="unsupported_device_message">RFM Radio could not find a supported FM backend on this device. Legacy mode requires /dev/radio0, and HAL mode requires fm_helium.so.</string>
+	<string name="unsupported_device_message">RFM Radio could not find a supported FM backend on this device. V4L2 mode requires /dev/radio0, and HCI mode requires libfm-hci.so.</string>
 	<string name="root_required_title">Root access required</string>
 	<string name="root_required_message">The application cannot work without root.\nsu was not found on the device.</string>
 	<string name="root_access_denied_message">Root access was not granted. Allow root access for RFM Radio in your root management app and try again.</string>
@@ -310,7 +310,7 @@
     <string name="onboarding_device_error_title">Check failed</string>
     <string name="onboarding_backend_v4l2_qcom">Qualcomm V4L2</string>
     <string name="onboarding_backend_v4l2_rtc6226">Richwave RTC6226 (V4L2)</string>
-    <string name="onboarding_backend_hal_helium">Qualcomm Helium HAL</string>
+    <string name="onboarding_backend_hci_qcom">Qualcomm FM HCI</string>
     <string name="onboarding_backend_v4l2_exynos">Samsung Exynos S610</string>
     <string name="onboarding_permissions_title">Audio &amp; recording permissions</string>
     <string name="onboarding_permissions_desc_required">On this Android version, microphone access is required to play FM audio and record broadcasts.</string>

@@ -187,7 +187,7 @@
 	<string name="scan_stations_error_tuner_not_enabled">Включите тюнер для поиска станций.</string>
 	<string name="scan_stations_failed">Не удалось выполнить сканирование станций.</string>
 	<string name="unsupported_device_title">Устройство не поддерживается</string>
-	<string name="unsupported_device_message">RFM Radio не нашло поддерживаемый FM backend на этом устройстве. Для legacy-режима нужен /dev/radio0, для HAL-режима нужен fm_helium.so.</string>
+	<string name="unsupported_device_message">RFM Radio не нашло поддерживаемый FM backend на этом устройстве. Для V4L2-режима нужен /dev/radio0, для HCI-режима нужен libfm-hci.so.</string>
 	<string name="root_required_title">Требуется root-доступ</string>
 	<string name="root_required_message">Приложение не может работать без root.\nНа устройстве не обнаружено su.</string>
 	<string name="root_access_denied_message">Root-доступ не предоставлен. Разрешите root-доступ для RFM Radio в приложении управления root-правами и повторите попытку.</string>
@@ -301,7 +301,7 @@
     <string name="onboarding_device_error_title">Ошибка проверки</string>
     <string name="onboarding_backend_v4l2_qcom">Qualcomm V4L2</string>
     <string name="onboarding_backend_v4l2_rtc6226">Richwave RTC6226 (V4L2)</string>
-    <string name="onboarding_backend_hal_helium">Qualcomm Helium HAL</string>
+    <string name="onboarding_backend_hci_qcom">Qualcomm FM HCI</string>
     <string name="onboarding_backend_v4l2_exynos">Samsung Exynos S610</string>
     <string name="onboarding_permissions_title">Разрешения для звука и записи</string>
     <string name="onboarding_permissions_desc_required">На этой версии Android доступ к микрофону необходим для воспроизведения звука FM-радио и записи эфира.</string>

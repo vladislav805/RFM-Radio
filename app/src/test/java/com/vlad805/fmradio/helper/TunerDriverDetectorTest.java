@@ -57,7 +57,7 @@ public class TunerDriverDetectorTest {
                 TunerDriverDetector.classifyTunerDriver("rtc6226", false, false)
         );
         assertEquals(
-                TunerDriver.HAL_HELIUM,
+                TunerDriver.HCI_QCOM,
                 TunerDriverDetector.classifyTunerDriver("rtc6226", false, true)
         );
     }
@@ -84,7 +84,7 @@ public class TunerDriverDetectorTest {
                 TunerDriverDetector.classifyTunerDriver("s610-radio", false, false)
         );
         assertEquals(
-                TunerDriver.HAL_HELIUM,
+                TunerDriver.HCI_QCOM,
                 TunerDriverDetector.classifyTunerDriver("s610-radio", false, true)
         );
     }
@@ -107,7 +107,7 @@ public class TunerDriverDetectorTest {
         );
 
         assertEquals(
-                TunerDriver.HAL_HELIUM,
+                TunerDriver.HCI_QCOM,
                 TunerDriverDetector.classifyTunerDriver("si4709", true, true)
         );
     }
@@ -119,7 +119,7 @@ public class TunerDriverDetectorTest {
                 TunerDriverDetector.classifyTunerDriver(null, true, false)
         );
         assertEquals(
-                TunerDriver.HAL_HELIUM,
+                TunerDriver.HCI_QCOM,
                 TunerDriverDetector.classifyTunerDriver(null, false, true)
         );
         assertEquals(
@@ -156,7 +156,8 @@ public class TunerDriverDetectorTest {
         assertEquals(TunerDriver.V4L2_QCOM, TunerDriverDetector.fromNativeBackend("v4l2_qcom"));
         assertEquals(TunerDriver.V4L2_RTC6226, TunerDriverDetector.fromNativeBackend("v4l2_rtc6226"));
         assertEquals(TunerDriver.V4L2_EXYNOS, TunerDriverDetector.fromNativeBackend("v4l2_exynos"));
-        assertEquals(TunerDriver.HAL_HELIUM, TunerDriverDetector.fromNativeBackend("hal_helium"));
+        assertEquals(TunerDriver.HCI_QCOM, TunerDriverDetector.fromNativeBackend("hci_qcom"));
+        assertEquals(TunerDriver.HCI_QCOM, TunerDriverDetector.fromNativeBackend("hal_helium"));
         assertNull(TunerDriverDetector.fromNativeBackend("none"));
         assertNull(TunerDriverDetector.fromNativeBackend(null));
         assertNull(TunerDriverDetector.fromNativeBackend(""));
@@ -166,12 +167,12 @@ public class TunerDriverDetectorTest {
     @Test
     public void resolvesNativeBackendFromProvisionalGuess() {
         assertEquals(
-                TunerDriver.HAL_HELIUM,
-                TunerDriverDetector.resolveNativeBackend(TunerDriver.V4L2_QCOM, "hal_helium")
+                TunerDriver.HCI_QCOM,
+                TunerDriverDetector.resolveNativeBackend(TunerDriver.V4L2_QCOM, "hci_qcom")
         );
         assertEquals(
                 TunerDriver.V4L2_QCOM,
-                TunerDriverDetector.resolveNativeBackend(TunerDriver.HAL_HELIUM, "v4l2_qcom")
+                TunerDriverDetector.resolveNativeBackend(TunerDriver.HCI_QCOM, "v4l2_qcom")
         );
         assertEquals(
                 TunerDriver.V4L2_QCOM,

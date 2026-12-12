@@ -31,6 +31,7 @@ set(FMBIN_COMMON_SOURCES
     region_profile.cpp
     scan_result.cpp
     rds_parser.cpp
+    rds_group_decoder.cpp
     rt_plus_context.cpp
     periodic_deadline.cpp
     backend_factory.cpp
@@ -40,8 +41,7 @@ set(FMBIN_COMMON_SOURCES
     backend/v4l2_rtc6226/v4l2_rtc6226_backend.cpp
     backend/v4l2_exynos/v4l2_exynos_backend.cpp
     backend/v4l2_exynos/s610_rds_decoder.cpp
-    backend/hal_helium/hal_helium_backend.cpp
-    backend/hal_helium/hal_helium_callbacks.cpp
+    backend/hci_qcom/hci_qcom_backend.cpp
     hex_dump.cpp
     system.cpp
 )
@@ -67,8 +67,7 @@ if(RFM_NATIVE_TESTS)
         tests/periodic_deadline_test.cpp
         tests/ctl_protocol_test.cpp
         tests/command_router_test.cpp
-        tests/hal_shutdown_test.cpp
-        tests/hal_metric_test.cpp
+        tests/hci_qcom_backend_test.cpp
         tests/backend_factory_test.cpp
         ${FMBIN_COMMON_SOURCES}
     )
@@ -93,7 +92,7 @@ target_include_directories(
     backend/v4l2_qcom
     backend/v4l2_rtc6226
     backend/v4l2_exynos
-    backend/hal_helium
+    backend/hci_qcom
 )
 
 target_link_libraries(fmbin dl)

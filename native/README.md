@@ -11,18 +11,20 @@ The current design exposes a single native executable per ABI:
 - `app/src/main/assets/fmbin-armv7a`
 - `app/src/main/assets/fmbin-aarch64`
 
-Internally, that executable contains three backend implementations:
+Internally, that executable contains four backend implementations:
 
-- `hal_helium`: talks to Qualcomm's newer FM stack through `fm_helium.so`
+- `hci_qcom`: talks directly to Qualcomm's FM HCI transport through `libfm-hci.so`
 - `v4l2_qcom`: talks directly to `/dev/radio0` through Qualcomm's V4L2-based FM driver (`iris` / `tavarua`)
+- `v4l2_rtc6226`: talks to `/dev/radio0` through the Richwave RTC6226 V4L2 driver
 - `v4l2_exynos`: talks directly to `/dev/radio0` through Samsung's Exynos `s610-radio` V4L2 driver
 
 At runtime the executable auto-detects which backend to use:
 
 1. If `/sys/class/video4linux/radio0/name` contains `iris` or `tavarua` (case-insensitive) alongside `/dev/radio0` (or the sysfs name node is absent while `/dev/radio0` exists), it selects `v4l2_qcom`.
-2. Otherwise, if the sysfs name contains `s610` alongside `/dev/radio0`, it selects `v4l2_exynos`.
-3. Otherwise, if `fm_helium.so` is present in one of the known vendor/system locations, it selects `hal_helium`.
-4. Otherwise, initialization fails and the Java layer treats the device as unsupported.
+2. Otherwise, if the sysfs name or bound driver symlink contains `rtc6226` alongside `/dev/radio0`, it selects `v4l2_rtc6226`.
+3. Otherwise, if the sysfs name contains `s610` alongside `/dev/radio0`, it selects `v4l2_exynos`.
+4. Otherwise, if `libfm-hci.so` is present in one of the known system_ext/vendor/system/odm locations, it selects `hci_qcom`.
+5. Otherwise, initialization fails and the Java layer treats the device as unsupported.
 
 ## Directory Layout
 
@@ -39,7 +41,7 @@ At runtime the executable auto-detects which backend to use:
 - [`backend/v4l2_base`](backend/v4l2_base): shared V4L2 base class (`V4l2BackendBase`)
 - [`backend/v4l2_qcom`](backend/v4l2_qcom): Qualcomm V4L2 backend (`V4l2QcomBackend`)
 - [`backend/v4l2_exynos`](backend/v4l2_exynos): Samsung Exynos S610 V4L2 backend (`V4l2ExynosBackend`)
-- [`backend/hal_helium`](backend/hal_helium): Qualcomm FM HAL / `fm_helium.so` backend (`HeliumBackend`)
+- [`backend/hci_qcom`](backend/hci_qcom): Qualcomm FM HCI / `libfm-hci.so` backend (`HciQcomBackend`)
 
 ## Architecture
 
