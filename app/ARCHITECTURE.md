@@ -132,7 +132,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - Backend resolution: `TunerDriverDetector.getTunerDriver()` gates launching
   `fmbin` (`/sys/class/video4linux/radio0/name` allowlist `iris`/`tavarua` or
   `/dev/radio0` fallback → `V4L2_QCOM`; `s610` → `V4L2_EXYNOS`;
-  `fm_helium.so` → `HAL_HELIUM`; else `NONE`). On ready handshake,
+  `libfm-hci.so` → `HCI_QCOM` (with legacy `"HAL_HELIUM"` alias); else `NONE`). On ready handshake,
   `TunerDriverDetector.resolveNativeBackend()` overrides the guess when a
   recognized backend is reported; explicit `"none"` fails launch without
   creating hardware audio.
@@ -197,7 +197,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `MAX_IMPORT_BYTES`, name sanitizing, `_N` uniquification),
   `exportList`/`exportAllLists` (ZIP), `migrateLegacyFavorites()` from
   `/sdcard/RFM/favorites`.
-- `enums/TunerDriver.java` — `V4L2_QCOM` / `V4L2_RTC6226` / `V4L2_EXYNOS` / `HAL_HELIUM` / `NONE`,
+- `enums/TunerDriver.java` — `V4L2_QCOM` / `V4L2_RTC6226` / `V4L2_EXYNOS` / `HCI_QCOM` / `NONE`,
   carrying backend capability flags (`hasKnownCapabilities`, `supportsSoftMute`,
   `supportsNotchFilter`, `supportsAntenna`, `supportsAutoAf`,
   `supportsJapanWide`, `supportsStereoDetection`, `getJapanStandardUpperKhz`).

@@ -11,7 +11,11 @@ public final class RadioStatePatch {
     private String pi;
     private String country;
     private Integer pty;
+    private String ptyn;
+    private String ct;
     private Boolean tp;
+    private Boolean ta;
+    private String ms;
     private int[] af;
     private Boolean stereo;
     private Integer rmssi;
@@ -68,12 +72,48 @@ public final class RadioStatePatch {
     }
 
     @Nullable
+    public String getPtyn() {
+        return ptyn;
+    }
+
+    public void setPtyn(@Nullable final String ptyn) {
+        this.ptyn = ptyn;
+    }
+
+    @Nullable
+    public String getCt() {
+        return ct;
+    }
+
+    public void setCt(@Nullable final String ct) {
+        this.ct = ct;
+    }
+
+    @Nullable
     public Boolean getTp() {
         return tp;
     }
 
     public void setTp(final boolean tp) {
         this.tp = tp;
+    }
+
+    @Nullable
+    public Boolean getTa() {
+        return ta;
+    }
+
+    public void setTa(final boolean ta) {
+        this.ta = ta;
+    }
+
+    @Nullable
+    public String getMs() {
+        return ms;
+    }
+
+    public void setMs(@Nullable final String ms) {
+        this.ms = ms;
     }
 
     public int[] getAf() {
@@ -125,7 +165,11 @@ public final class RadioStatePatch {
                 pi == null &&
                 country == null &&
                 pty == null &&
+                ptyn == null &&
+                ct == null &&
                 tp == null &&
+                ta == null &&
+                ms == null &&
                 af == null &&
                 stereo == null &&
                 rmssi == null &&

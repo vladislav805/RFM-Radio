@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "rt_plus_types.h"
 
 enum class RdsTextPayloadKind {
@@ -271,3 +273,23 @@ bool parse_rds_rt_plus_payload(
         RdsRtPlusKind kind,
         RdsRtPlusPayload *out
 );
+
+// Decodes RDS group 4A (Clock-Time and Date, IEC 62106) into local time
+// formatted as "YYYY-MM-DD HH:MM:00" (using the station's local time offset).
+bool decode_rds_clock_time(
+        uint16_t block_b,
+        uint16_t block_c,
+        uint16_t block_d,
+        char out[20]
+);
+
+// Stateful 2-segment assembler for RDS group 10A (PTYN, up to 8 EBU Latin chars).
+struct RdsPtynAssembler {
+    int ab_flag = -1;
+    uint8_t mask = 0;
+    unsigned char raw[8] = {};
+    char utf8[32] = "";
+
+    void reset();
+    bool feed(uint16_t block_b, uint16_t block_c, uint16_t block_d, char out[32]);
+};

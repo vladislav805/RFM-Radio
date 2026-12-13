@@ -30,7 +30,7 @@ Three implementations share the `Backend` interface.
 | Backend | Selection condition | Hardware interface |
 | --- | --- | --- |
 | `v4l2_qcom` | `/dev/radio0` exists and `/sys/class/video4linux/radio0/name` contains `iris`/`tavarua` (or the sysfs name node is absent) | Direct V4L2 and Qualcomm private controls |
-| `hal_helium` | Neither V4L2 driver matches and `fm_helium.so` exists | Dynamically loaded Qualcomm vendor HAL |
+| `hci_qcom` | Neither V4L2 driver matches and `libfm-hci.so` exists | Direct Qualcomm FM HCI transport (`libfm-hci.so`) |
 | `v4l2_exynos` | `/dev/radio0` exists and its sysfs name contains `s610` | Direct V4L2 and Samsung private controls |
 
 The process detects the backend kind at startup for the ready message. The first
@@ -53,7 +53,7 @@ Android
   -> request-id + tab + text command on stdin
   -> ctl_server.cpp request framing -> command_router.cpp dispatch
   -> Backend interface
-  -> v4l2_qcom, v4l2_exynos or hal_helium
+  -> v4l2_qcom, v4l2_rtc6226, v4l2_exynos or hci_qcom
   -> asynchronous hardware event/callback or periodic RMSSI sample
   -> newline-delimited JSON response/event on stdout
   -> Android NativeEventParser
@@ -74,7 +74,8 @@ Android
 | `native/backend/v4l2_base/` | Abstract V4L2 base class (`V4l2BackendBase`) |
 | `native/backend/v4l2_qcom/` | Qualcomm V4L2 backend, Tavarua event processing and scan state |
 | `native/backend/v4l2_exynos/` | Samsung Exynos V4L2 backend, driver controls and `S610RdsDecoder` |
-| `native/backend/hal_helium/` | Qualcomm Helium backend (`hal_helium_backend.cpp`, `hal_helium_callbacks.cpp`, `hal_helium_abi.h`, `hal_helium_types.h`) |
+| `native/backend/hci_qcom/` | Qualcomm FM HCI backend (`hci_qcom_backend.cpp`, `hci_qcom_backend.h`, `hci_qcom_protocol.h`) |
+| `native/rds_group_decoder.cpp` / `.h` | Shared 4-block raw RDS group decoder (`RdsGroupDecoder`) used by `v4l2_exynos` and `hci_qcom` |
 | `native/ctl_server.cpp` | Standard-I/O command loop, process-liveness handling, and asynchronous event writer |
 | `native/ctl_json.cpp` | JSON serialization and state-patch deduplication |
 | `native/ctl_protocol.cpp` | Strict request-ID and command-line frame parser |
@@ -94,10 +95,8 @@ Android
 
 | Path | Responsibility |
 | --- | --- |
-| `native/backend/hal_helium/hal_helium_backend.cpp` | `HalHeliumBackend` `Backend` implementation, HAL loading, state, controls, event handlers, scan, RDS |
-| `native/backend/hal_helium/hal_helium_callbacks.cpp` | Vendor `kCallbacks` table and static C callback trampolines |
-| `native/backend/hal_helium/hal_helium_abi.h` | Reconstructed binary ABI for `fm_helium.so` (`fm_hal_callbacks_t`, `fm_interface_t`, HCI payloads) |
-| `native/backend/hal_helium/hal_helium_types.h` | Helium internal runtime state types (`HeliumRuntimeState` and sub-structs) |
+| `native/backend/hci_qcom/hci_qcom_backend.cpp` | `HciQcomBackend` `Backend` implementation, `libfm-hci.so` transport, HCI commands/events, scan, processed + validated raw RDS |
+| `native/backend/hci_qcom/hci_qcom_protocol.h` | Frozen `libfm-hci.so` C ABI (`fm_hci_init`/`transmit`/`close`), Qualcomm FM HCI opcodes, events, structs |
 
 ### Qualcomm V4L2 Layer
 
@@ -244,7 +243,7 @@ keeps one request in flight, attaches a monotonically increasing ID, and uses
 that ID to match JSON responses. `shutdown` may be written behind an in-flight
 command so teardown does not wait for Java's regular command queue.
 
-Native announces a successful exec with (where `backend` is `"v4l2_qcom"`, `"v4l2_exynos"`, `"hal_helium"`, or `"none"`):
+Native announces a successful exec with (where `backend` is `"v4l2_qcom"`, `"v4l2_rtc6226"`, `"v4l2_exynos"`, `"hci_qcom"`, or `"none"`):
 
 ```json
 {"type":"ready","pid":1234,"backend":"v4l2_qcom"}
@@ -349,19 +348,27 @@ State is sent as partial patches:
     "pi": "7756",
     "country": "UA",
     "pty": 7,
+    "ptyn": "3BE3DA",
+    "ct": "2026-12-13 01:48:00",
     "tp": true,
+    "ta": false,
+    "ms": "music",
     "af": [99500, 103200]
   }
 }
 ```
 
 Only changed/present fields are included. Supported state fields are frequency,
-stereo, RMSSI, SINR, PS, RT, PI, country, PTY, TP, RT+ and AF frequencies. RMSSI is a signed
+stereo, RMSSI, SINR, PS, RT, PI, country, PTY, PTYN, CT, TP, TA, M/S, RT+ and AF frequencies. RMSSI is a signed
 receiver value serialized as a top-level `rmssi` field. Country is a two-letter
 code decoded from the registered ECC and PI country-code combination.
-The boolean `rds.tp` turns true when the station signals that it carries traffic
-announcements. It defaults to false. A station metadata reset emits `false`
-when the indicator was on. Patches without `tp` preserve its current value.
+`rds.ptyn` carries the up to 8-character Programme Type Name from group 10A.
+`rds.ct` carries station-local Clock Time and Date from group 4A formatted as
+`YYYY-MM-DD HH:MM:00`.
+The booleans `rds.tp` and `rds.ta` signal Traffic Programme and active Traffic
+Announcement respectively (default `false`); `rds.ms` is `"music"`, `"speech"`,
+or `""` when unknown. A station metadata reset clears these fields when active.
+Patches omitting them preserve their current values.
 
 Seek completion (emitted for single hardware seeks even when landing back on the
 cached frequency):
@@ -414,16 +421,16 @@ driver name once on stderr (`drv/detect`):
 2. A name containing `s610` alongside `/dev/radio0` selects Samsung Exynos S610
    (`BackendKind::kV4l2Exynos`, protocol token `v4l2_exynos`).
 3. Other names (`si4709`, etc.) or empty names do not select a V4L2 backend and
-   fall through. Existence of `fm_helium.so` in known vendor, system vendor,
-   system_ext, or ODM 32/64-bit locations selects HAL (`BackendKind::kHelium`).
+   fall through. Existence of `libfm-hci.so` in known system_ext, vendor,
+   system vendor, system, or ODM 32/64-bit locations selects Qualcomm FM HCI
+   (`BackendKind::kHciQcom`).
 4. Otherwise no backend is available (`BackendKind::kNone` / `ERR_UNSUPPORTED`).
 
 Detection tests file existence and the sysfs driver name string only. It does not prove that `/dev/radio0` can
-be opened or that the HAL ABI is compatible.
+be opened or that `libfm-hci.so` can bind to the HAL service.
 
-The detector checks absolute paths for `fm_helium.so`, while the HAL backend
-calls `dlopen("fm_helium.so", RTLD_NOW)` by soname. Successful detection does
-not guarantee successful loading under Android linker namespace rules.
+The detector checks absolute paths for `libfm-hci.so`, and the HCI backend
+attempts `dlopen()` across those paths before falling back to `"libfm-hci.so"`.
 
 ## Region Model
 
@@ -442,47 +449,42 @@ application was observed writing vendor region `4` while controlling actual
 limits through explicit lower/upper controls. Current code intentionally uses
 the table above. Treat changes to this mapping as hardware-sensitive.
 
-## HAL/FM2 Backend
+## Qualcomm FM HCI Backend (`hci_qcom`)
 
 ### ABI and Initialization
 
-`native/backend/hal_helium/hal_helium_abi.h` manually reconstructs Qualcomm's binary ABI:
+`native/backend/hci_qcom/hci_qcom_protocol.h` defines the 3-symbol `libfm-hci.so`
+C ABI (`fm_hci_init`, `fm_hci_transmit`, `fm_hci_close`) and Qualcomm's Helium
+FM HCI command/event packet layouts (opcodes, event codes, unpacked request
+structs, packed `hci_ev_tune_status`).
 
-- callback function signatures and callback-table order
-- `fm_interface_t`
-- vendor payload structs
-- IRIS frequency, seek, band, audio-mode, RMSSI, and Slimbus controls
-
-Initialization in `HalHeliumBackend::init()` performs:
+Initialization in `HciQcomBackend::init()` performs:
 
 ```text
-dlopen("fm_helium.so", RTLD_NOW)
-dlsym("FM_HELIUM_LIB_INTERFACE")
-vendor->hal_init(&kCallbacks)
+dlopen(libfm-hci.so)
+dlsym("fm_hci_init", "fm_hci_transmit", "fm_hci_close")
+fm_hci_init(&hci_hal_)
 mark runtime initialized
 ```
 
-The ABI must match the device's vendor library exactly. Callback order, C++
-`bool` representation, struct packing, and symbol interpretation are all
-hardware compatibility boundaries. A mismatch can call an incorrect function
-pointer, not merely return an error.
+`libfm-hci.so` transparently wraps HIDL `vendor.qti.hardware.fm@1.0::IFmHci`
+and AIDL `vendor.qti.hardware.fm.IFmHci`. Incoming raw RDS groups
+(`HCI_EV_RDS_RX_DATA = 0x08`) feed the shared `RdsGroupDecoder`, while
+`kHciOpSetRdsGrpProc` retains `AF_EBL` (`0x08`) and optional `AF_JUMP_ENABLE`
+(`0x10`) for hardware `HCI_EV_FM_AF_LIST` (`0x0B`) and Auto-AF.
 
 ### Runtime State and Synchronization
 
-`HeliumRuntimeState` in `hal_helium_types.h` owns:
+`HciQcomBackend` owns:
 
-- dynamic library and vendor interface handles
-- initialized/enabled flags
-- configured region, range, spacing, stereo, antenna, and Slimbus state
-- current frequency
-- scan progress and collected stations
-- RDS/RT+ deduplication state
-- last error text
-- a `std::condition_variable` (paired with the shared `Backend::state_lock_` mutex)
+- `libfm-hci.so` handle and `FmHciTransport` function table (injectable for tests)
+- initialized/enabled/disable-pending/cleanup flags
+- configured region, range, spacing, stereo, antenna, soft mute, notch filter, signal threshold, and Slimbus state
+- current frequency, tune/seek/scan state, and `ScanResultCollector`
+- shared `RdsGroupDecoder`
+- `cmd_tx_lock_` / `cmd_cond_` for synchronous `HCI_EV_CMD_COMPLETE` waits and `event_cond_` for shutdown/tune synchronization
 
-Vendor callbacks may run on vendor-managed threads. Most runtime fields are
-protected by `state_lock_`. The condition variable is used to wait up to two
-seconds for `enabled_cb`.
+HCI event callbacks run on `libfm-hci.so`'s RX thread and synchronize via `state_lock_`.
 
 Important locking caveat: `vendor_set()` holds `state_lock_` while calling
 vendor `set_fm_ctrl()`, and initialization calls vendor `hal_init()` while
@@ -1161,7 +1163,7 @@ Agent-facing documentation layers:
 - `native/README.md` is a shorter human-oriented overview; treat the command
   tables here as canonical when they disagree.
 - `native/backend/v4l2_qcom/README.md`, `native/backend/v4l2_exynos/README.md`,
-  and `native/backend/hal_helium/README.md` summarize each backend directory.
+  and `native/backend/hci_qcom/README.md` summarize each backend directory.
 
 Use source code and this document for current navigation. Update this document
 when architecture, protocol, lifecycle, or known invariants change.

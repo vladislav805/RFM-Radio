@@ -22,6 +22,9 @@ public class RadioStateTest {
         state.setPi("7756");
         state.setCountry("UA");
         state.setPty(7);
+        state.setPtyn("3BE3DA");
+        state.setCt("2026-12-13 00:07:00");
+        state.setMusicSpeech("music");
         state.setStereo(true);
         state.setRmssi(-70);
         state.setSinr(12);
@@ -44,6 +47,10 @@ public class RadioStateTest {
         assertEquals("", state.getPi());
         assertEquals("", state.getCountry());
         assertEquals(0, state.getPty());
+        assertEquals("", state.getPtyn());
+        assertEquals("", state.getCt());
+        assertFalse(state.hasTrafficAnnouncement());
+        assertEquals("", state.getMusicSpeech());
         assertFalse(state.isStereo());
         assertEquals(RadioState.RMSSI_UNKNOWN, state.getRmssi());
         assertEquals(RadioState.SINR_UNKNOWN, state.getSinr());
@@ -120,6 +127,10 @@ public class RadioStateTest {
         assertEquals("", state.getPi());
         assertEquals("", state.getCountry());
         assertEquals(0, state.getPty());
+        assertEquals("", state.getPtyn());
+        assertEquals("", state.getCt());
+        assertFalse(state.hasTrafficAnnouncement());
+        assertEquals("", state.getMusicSpeech());
         assertFalse(state.isStereo());
         assertEquals(RadioState.RMSSI_UNKNOWN, state.getRmssi());
         assertEquals(RadioState.SINR_UNKNOWN, state.getSinr());
@@ -129,8 +140,10 @@ public class RadioStateTest {
         final int expectedClearedMask =
                 RadioState.SET_STATUS | RadioState.SET_RMSSI | RadioState.SET_SINR
                         | RadioState.SET_PS | RadioState.SET_RT | RadioState.SET_PTY
+                        | RadioState.SET_PTYN | RadioState.SET_CT
                         | RadioState.SET_PI | RadioState.SET_COUNTRY | RadioState.SET_STEREO
-                        | RadioState.SET_RT_PLUS | RadioState.SET_AF | RadioState.SET_TP;
+                        | RadioState.SET_RT_PLUS | RadioState.SET_AF
+                        | RadioState.SET_TP | RadioState.SET_TA | RadioState.SET_MS;
         assertEquals(expectedClearedMask, idleMask);
     }
 

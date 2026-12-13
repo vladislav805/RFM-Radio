@@ -170,7 +170,7 @@
                             app:layout_constraintEnd_toEndOf="parent"
                             app:layout_constraintStart_toEndOf="@id/onboarding_status_icon"
                             app:layout_constraintTop_toBottomOf="@id/onboarding_status_title"
-                            tools:text="Qualcomm Helium HAL" />
+                            tools:text="Qualcomm FM HCI" />
                     </androidx.constraintlayout.widget.ConstraintLayout>
                 </com.google.android.material.card.MaterialCardView>
 

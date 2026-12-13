@@ -129,7 +129,7 @@ public final class NativeTunerController {
     }
 
     public void refreshAudioRoute() {
-        if (mDriverKind == TunerDriver.HAL_HELIUM) {
+        if (mDriverKind == TunerDriver.HCI_QCOM) {
             sendCommand(new Request("slimbus 0", 2000));
             sendCommand(new Request("slimbus 1", 2000));
         }
@@ -283,7 +283,7 @@ public final class NativeTunerController {
     }
 
     public void setFrequency(final int kHz) {
-        if (mDriverKind == TunerDriver.HAL_HELIUM) {
+        if (mDriverKind == TunerDriver.HCI_QCOM) {
             final long now = System.currentTimeMillis();
             if (mLastRequestedFrequencyKhz == kHz && now - mLastRequestedFrequencyAtMs < DUPLICATE_TUNE_WINDOW_MS) {
                 notifyFrequencyChanged(kHz);

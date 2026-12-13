@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -651,4 +652,127 @@ const char *get_rds_rt_plus_content_type_name(int content_type) {
         return kRtpContentTypeNames[content_type];
     }
     return kRtpContentTypeUnknown;
+}
+
+bool decode_rds_clock_time(
+        uint16_t block_b,
+        uint16_t block_c,
+        uint16_t block_d,
+        char out[20]
+) {
+    if (out == nullptr) {
+        return false;
+    }
+    out[0] = '\0';
+
+    const uint32_t mjd =
+            ((static_cast<uint32_t>(block_b) & 0x03U) << 15U) |
+            ((static_cast<uint32_t>(block_c) >> 1U) & 0x7FFFU);
+    const int hour = static_cast<int>(((block_c & 0x01U) << 4U) | ((block_d >> 12U) & 0x0FU));
+    const int minute = static_cast<int>((block_d >> 6U) & 0x3FU);
+    const bool negative_offset = ((block_d >> 5U) & 0x01U) != 0;
+    const int offset_half_hours = static_cast<int>(block_d & 0x1FU);
+
+    // Accept MJD from 1970-01-01 (40587) through 2100-01-01 (88069), valid
+    // clock fields, and UTC offsets within +-14:00 (28 half-hours).
+    if (mjd < 40587U || mjd > 88069U || hour > 23 || minute > 59 || offset_half_hours > 28) {
+        return false;
+    }
+
+    int local_minutes = hour * 60 + minute + (negative_offset ? -1 : 1) * offset_half_hours * 30;
+    int64_t local_mjd = static_cast<int64_t>(mjd);
+    if (local_minutes < 0) {
+        local_minutes += 1440;
+        --local_mjd;
+    } else if (local_minutes >= 1440) {
+        local_minutes -= 1440;
+        ++local_mjd;
+    }
+
+    // Exact proleptic Gregorian calendar conversion from days since 1970-01-01.
+    const int64_t z = (local_mjd - 40587) + 719468;
+    const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+    const unsigned doe = static_cast<unsigned>(z - era * 146097);
+    const unsigned yoe = (doe - doe / 1460U + doe / 36524U - doe / 146096U) / 365U;
+    int64_t year = static_cast<int64_t>(yoe) + era * 400;
+    const unsigned doy = doe - (365U * yoe + yoe / 4U - yoe / 100U);
+    const unsigned mp = (5U * doy + 2U) / 153U;
+    const unsigned day = doy - (153U * mp + 2U) / 5U + 1U;
+    const unsigned month = mp < 10U ? mp + 3U : mp - 9U;
+    if (month <= 2U) {
+        ++year;
+    }
+
+    const int local_hour = local_minutes / 60;
+    const int local_minute = local_minutes % 60;
+    std::snprintf(
+            out,
+            20,
+            "%04lld-%02u-%02u %02d:%02d:00",
+            static_cast<long long>(year),
+            month,
+            day,
+            local_hour,
+            local_minute
+    );
+    return true;
+}
+
+void RdsPtynAssembler::reset() {
+    ab_flag = -1;
+    mask = 0;
+    std::memset(raw, ' ', sizeof(raw));
+    utf8[0] = '\0';
+}
+
+bool RdsPtynAssembler::feed(
+        uint16_t block_b,
+        uint16_t block_c,
+        uint16_t block_d,
+        char out[32]
+) {
+    if (out == nullptr) {
+        return false;
+    }
+
+    const int ab = static_cast<int>((block_b >> 4U) & 0x01U);
+    if (ab_flag != ab) {
+        ab_flag = ab;
+        mask = 0;
+        std::memset(raw, ' ', sizeof(raw));
+    }
+
+    const int seg = static_cast<int>(block_b & 0x01U);
+    const int base = seg * 4;
+    raw[base] = static_cast<unsigned char>((block_c >> 8U) & 0xFFU);
+    raw[base + 1] = static_cast<unsigned char>(block_c & 0xFFU);
+    raw[base + 2] = static_cast<unsigned char>((block_d >> 8U) & 0xFFU);
+    raw[base + 3] = static_cast<unsigned char>(block_d & 0xFFU);
+    mask |= static_cast<uint8_t>(1U << seg);
+
+    if (mask != 0x03U) {
+        return false;
+    }
+
+    int len = 8;
+    for (int i = 0; i < len; ++i) {
+        if (raw[i] == '\r' || raw[i] == '\0') {
+            len = i;
+            break;
+        }
+    }
+    while (len > 0 && raw[len - 1] == ' ') {
+        --len;
+    }
+
+    char decoded[32] = {};
+    convert_ebu_latin_to_utf8(raw, len, decoded, sizeof(decoded));
+    mask = 0;
+
+    if (std::strcmp(utf8, decoded) == 0) {
+        return false;
+    }
+    std::snprintf(utf8, sizeof(utf8), "%s", decoded);
+    std::snprintf(out, 32, "%s", decoded);
+    return true;
 }

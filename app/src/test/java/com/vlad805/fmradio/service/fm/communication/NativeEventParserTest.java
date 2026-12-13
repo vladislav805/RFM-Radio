@@ -196,6 +196,49 @@ public class NativeEventParserTest {
         assertTrue(state.getRtPlus().isEmpty());
     }
 
+    @Test
+    public void parsesPtynAndValidatesClockTime() {
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("rds", new MapJsonObject()
+                        .put("ptyn", " 3BE3DA ")
+                        .put("ct", "2026-12-13 00:07:00")));
+
+        assertEquals(1, callback.patches.size());
+        assertEquals("3BE3DA", callback.patches.get(0).getPtyn());
+        assertEquals("2026-12-13 00:07:00", callback.patches.get(0).getCt());
+
+        // Invalid CT payload drops the malformed message.
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("rds", new MapJsonObject().put("ct", "not-a-timestamp")));
+        assertEquals(1, callback.patches.size());
+    }
+
+    @Test
+    public void parsesTrafficAnnouncementAndMusicSpeechAndRejectsInvalidMs() {
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("rds", new MapJsonObject()
+                        .put("ta", true)
+                        .put("ms", "music")));
+
+        assertEquals(1, callback.patches.size());
+        assertEquals(Boolean.TRUE, callback.patches.get(0).getTa());
+        assertEquals("music", callback.patches.get(0).getMs());
+
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("rds", new MapJsonObject().put("ms", "speech")));
+        assertEquals(2, callback.patches.size());
+        assertEquals("speech", callback.patches.get(1).getMs());
+
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("rds", new MapJsonObject().put("ms", "invalid")));
+        assertEquals(2, callback.patches.size());
+    }
+
     private void applyFields(final RadioState state, final MapJsonObject fields) {
         parser.handle(new MapJsonObject().put("type", "state")
                 .put("rds", new MapJsonObject().put("rt_plus", fields)));

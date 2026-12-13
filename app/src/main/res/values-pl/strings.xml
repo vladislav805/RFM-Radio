@@ -15,6 +15,9 @@
 	<string name="favorites_done">Gotowe</string>
 	<string name="signal_strength_indicator">Siła sygnału</string>
 	<string name="rds_tp_description">Stacja nadaje komunikaty drogowe</string>
+	<string name="rds_ta_description">Komunikat drogowy jest aktualnie nadawany</string>
+	<string name="rds_ms_music_description">Audycja muzyczna</string>
+	<string name="rds_ms_speech_description">Audycja słowna</string>
 	<string name="stereo_mode_label">Stereo</string>
 	<string name="mono_mode_label">Mono</string>
 	<string name="stereo_mode_active">Odbiór stereo</string>
@@ -101,7 +104,11 @@
 	<string name="pref_rds_info_pi">Program Identification — unikalny 4-znakowy kod hex stacji</string>
 	<string name="pref_rds_info_ecc">Extended Country Code — kraj nadawania (razem z PI)</string>
 	<string name="pref_rds_info_pty">Program Type — gatunek stacji</string>
+	<string name="pref_rds_info_ptyn">Program Type Name — własna nazwa gatunku (do 8 znaków)</string>
+	<string name="pref_rds_info_ct">Clock Time — data i lokalny czas nadawany przez stację</string>
 	<string name="pref_rds_info_tp">Traffic Programme — stacja nadaje komunikaty drogowe</string>
+	<string name="pref_rds_info_ta">Traffic Announcement — komunikat drogowy jest aktualnie nadawany</string>
+	<string name="pref_rds_info_ms">Music/Speech — wskazuje, czy nadawana jest muzyka (MUS), czy mowa (SPC)</string>
 	<string name="pref_rds_info_af">Alternative Frequencies — alternatywne częstotliwości tej samej stacji w sąsiednich regionach</string>
 	<string name="pref_not_supported_by_device">Nieobsługiwane przez urządzenie</string>
 	<string name="pref_header_recording">Nagrywanie</string>
@@ -207,7 +214,7 @@
 	<string name="scan_stations_error_tuner_not_enabled">Nie można wyszukiwać, gdy tuner jest wyłączony.</string>
 	<string name="scan_stations_failed">Wyszukiwanie stacji nie powiodło się.</string>
 	<string name="unsupported_device_title">Urządzenie nie jest obsługiwane</string>
-	<string name="unsupported_device_message">RFM Radio nie znalazło obsługiwanego backendu FM na tym urządzeniu. Tryb legacy wymaga /dev/radio0, a tryb HAL wymaga fm_helium.so.</string>
+	<string name="unsupported_device_message">RFM Radio nie znalazło obsługiwanego backendu FM na tym urządzeniu. Tryb V4L2 wymaga /dev/radio0, a tryb HCI wymaga libfm-hci.so.</string>
 	<string name="root_required_title">Wymagany dostęp root</string>
 	<string name="root_required_message">Aplikacja nie może działać bez roota.\nNie znaleziono su na urządzeniu.</string>
 	<string name="root_access_denied_message">Dostęp root nie został przyznany. Zezwól RFM Radio na dostęp root w aplikacji do zarządzania uprawnieniami root i spróbuj ponownie.</string>
@@ -301,7 +308,7 @@
     <string name="onboarding_device_error_title">Błąd sprawdzania</string>
     <string name="onboarding_backend_v4l2_qcom">Qualcomm V4L2</string>
     <string name="onboarding_backend_v4l2_rtc6226">Richwave RTC6226 (V4L2)</string>
-    <string name="onboarding_backend_hal_helium">Qualcomm Helium HAL</string>
+    <string name="onboarding_backend_hci_qcom">Qualcomm FM HCI</string>
     <string name="onboarding_backend_v4l2_exynos">Samsung Exynos S610</string>
     <string name="onboarding_permissions_title">Uprawnienia dźwięku i nagrywania</string>
     <string name="onboarding_permissions_desc_required">W tej wersji Androida dostęp do mikrofonu jest wymagany do odtwarzania radia FM i nagrywania audycji.</string>

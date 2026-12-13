@@ -11,7 +11,7 @@ import static org.junit.Assert.assertTrue;
 public class TunerDriverCapabilitiesTest {
     @Test
     public void qualcommBackendsSupportFullFeatureSet() {
-        for (final TunerDriver driver : new TunerDriver[]{TunerDriver.V4L2_QCOM, TunerDriver.HAL_HELIUM}) {
+        for (final TunerDriver driver : new TunerDriver[]{TunerDriver.V4L2_QCOM, TunerDriver.HCI_QCOM}) {
             assertTrue(driver.hasKnownCapabilities());
             assertTrue(driver.supportsSoftMute());
             assertTrue(driver.supportsNotchFilter());
@@ -73,7 +73,7 @@ public class TunerDriverCapabilitiesTest {
         assertEquals(108000, exynosEu.upper);
 
         // Qualcomm / Helium support full Japan Standard (76-95) and Japan Wide (76-108).
-        for (final TunerDriver driver : new TunerDriver[]{TunerDriver.V4L2_QCOM, TunerDriver.HAL_HELIUM}) {
+        for (final TunerDriver driver : new TunerDriver[]{TunerDriver.V4L2_QCOM, TunerDriver.HCI_QCOM}) {
             final BandUtils.BandLimit jpStd = BandUtils.getBandLimit(BandUtils.BAND_JAPAN_STANDARD, driver);
             assertEquals(76000, jpStd.lower);
             assertEquals(95000, jpStd.upper);

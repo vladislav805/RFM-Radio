@@ -19,7 +19,8 @@ main/cpp` builds the app’s MP3 and Opus recording encoders.
 | `backend/v4l2_qcom/` | Qualcomm V4L2 backend. `v4l2_qcom_events.cpp` handles the Tavarua event queue and reads the associated driver buffers. |
 | `backend/v4l2_rtc6226/` | Richwave RTC6226 V4L2 subclass (`V4l2Rtc6226Backend : public V4l2QcomBackend`) for standalone I2C startup, FIFO-indexed `read()` ABI, tuner range preservation, and `rxsubchans` stereo status (`BackendKind::kV4l2Rtc6226`, protocol token `v4l2_rtc6226`). |
 | `backend/v4l2_exynos/` | Samsung Exynos S610 V4L2 backend, driver controls and raw RDS block decoder (`s610_rds_decoder.cpp`) |
-| `backend/hal_helium/` | Qualcomm Helium backend (`hal_helium_backend.cpp`, `hal_helium_callbacks.cpp`, `hal_helium_abi.h`, `hal_helium_types.h`) |
+| `backend/hci_qcom/` | Qualcomm FM HCI backend (`hci_qcom_backend.cpp`, `hci_qcom_backend.h`, `hci_qcom_protocol.h`) talking directly to `libfm-hci.so` |
+| `rds_group_decoder.cpp` / `.h` | Shared 4-block raw RDS group decoder (`PI`, `PTY`, `TP`, `PS`, `RT` 2A/2B, `ECC`, `RT+`) used by `v4l2_exynos` and `hci_qcom` |
 | `backend/qcom_fm_controls.h` | Shared Qualcomm V4L2 control IDs |
 | `hex_dump.cpp` / `.h` | Shared hex dump string formatting utility |
 | `ctl_server.cpp` | stdio command loop, async event writer, state cache |
@@ -59,14 +60,14 @@ Device log evidence lives in `tmp/` and `log.log`; `logcat.sh` captures more.
 ## Backends
 
 `main()` detects the backend kind for the ready message. Passing `--probe`
-prints the backend name (`v4l2_qcom`, `v4l2_exynos`, `hal_helium`, or `none`)
+prints the backend name (`v4l2_qcom`, `v4l2_rtc6226`, `v4l2_exynos`, `hci_qcom`, or `none`)
 to stdout and exits immediately without entering the command loop (used by the
 Java onboarding wizard). The first command that
 needs the backend creates its process-global instance. Detection follows this order:
 
 1. `/sys/class/video4linux/radio0/name` contains `iris` or `tavarua` (case-insensitive) with `/dev/radio0` present, or sysfs name node is absent while `/dev/radio0` exists → `kV4l2Qcom`
 2. name contains `s610` with `/dev/radio0` present → `kV4l2Exynos` (Samsung Exynos S610; protocol token `v4l2_exynos`)
-3. other names (such as `si4709`) or empty name fail V4L2 matching and fall through to: `fm_helium.so` in known vendor/system/odm locations → `kHelium` (`dlopen`)
+3. other names (such as `si4709`) or empty name fail V4L2 matching and fall through to: `libfm-hci.so` in known system_ext/vendor/system/odm locations → `kHciQcom` (`dlopen`)
 4. else no backend → `ERR_UNSUPPORTED`
 
 Regions: `eu`/`us` 87500–108000 kHz, `jp` 76000–95000, `jp_wide`
@@ -77,7 +78,7 @@ Regions: `eu`/`us` 87500–108000 kHz, `jp` 76000–95000, `jp_wide`
 Transport: stdin frames `<request-id>\t<command>\n` (UTF-8, trailing `\r`
 tolerated, frames over 4096 bytes terminate the loop); stdout carries one
 JSON object per line; stderr is diagnostics → logcat tag `RFM-QCOM`. Ready
-handshake: `{"type":"ready","pid":N,"backend":"v4l2_qcom"|"v4l2_exynos"|"hal_helium"|"none"}`. Responses:
+handshake: `{"type":"ready","pid":N,"backend":"v4l2_qcom"|"v4l2_rtc6226"|"v4l2_exynos"|"hci_qcom"|"none"}`. Responses:
 `{"type":"response","id":N,"ok":true,"data":"ok"}`. `make_ok()` delays the
 success response by 300 ms intentionally — do not remove it. Java matches
 success by a `"ok"` prefix on `data`, not by the `ok` field.
@@ -121,11 +122,11 @@ station metadata (PS, RT, PI, country, PTY, TP, AF and RT+). Helium ordinary see
 completion also sends this reset when the HAL emits only `seek_complete_cb`.
 
 `rds.tp` defaults to false. A station reset clears an active flag with
-`false`. S610 reads bit 10 of block B after PI confirmation. Helium publishes
-TP directly from bit 0 of byte 4 in each new 12-byte ECC packet, even when
-ECC arrives before PS. PS supplies the displayed PI independently. For ECC
-variant 0 (byte 7), Helium decodes the country from byte 9 and the PI country
-nibble. Qualcomm V4L2 leaves the TP indicator off.
+`false`. Both S610 and `hci_qcom` decode raw 4-block RDS groups through
+`RdsGroupDecoder`, reading TP from bit 10 of block B after PI confirmation,
+decoding ECC country codes from group 1A variant 0, assembling 2A/2B RadioText,
+and slicing RT+ tags against raw RadioText. Qualcomm V4L2 leaves the TP
+indicator off.
 
 S610 logs the first observed TP, TA and legacy M/S values for a confirmed PI
 and subsequent changes with the source block B. Both Qualcomm backends log the
@@ -147,12 +148,16 @@ toggle from callback byte 6 and item running from byte 7. These diagnostics use 
   post-`STATE=RX` `V4L2_CID_TUNE_POWER_LEVEL=7` and `VIDIOC_G_TUNER` probe steps
   and a bounded (1 s) non-fatal `RADIO_READY` wait after starting the event
   thread.
-- Helium normal-power startup deliberately writes low power, then normal power
-  — this arms vendor asynchronous event masks (stereo events). Best-effort:
-  failure does not abort enable.
-- Helium shutdown waits up to 2 s for `disabled_cb`; `main()` then calls
-  `_exit()` for Helium because the vendor `fm_hci_t` global destructor would
-  cause `std::terminate()`.
+- `hci_qcom` (`libfm-hci.so`) talks directly to Qualcomm's FM HCI transport
+  (`fm_hci_init`, `fm_hci_transmit`, `fm_hci_close`) without loading
+  `fm_helium.so`. It enables raw RDS group pass-through (`0xFFFFFFFF` in
+  `kHciOpSetRdsGrpMask`) for `RdsGroupDecoder` while keeping `AF_EBL` (`0x08`)
+  and optional `AF_JUMP_ENABLE` (`0x10`) in `kHciOpSetRdsGrpProc` for hardware
+  AF lists and Auto-AF.
+- `hci_qcom` shutdown waits up to 2 s for `kHciOpDisableRecv` completion and
+  closes the HCI handle; `main()` then calls `_exit()` because some vendor
+  `libfm-hci.so` builds leave a joinable `std::thread` in their global
+  `fm_hci_t` whose destructor would invoke `std::terminate()`.
 - `shutdown`/`exit`, EOF on stdin, and TERM/HUP all reach backend cleanup —
   the process fails closed when the Java owner dies.
 - Helium `vendor_set()` holds `state_lock_` across vendor calls and
@@ -222,8 +227,8 @@ request frames (`ctl_protocol_test`), command routing, validation and replies
 (`command_router_test`), startup config (`startup_config_test`),
 backend allowlist classification (`backend_factory_test`), region profiles, frequency formatting, shared and V4L2 scan state (`v4l2_scan_state_test`),
 V4L2 Qcom lifecycle and metric switching (`v4l2_qcom_lifecycle_test`),
-Helium shutdown state machine (`hal_shutdown_test`) and metric switching
-(`hal_metric_test`) with injected vendor interfaces, RMSSI decoding
+`hci_qcom` HCI lifecycle, shutdown, metric polling, raw RDS, and scan tests
+(`hci_qcom_backend_test`) with an injected `FmHciTransport`, RMSSI decoding
 (`rmssi_test.cpp`), and polling deadlines (`periodic_deadline_test.cpp`).
 
 Not covered: process transport,

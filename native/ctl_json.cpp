@@ -205,8 +205,24 @@ bool build_radio_state_patch_json(
         append_field(rds, first_rds, "pty", std::to_string(patch->pty));
     }
 
+    if (patch->ptyn != nullptr && cache.ptyn != patch->ptyn) {
+        append_field(rds, first_rds, "ptyn", json_escape(patch->ptyn));
+    }
+
+    if (patch->ct != nullptr && cache.ct != patch->ct) {
+        append_field(rds, first_rds, "ct", json_escape(patch->ct));
+    }
+
     if (patch->tp != RADIO_PATCH_ABSENT_INT && patch->tp != cache.tp) {
         append_field(rds, first_rds, "tp", patch->tp == 1 ? "true" : "false");
+    }
+
+    if (patch->ta != RADIO_PATCH_ABSENT_INT && patch->ta != cache.ta) {
+        append_field(rds, first_rds, "ta", patch->ta == 1 ? "true" : "false");
+    }
+
+    if (patch->ms != nullptr && cache.ms != patch->ms) {
+        append_field(rds, first_rds, "ms", json_escape(patch->ms));
     }
 
     std::string rt_plus;
@@ -295,8 +311,20 @@ void apply_radio_state_patch(RadioStateJsonCache *cache, const radio_state_patch
     if (patch->pty != RADIO_PATCH_ABSENT_INT) {
         cache->pty = patch->pty;
     }
+    if (patch->ptyn != nullptr) {
+        cache->ptyn = patch->ptyn;
+    }
+    if (patch->ct != nullptr) {
+        cache->ct = patch->ct;
+    }
     if (patch->tp != RADIO_PATCH_ABSENT_INT) {
         cache->tp = patch->tp;
+    }
+    if (patch->ta != RADIO_PATCH_ABSENT_INT) {
+        cache->ta = patch->ta;
+    }
+    if (patch->ms != nullptr) {
+        cache->ms = patch->ms;
     }
 
     if (patch->af_count != RADIO_PATCH_ABSENT_INT) {

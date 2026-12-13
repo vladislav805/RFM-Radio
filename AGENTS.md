@@ -1,9 +1,10 @@
 # RFM-Radio — Agent Guide
 
 Real FM hardware radio app for rooted Android devices on Qualcomm Snapdragon
-platforms. A single native root executable (`fmbin`) drives the receiver
-through one of two backends — legacy V4L2 (`/dev/radio0`) or vendor HAL
-(`fm_helium.so`) — and the Java app owns it over a stdin/stdout JSON protocol.
+and Samsung Exynos platforms. A single native root executable (`fmbin`) drives
+the receiver through one of four backends — Qualcomm V4L2 (`/dev/radio0`),
+Richwave RTC6226 V4L2, Samsung Exynos S610 V4L2, or Qualcomm FM HCI
+(`libfm-hci.so`) — and the Java app owns it over a stdin/stdout JSON protocol.
 
 ## Directory Map
 

@@ -74,7 +74,11 @@
 	<string name="pref_rds_info_pi">Program Identification — уникальный 4-значный hex-код станции</string>
 	<string name="pref_rds_info_ecc">Extended Country Code — страна вещания (в паре с PI)</string>
 	<string name="pref_rds_info_pty">Program Type — жанр радиостанции</string>
+	<string name="pref_rds_info_ptyn">Program Type Name — уточнение жанра от станции (до 8 символов)</string>
+	<string name="pref_rds_info_ct">Clock Time — дата и местное время, передаваемые станцией</string>
 	<string name="pref_rds_info_tp">Traffic Programme — станция передаёт дорожные сводки</string>
+	<string name="pref_rds_info_ta">Traffic Announcement — прямо сейчас в эфире дорожная сводка</string>
+	<string name="pref_rds_info_ms">Music/Speech — флаг типа эфира: музыка (MUS) или речь (SPC)</string>
 	<string name="pref_rds_info_af">Alternative Frequencies — альтернативные частоты той же станции в соседних регионах</string>
 	<string name="pref_not_supported_by_device">Не поддерживается устройством</string>
 	<string name="pref_recording_format_title">Формат записи</string>
@@ -187,12 +191,15 @@
 	<string name="scan_stations_error_tuner_not_enabled">Включите тюнер для поиска станций.</string>
 	<string name="scan_stations_failed">Не удалось выполнить сканирование станций.</string>
 	<string name="unsupported_device_title">Устройство не поддерживается</string>
-	<string name="unsupported_device_message">RFM Radio не нашло поддерживаемый FM backend на этом устройстве. Для legacy-режима нужен /dev/radio0, для HAL-режима нужен fm_helium.so.</string>
+	<string name="unsupported_device_message">RFM Radio не нашло поддерживаемый FM backend на этом устройстве. Для V4L2-режима нужен /dev/radio0, для HCI-режима нужен libfm-hci.so.</string>
 	<string name="root_required_title">Требуется root-доступ</string>
 	<string name="root_required_message">Приложение не может работать без root.\nНа устройстве не обнаружено su.</string>
 	<string name="root_access_denied_message">Root-доступ не предоставлен. Разрешите root-доступ для RFM Radio в приложении управления root-правами и повторите попытку.</string>
     <string name="rds_rt_empty">Радиотекст (RT) не передаётся</string>
     <string name="rds_tp_description">Станция передаёт дорожные сводки</string>
+    <string name="rds_ta_description">Прямо сейчас в эфире дорожная сводка</string>
+    <string name="rds_ms_music_description">Музыкальный эфир</string>
+    <string name="rds_ms_speech_description">Разговорный эфир</string>
     <string name="rds_af_dialog_title">Альтернативные частоты (AF)</string>
     <string name="rds_af_dialog_empty">Станция не передаёт список альтернативных частот.</string>
     <string name="favorites_select_list">Выбрать список избранного</string>
@@ -301,7 +308,7 @@
     <string name="onboarding_device_error_title">Ошибка проверки</string>
     <string name="onboarding_backend_v4l2_qcom">Qualcomm V4L2</string>
     <string name="onboarding_backend_v4l2_rtc6226">Richwave RTC6226 (V4L2)</string>
-    <string name="onboarding_backend_hal_helium">Qualcomm Helium HAL</string>
+    <string name="onboarding_backend_hci_qcom">Qualcomm FM HCI</string>
     <string name="onboarding_backend_v4l2_exynos">Samsung Exynos S610</string>
     <string name="onboarding_permissions_title">Разрешения для звука и записи</string>
     <string name="onboarding_permissions_desc_required">На этой версии Android доступ к микрофону необходим для воспроизведения звука FM-радио и записи эфира.</string>

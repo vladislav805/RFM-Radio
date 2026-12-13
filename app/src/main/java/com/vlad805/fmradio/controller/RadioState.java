@@ -30,6 +30,10 @@ public final class RadioState {
     public static final int SET_SINR = 1 << 12;
     public static final int SET_AF = 1 << 13;
     public static final int SET_TP = 1 << 14;
+    public static final int SET_PTYN = 1 << 15;
+    public static final int SET_CT = 1 << 16;
+    public static final int SET_TA = 1 << 17;
+    public static final int SET_MS = 1 << 18;
     public static final int SET_INITIAL = 1 << 31;
 
     public static final int INITIAL_SNAPSHOT_MASK =
@@ -39,7 +43,11 @@ public final class RadioState {
             SET_PS |
             SET_RT |
             SET_PTY |
+            SET_PTYN |
+            SET_CT |
             SET_TP |
+            SET_TA |
+            SET_MS |
             SET_PI |
             SET_COUNTRY |
             SET_STEREO |
@@ -69,7 +77,19 @@ public final class RadioState {
     // PTY - Program TYpe
     private int pty;
 
+    // PTYN - Program Type Name (group 10A, up to 8 chars)
+    private String ptyn = "";
+
+    // CT - Clock Time and Date (group 4A, local "YYYY-MM-DD HH:MM:SS")
+    private String ct = "";
+
     private boolean tp;
+
+    // TA - Traffic Announcement active
+    private boolean ta;
+
+    // M/S - Music/Speech flag ("music", "speech", or "" when unknown)
+    private String ms = "";
 
     // PS - Program Service
     private String ps = "";
@@ -145,8 +165,36 @@ public final class RadioState {
         this.pty = pty;
     }
 
+    public String getPtyn() {
+        return ptyn;
+    }
+
+    void setPtyn(final String ptyn) {
+        this.ptyn = ptyn != null ? ptyn : "";
+    }
+
+    public String getCt() {
+        return ct;
+    }
+
+    void setCt(final String ct) {
+        this.ct = ct != null ? ct : "";
+    }
+
     public boolean hasTrafficProgramme() {
         return tp;
+    }
+
+    public boolean hasTrafficAnnouncement() {
+        return ta;
+    }
+
+    public String getMusicSpeech() {
+        return ms;
+    }
+
+    void setMusicSpeech(final String ms) {
+        this.ms = ms != null ? ms : "";
     }
 
     public String getPs() {
@@ -185,7 +233,11 @@ public final class RadioState {
         pi = "";
         country = "";
         pty = 0;
+        ptyn = "";
+        ct = "";
         tp = false;
+        ta = false;
+        ms = "";
         ps = "";
         rt = "";
         rtPlus = RtPlusInfo.EMPTY;
@@ -200,7 +252,8 @@ public final class RadioState {
         if (nextStatus == TunerStatus.IDLE) {
             clear();
             return SET_STATUS | SET_RMSSI | SET_SINR | SET_PS | SET_RT | SET_PTY
-                    | SET_PI | SET_COUNTRY | SET_STEREO | SET_RT_PLUS | SET_AF | SET_TP;
+                    | SET_PTYN | SET_CT | SET_PI | SET_COUNTRY | SET_STEREO | SET_RT_PLUS | SET_AF
+                    | SET_TP | SET_TA | SET_MS;
         }
         return SET_STATUS;
     }
@@ -235,9 +288,25 @@ public final class RadioState {
             pty = patch.getPty();
             mode |= SET_PTY;
         }
+        if (patch.getPtyn() != null) {
+            ptyn = patch.getPtyn();
+            mode |= SET_PTYN;
+        }
+        if (patch.getCt() != null) {
+            ct = patch.getCt();
+            mode |= SET_CT;
+        }
         if (patch.getTp() != null) {
             tp = patch.getTp();
             mode |= SET_TP;
+        }
+        if (patch.getTa() != null) {
+            ta = patch.getTa();
+            mode |= SET_TA;
+        }
+        if (patch.getMs() != null) {
+            ms = patch.getMs();
+            mode |= SET_MS;
         }
         if (patch.getPi() != null) {
             pi = patch.getPi();

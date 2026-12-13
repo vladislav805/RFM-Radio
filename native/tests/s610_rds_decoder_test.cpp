@@ -47,6 +47,12 @@ TEST(S610RdsDecoderTest, PublishesTrafficProgrammeOnConfirmedPiAndChanges) {
     auto patch = feed_group(decoder, 0x2400, 0, 0);
     ASSERT_TRUE(patch);
     EXPECT_EQ(patch->tp, 1);
+    // First 0A group after 2A publishes TA and M/S while leaving TP unchanged.
+    patch = feed_group(decoder, 0x0400, 0, 0);
+    ASSERT_TRUE(patch);
+    EXPECT_EQ(patch->tp, RADIO_PATCH_ABSENT_INT);
+    EXPECT_EQ(patch->ta, 0);
+    EXPECT_STREQ(patch->ms, "speech");
     EXPECT_FALSE(feed_group(decoder, 0x0400, 0, 0));
     patch = feed_group(decoder, 0x0800, 0, 0);
     ASSERT_TRUE(patch);
@@ -199,6 +205,40 @@ TEST(S610RdsDecoderTest, ItemToggleWaitsForNewTextAndStationFieldsSurviveItemSto
     EXPECT_STREQ(patch->rt_plus[1], "");
     EXPECT_STREQ(patch->rt_plus[25], "D");
     EXPECT_EQ(patch->rt_plus[63], nullptr);
+}
+
+TEST(S610RdsDecoderTest, DecodesClockTime4aAndPtyn10a) {
+    S610RdsDecoder decoder(kTestLog);
+    // Confirm PI first.
+    feed_group(decoder, 0x0000, 0, 0);
+    feed_group(decoder, 0x0000, 0, 0);
+
+    // 10A PTYN: "3BE3DA"
+    EXPECT_FALSE(feed_group(decoder, 0xA130, 0x3342, 0x4533));
+    auto patch = feed_group(decoder, 0xA131, 0x4441, 0x0000);
+    ASSERT_TRUE(patch);
+    EXPECT_STREQ(patch->ptyn, "3BE3DA");
+
+    // 4A CT: MJD 61386, 23:07 UTC + 1.0h -> 2026-12-13 00:07:00
+    const uint32_t mjd = 61386;
+    const uint16_t b4 = static_cast<uint16_t>((4U << 12U) | ((mjd >> 15U) & 0x03U));
+    const uint16_t c4 = static_cast<uint16_t>(((mjd & 0x7FFFU) << 1U) | 1U);
+    const uint16_t d4 = static_cast<uint16_t>((7U << 12U) | (7U << 6U) | 2U);
+    patch = feed_group(decoder, b4, c4, d4);
+    ASSERT_TRUE(patch);
+    EXPECT_STREQ(patch->ct, "2026-12-13 00:07:00");
+
+    // 0A group with TA=1 (bit 4) and MS=1 (bit 3) -> ta=1, ms="music".
+    patch = feed_group(decoder, 0x0018, 0, 0);
+    ASSERT_TRUE(patch);
+    EXPECT_EQ(patch->ta, 1);
+    EXPECT_STREQ(patch->ms, "music");
+
+    // 15B group with TA=0 and MS=0 -> ta=0, ms="speech".
+    patch = feed_group(decoder, 0xF800, 0x7714, 0xF800);
+    ASSERT_TRUE(patch);
+    EXPECT_EQ(patch->ta, 0);
+    EXPECT_STREQ(patch->ms, "speech");
 }
 
 }  // namespace

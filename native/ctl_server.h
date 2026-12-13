@@ -19,7 +19,11 @@ typedef struct {
     const char *pi;
     const char *country;
     int pty;
+    const char *ptyn;
+    const char *ct;
     int tp; // 0/1, or RADIO_PATCH_ABSENT_INT in unrelated patches.
+    int ta; // 0/1, or RADIO_PATCH_ABSENT_INT in unrelated patches.
+    const char *ms; // "music", "speech", "", or nullptr when absent.
     const int *af_khz;
     int af_count;
     int stereo;

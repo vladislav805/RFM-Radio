@@ -64,12 +64,13 @@ Key flows:
   `FavoriteController` listeners registered until `onDestroy()`.
 - `getTunerDriver()`: `TunerDriverDetector` mirrors native detection — checks
   `/sys/class/video4linux/radio0/name` (`iris`/`tavarua` → `V4L2_QCOM`,
-  `s610` → `V4L2_EXYNOS`, or fallback to `/dev/radio0` when sysfs is
-  absent/SELinux-unreadable) alongside vendor paths for `fm_helium.so`
-  (`HAL_HELIUM`); supported drivers map to `new NativeTunerController(context, kind)`.
+  `rtc6226` → `V4L2_RTC6226`, `s610` → `V4L2_EXYNOS`, or fallback to `/dev/radio0`
+  when sysfs is absent/SELinux-unreadable) alongside system/vendor paths for
+  `libfm-hci.so` (`HCI_QCOM`, also migrating legacy `"HAL_HELIUM"` preference
+  values); supported drivers map to `new NativeTunerController(context, kind)`.
 - Audio selection: resolved once per session on `LAUNCHED` via
   `AudioSelection.resolve(resolvedDriver, SDK_INT)` and coordinated by
-  `AudioLifecycle` (`HAL_HELIUM` starts audio before `ENABLE` and stops before
+  `AudioLifecycle` (`HCI_QCOM` starts audio before `ENABLE` and stops before
   `DISABLE`; `V4L2_QCOM` starts on `ENABLED` and stops on `DISABLED`/teardown;
   `NONE` creates no hardware audio). Pre-roll preference and current RDS
   snapshot are applied at attachment.
