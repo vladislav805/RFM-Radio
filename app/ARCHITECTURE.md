@@ -12,7 +12,7 @@ Paths below are relative to
 ## Overview
 
 The app is a controller over a native root process (`fmbin`, see
-`native/ARCHITECTURE.md`). Android-side responsibilities:
+`fmbin-rs/ARCHITECTURE.md`). Android-side responsibilities:
 
 1. Detect the tuner driver and construct the controller (`FMService`).
 2. Own the native process lifecycle and coordinate commands via Local Binder.

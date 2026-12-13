@@ -39,14 +39,9 @@ jobs:
             ~/.cargo/git/db/
           key: cargo-${{ runner.os }}-${{ hashFiles('fmbin-rs/Cargo.lock') }}
 
-      - name: Install legacy C++ test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y cmake g++ make libgtest-dev
-
       - name: Check Rust formatting
         working-directory: fmbin-rs
         run: cargo fmt --check
 
-      - name: Run Rust and legacy C++ native tests
+      - name: Run Rust native tests and Clippy
         run: make test-native

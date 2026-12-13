@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Docs sync reminder: warns when code under app/, fmbin-rs/, or native/ is committed
+# Docs sync reminder: warns when code under app/ or fmbin-rs/ is committed
 # without any change to AGENTS.md or ARCHITECTURE.md. Never blocks a commit.
 #
 # Enable once per clone:
@@ -18,7 +18,7 @@ while IFS= read -r file; do
         app/src/main/res/*)
             # Resources and layouts are excluded from the reminder.
             ;;
-        app/*|fmbin-rs/*|native/*)
+        app/*|fmbin-rs/*)
             code_changed=1
             ;;
     esac
@@ -32,7 +32,7 @@ done <<< "$(git diff --cached --name-only)"
 
 if [ "$code_changed" -eq 1 ] && [ "$docs_changed" -eq 0 ]; then
     echo ""
-    echo -e "\033[33m[DOCS SYNC REMINDER]: Code under app/, fmbin-rs/, or native/ changed; check that AGENTS.md and ARCHITECTURE.md are still up to date\033[0m"
+    echo -e "\033[33m[DOCS SYNC REMINDER]: Code under app/ or fmbin-rs/ changed; check that AGENTS.md and ARCHITECTURE.md are still up to date\033[0m"
     echo ""
 fi
 
