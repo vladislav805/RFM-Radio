@@ -688,12 +688,12 @@ bool HciQcomBackend::search() {
         return false;
     }
 
-    // Wait briefly for the initial band-edge tune so its EV_TUNE_STATUS is not recorded as a station.
+    // Wait for the initial band-edge tune so its EV_TUNE_STATUS is not recorded as a station.
     {
         std::unique_lock<std::mutex> lock(state_lock_);
         event_cond_.wait_for(
                 lock,
-                std::chrono::milliseconds(500),
+                std::chrono::milliseconds(kCmdTimeoutMs),
                 [this] { return !tune_pending_; }
         );
         tune_pending_ = false;
@@ -927,7 +927,11 @@ bool HciQcomBackend::request_signal_metric() {
             if (elapsed_ms < static_cast<long long>(kMetricTimeoutMs)) {
                 return false;
             }
-            log("metric", "previous station param request timed out after %lld ms", elapsed_ms);
+            log(
+                    "metric",
+                    "previous station param request timed out after %lld ms",
+                    static_cast<long long>(elapsed_ms)
+            );
         }
         metric_pending_ = true;
         metric_started_at_ = now;
@@ -1044,6 +1048,7 @@ void HciQcomBackend::handle_hci_event(const uint8_t *buf) {
             handle_rt_plus_tag(params, len);
             break;
         case kHciEvRtPlusId:
+            // Announces the RT+ ODA group number; actual tag descriptors arrive in kHciEvRtPlusTag.
             break;
         case kHciEvSearchComplete:
             handle_search_complete();

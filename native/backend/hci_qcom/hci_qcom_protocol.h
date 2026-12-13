@@ -112,7 +112,11 @@ constexpr uint32_t kHciRawRdsGroupMaskDefault =
         (1U << 3U) | (1U << 5U) | (1U << 8U) | (1U << 20U);
 
 // Each HCI_EV_RDS_RX_DATA group carries 8 bytes of block A..D data followed by
-// 4 blockStatus bytes where (status & 0xF8) == 0x78 indicates an error-free block.
+// 4 blockStatus bytes: low 3 bits identify the block (1=A, 2=B, 3=C, 4=C', 5=D)
+// and upper 5 bits carry error status. Observed empirically on Qualcomm WCN3990:
+// (status & 0xF8) == 0x78 (0x79/0x7A/0x7B/0x7C/0x7D) denotes an error-free block,
+// while values 0x00..0x28 correlate with CRC errors. Failure mode is safe: only
+// extra raw groups (4A/10A) are filtered; hardware PS/RT/AF/ECC/RT+ are unaffected.
 constexpr size_t kHciRawRdsGroupBytesWithStatus = 12;
 constexpr uint8_t kHciRawRdsBlockStatusMask = 0xF8U;
 constexpr uint8_t kHciRawRdsBlockStatusValid = 0x78U;

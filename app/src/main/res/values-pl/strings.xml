@@ -15,6 +15,9 @@
 	<string name="favorites_done">Gotowe</string>
 	<string name="signal_strength_indicator">Siła sygnału</string>
 	<string name="rds_tp_description">Stacja nadaje komunikaty drogowe</string>
+	<string name="rds_ta_description">Komunikat drogowy jest aktualnie nadawany</string>
+	<string name="rds_ms_music_description">Audycja muzyczna</string>
+	<string name="rds_ms_speech_description">Audycja słowna</string>
 	<string name="stereo_mode_label">Stereo</string>
 	<string name="mono_mode_label">Mono</string>
 	<string name="stereo_mode_active">Odbiór stereo</string>
