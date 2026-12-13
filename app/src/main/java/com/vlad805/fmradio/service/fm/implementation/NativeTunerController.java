@@ -334,7 +334,7 @@ public final class NativeTunerController {
     }
 
     public void cancelHwSearch() {
-        sendCommand(new Request("search_cancel"));
+        sendCommand(new Request("search_cancel", 3000));
     }
 
     public void setPowerMode(final String mode) {

@@ -1,0 +1,4 @@
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+targets = ["armv7-linux-androideabi", "aarch64-linux-android"]

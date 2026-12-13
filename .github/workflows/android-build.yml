@@ -115,6 +115,21 @@ jobs:
             "cmake;${ANDROID_CMAKE}" \
             "ndk;${ANDROID_NDK}"
 
+      - name: Set up Rust toolchain and Android targets
+        run: |
+          rustc --version
+          cargo --version
+          rustup target list --installed
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: cargo-${{ runner.os }}-${{ hashFiles('fmbin-rs/Cargo.lock') }}
+
       - name: Build debug APK and run unit tests
         if: steps.release.outputs.tag_name == ''
         run: bash ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest
@@ -236,6 +251,22 @@ jobs:
             "build-tools;${ANDROID_BUILD_TOOLS}" \
             "cmake;${ANDROID_CMAKE}" \
             "ndk;${ANDROID_NDK}"
+
+      - name: Set up Rust toolchain and Android targets
+        working-directory: a
+        run: |
+          rustc --version
+          cargo --version
+          rustup target list --installed
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: cargo-${{ runner.os }}-${{ hashFiles('a/fmbin-rs/Cargo.lock') }}
 
       - name: Build release APKs (build A)
         working-directory: a
