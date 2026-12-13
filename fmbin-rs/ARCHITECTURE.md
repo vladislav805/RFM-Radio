@@ -1,16 +1,22 @@
-# Qualcomm Native FM Backend: AI Context
+# Native FM Backend (`fmbin`): Hardware & Protocol Specification
+
+> **Implementation note:** `fmbin` is implemented in Rust under `fmbin-rs/`
+> (the legacy C++ `native/` directory has been removed). See
+> [`fmbin-rs/AGENTS.md`](AGENTS.md) for the live Rust module layout, `unsafe`
+> boundaries, and current test/build commands. This document preserves the deep
+> hardware, vendor driver, and protocol reverse-engineering reference (some
+> historical file/class names below reflect the original C++ structure).
 
 ## Purpose and Scope
 
-This document is a memory snapshot for agents working on the custom Qualcomm
-FM radio backend in `native/`. It describes the architecture, Android contract,
-backend lifecycles, state and threading model, build and test paths, known
-constraints, and risky implementation details.
+This document is a deep reference for agents working on the FM radio backend
+in `fmbin-rs/`. It describes the Android contract, backend lifecycles, state
+and threading model, known constraints, and risky hardware-specific details.
 
 Read this before modifying any of these areas:
 
-- `native/`
-- Qualcomm controller classes under
+- `fmbin-rs/`
+- FM controller classes under
   `app/src/main/java/com/vlad805/fmradio/service/fm/`
 - native FM assets or build integration in `app/build.gradle`
 
@@ -20,7 +26,7 @@ or a device test demonstrate that it can change safely.
 
 ## Executive Model
 
-`native/` builds one executable named `fmbin`, not a JNI library. The Android
+`fmbin-rs/` builds one executable named `fmbin`, not a JNI library. The Android
 application copies an ABI-specific executable from assets into its private
 files directory, starts it as root, and owns it through redirected standard
 input, output, and error streams.

@@ -175,5 +175,5 @@ auto-installs `armv7-linux-androideabi`, `aarch64-linux-android`, `clippy`, and
 ./fmbin-rs/build.sh
 ```
 
-Deep vendor/protocol reverse-engineering references remain in
-[`../native/ARCHITECTURE.md`](../native/ARCHITECTURE.md).
+Deep vendor/protocol reverse-engineering references live in
+[`ARCHITECTURE.md`](ARCHITECTURE.md).

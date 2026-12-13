@@ -1,18 +1,9 @@
-.PHONY: help test test-native test-native-rs test-native-cpp test-java test-integration build-native build-debug build-release deploy-debug deploy-release clean-native-tests
-
-NATIVE_TEST_BUILD_DIR ?= /tmp/rfm-radio-native-tests
+.PHONY: help test test-native test-java test-integration build-native build-debug build-release deploy-debug deploy-release
 
 test: test-native test-java
 
-test-native: test-native-rs test-native-cpp
-
-test-native-rs:
+test-native:
 	cd fmbin-rs && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
-
-test-native-cpp:
-	cmake -S native -B "$(NATIVE_TEST_BUILD_DIR)" -DRFM_NATIVE_TESTS=ON
-	cmake --build "$(NATIVE_TEST_BUILD_DIR)"
-	"$(NATIVE_TEST_BUILD_DIR)/rfm_native_tests"
 
 test-java:
 	./gradlew --no-daemon :app:testDebugUnitTest
@@ -48,6 +39,3 @@ deploy-release: build-release
 		"$$APKSIGNER" sign --ks "$$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android "$$APK"; \
 	fi; \
 	adb install -r "$$APK"
-
-clean-native-tests:
-	rm -rf "$(NATIVE_TEST_BUILD_DIR)"
