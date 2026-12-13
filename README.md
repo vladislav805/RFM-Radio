@@ -123,7 +123,7 @@ Use `adb shell getprop ro.product.cpu.abilist` to see the ABIs supported by the
 device. `make deploy-release` chooses the APK for the connected device and uses
 `jq` to read its filename from Gradle’s output metadata.
 
-Gradle builds the native MP3 and Opus encoders and FM backend assets automatically. For native/FM backend-related work you also need Android NDK headers and device-specific tooling.
+Gradle builds the native MP3 and Opus encoders and the Rust FM backend (`fmbin-rs/`) automatically. Building `fmbin` requires a Rust toolchain with the `armv7-linux-androideabi` and `aarch64-linux-android` targets (`rustup target add armv7-linux-androideabi aarch64-linux-android`) plus Android NDK `29.0.14033849`.
 
 The MP3 encoder uses LAME 4.0 from the [enzo1982/lame](https://github.com/enzo1982/lame)
 SVN mirror, pinned as a Git submodule to commit

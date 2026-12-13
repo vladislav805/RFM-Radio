@@ -156,9 +156,9 @@ tasks.register("verifyNativeAssets") {
 
 tasks.register("buildFmbinNative", Exec) {
     group = "build"
-    description = "Builds native fmbin assets for supported Android ABIs"
+    description = "Builds Rust native fmbin assets for supported Android ABIs"
 
-    def nativeDir = layout.projectDirectory.dir("../native")
+    def nativeDir = layout.projectDirectory.dir("../fmbin-rs")
     def assetsDir = layout.projectDirectory.dir("src/main/assets")
     def localProperties = new Properties()
     def localPropertiesFile = rootProject.file("local.properties")
@@ -169,9 +169,12 @@ tasks.register("buildFmbinNative", Exec) {
             ?: System.getenv("ANDROID_HOME")
             ?: localProperties.getProperty("sdk.dir")
 
-    inputs.dir(nativeDir)
+    inputs.dir(nativeDir.dir("src"))
+    inputs.file(nativeDir.file("Cargo.toml"))
+    inputs.file(nativeDir.file("Cargo.lock"))
+    inputs.file(nativeDir.file("build.sh"))
+    inputs.file(rootProject.file("rust-toolchain.toml"))
     inputs.property("ndkVersion", requiredNdkVersion)
-    inputs.property("cmakeVersion", requiredCmakeVersion)
     outputs.files(fmbinAssets.values().collect { assetName ->
         assetsDir.file(assetName)
     })

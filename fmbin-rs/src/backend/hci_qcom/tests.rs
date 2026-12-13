@@ -1,0 +1,707 @@
+use super::*;
+use crate::protocol::state::{MetricPatch, RadioStatePatch, RecordingEventSink};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+
+#[derive(Clone, Debug)]
+struct RecordedCmd {
+    opcode: u16,
+    params: Vec<u8>,
+}
+
+struct FakeHciTransport {
+    handler: Mutex<Option<Arc<dyn HciEventHandler>>>,
+    cmds: Mutex<Vec<RecordedCmd>>,
+    auto_complete: AtomicBool,
+    reject_disable_tx: AtomicBool,
+    drop_disable_complete: AtomicBool,
+    antenna_status_error: AtomicBool,
+    close_calls: AtomicUsize,
+}
+
+impl FakeHciTransport {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            handler: Mutex::new(None),
+            cmds: Mutex::new(Vec::new()),
+            auto_complete: AtomicBool::new(true),
+            reject_disable_tx: AtomicBool::new(false),
+            drop_disable_complete: AtomicBool::new(false),
+            antenna_status_error: AtomicBool::new(false),
+            close_calls: AtomicUsize::new(0),
+        })
+    }
+
+    fn emit_event(&self, evt_code: u8, params: &[u8]) {
+        let handler = self.handler.lock().unwrap().clone();
+
+        if let Some(h) = handler {
+            h.on_hci_event(evt_code, params);
+        }
+    }
+
+    fn emit_cmd_complete(&self, opcode: u16, status: u8, extra: &[u8]) {
+        let mut params = Vec::with_capacity(4 + extra.len());
+        params.push(1);
+        params.extend_from_slice(&opcode.to_le_bytes());
+        params.push(status);
+        params.extend_from_slice(extra);
+        self.emit_event(protocol::HCI_EV_CMD_COMPLETE, &params);
+    }
+
+    fn emit_tune_status(&self, freq_khz: i32, rssi: i8, stereo: u8, sinr: i8) {
+        let st = protocol::HciEvTuneStatus {
+            sub_event: 0,
+            station_freq: freq_khz,
+            serv_avble: 1,
+            rssi,
+            stereo_prg: stereo,
+            rds_sync_status: 1,
+            mute_mode: 0,
+            sinr,
+            intf_det_th: 0,
+        };
+        self.emit_event(protocol::HCI_EV_TUNE_STATUS, &st.to_bytes());
+    }
+
+    fn emit_program_service(&self, pi: u16, pty: u8, tp: u8, ta: u8, ms: u8, ps8: &[u8; 8]) {
+        let mut params = [0u8; 16];
+        params[0..2].copy_from_slice(&pi.to_le_bytes());
+        params[2] = pty;
+        params[3] = tp;
+        params[4] = ta;
+        params[5] = ms;
+        params[6] = 0;
+        params[7] = 1;
+        params[8..16].copy_from_slice(ps8);
+        self.emit_event(protocol::HCI_EV_PROGRAM_SERVICE, &params);
+    }
+
+    fn emit_radio_text(&self, pi: u16, pty: u8, tp: u8, ab_flag: u8, text: &[u8]) {
+        let mut params = Vec::with_capacity(5 + text.len() + 1);
+        params.extend_from_slice(&pi.to_le_bytes());
+        params.push(pty);
+        params.push(tp);
+        params.push(ab_flag);
+        params.extend_from_slice(text);
+        params.push(0x0D);
+        self.emit_event(protocol::HCI_EV_RADIO_TEXT, &params);
+    }
+
+    fn emit_ext_country_code(&self, pi: u16, pty: u8, tp: u8, ecc: u8) {
+        let mut params = [0u8; 11];
+        params[0..2].copy_from_slice(&pi.to_le_bytes());
+        params[2] = pty;
+        params[3] = tp;
+        params[4] = 0;
+        params[5] = 0;
+        params[6] = 0; // variant 0 (slow labelling ECC)
+        params[7] = 0;
+        params[8] = ecc; // repacked[9]
+        self.emit_event(protocol::HCI_EV_EXT_COUNTRY_CODE, &params);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_rt_plus_tag(
+        &self,
+        pi: u16,
+        pty: u8,
+        tp: u8,
+        toggle: u8,
+        running: u8,
+        t1_type: u8,
+        t1_start: u8,
+        t1_len_minus1: u8,
+        t2_type: u8,
+        t2_start: u8,
+        t2_len_minus1: u8,
+    ) {
+        let mut params = [0u8; 13];
+        params[0..2].copy_from_slice(&pi.to_le_bytes());
+        params[2] = pty;
+        params[3] = tp;
+        params[4] = 0x0C; // ODA group 12A
+        params[5] = toggle;
+        params[6] = running;
+        params[7] = t1_type;
+        params[8] = t1_start;
+        params[9] = t1_len_minus1;
+        params[10] = t2_type;
+        params[11] = t2_start;
+        params[12] = t2_len_minus1;
+        self.emit_event(protocol::HCI_EV_RT_PLUS_TAG, &params);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_raw_rds_12(&self, a: u16, b: u16, c: u16, d: u16, sa: u8, sb: u8, sc: u8, sd: u8) {
+        let mut params = [0u8; 13];
+        params[0] = 1;
+        params[1..3].copy_from_slice(&a.to_le_bytes());
+        params[3..5].copy_from_slice(&b.to_le_bytes());
+        params[5..7].copy_from_slice(&c.to_le_bytes());
+        params[7..9].copy_from_slice(&d.to_le_bytes());
+        params[9] = sa;
+        params[10] = sb;
+        params[11] = sc;
+        params[12] = sd;
+        self.emit_event(protocol::HCI_EV_RDS_RX_DATA, &params);
+    }
+}
+
+impl FmHciTransport for FakeHciTransport {
+    fn init(&self, handler: Arc<dyn HciEventHandler>) -> Result<(), &'static str> {
+        *self.handler.lock().unwrap() = Some(handler);
+        Ok(())
+    }
+
+    fn transmit(&self, opcode: u16, payload: &[u8]) -> Result<(), i32> {
+        if opcode == protocol::HCI_OP_DISABLE_RECV && self.reject_disable_tx.load(Ordering::SeqCst)
+        {
+            return Err(-1);
+        }
+
+        self.cmds.lock().unwrap().push(RecordedCmd {
+            opcode,
+            params: payload.to_vec(),
+        });
+
+        if !self.auto_complete.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+
+        if opcode == protocol::HCI_OP_DISABLE_RECV
+            && self.drop_disable_complete.load(Ordering::SeqCst)
+        {
+            return Ok(());
+        }
+
+        if opcode == protocol::HCI_OP_TUNE_STATION && payload.len() == 4 {
+            let freq = i32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
+            self.emit_tune_status(freq, -78, 1, 16);
+            return Ok(());
+        }
+
+        if opcode == protocol::HCI_OP_GET_CH_DET_THRESHOLD {
+            self.emit_cmd_complete(opcode, protocol::FM_HC_STATUS_SUCCESS, &[3, 10, 109, 115]);
+            return Ok(());
+        }
+
+        if opcode == protocol::HCI_OP_GET_STATION_PARAM
+            || opcode == protocol::HCI_OP_SEARCH_STATIONS
+        {
+            return Ok(());
+        }
+
+        let status = if opcode == protocol::HCI_OP_SET_ANTENNA
+            && self.antenna_status_error.load(Ordering::SeqCst)
+        {
+            18
+        } else {
+            protocol::FM_HC_STATUS_SUCCESS
+        };
+
+        self.emit_cmd_complete(opcode, status, &[]);
+        Ok(())
+    }
+
+    fn close(&self) {
+        self.close_calls.fetch_add(1, Ordering::SeqCst);
+        let handler = self.handler.lock().unwrap().clone();
+
+        if let Some(h) = handler {
+            h.on_close_done();
+        }
+    }
+}
+
+fn make_enabled_hci() -> (
+    HciQcomBackend,
+    Arc<FakeHciTransport>,
+    Arc<RecordingEventSink>,
+) {
+    let transport = FakeHciTransport::new();
+    let sink = RecordingEventSink::new();
+    let backend = HciQcomBackend::with_transport(transport.clone(), sink.clone());
+    backend.init().unwrap();
+
+    {
+        let mut s = backend.core.state.lock().unwrap();
+        s.enabled = true;
+        s.receiver_cleanup_needed = true;
+    }
+
+    (backend, transport, sink)
+}
+
+#[test]
+fn enable_configures_band_stereo_raw_rds_and_tolerates_antenna_error() {
+    let transport = FakeHciTransport::new();
+    transport.antenna_status_error.store(true, Ordering::SeqCst);
+    let sink = RecordingEventSink::new();
+    let backend = HciQcomBackend::with_transport(transport.clone(), sink);
+
+    let cfg = StartupConfig {
+        frequency_khz: 102_800,
+        region: StartupRegion::Europe,
+        spacing_khz: 100,
+        stereo: true,
+        soft_mute: true,
+        antenna: 0,
+        auto_af: true,
+    };
+
+    backend.enable(&cfg).unwrap();
+    assert!(backend.core.state.lock().unwrap().enabled);
+
+    let cmds = transport.cmds.lock().unwrap().clone();
+    let mut saw_stereo = false;
+    let mut saw_raw_mask = false;
+    let mut saw_proc_mask = false;
+    let mut saw_tune = false;
+
+    for cmd in &cmds {
+        if cmd.opcode == protocol::HCI_OP_SET_STEREO_MODE && cmd.params.len() == 4 {
+            saw_stereo = true;
+            // Helium HCI uses 0 = stereo, 1 = mono.
+            assert_eq!(cmd.params[0], 0);
+        } else if cmd.opcode == protocol::HCI_OP_SET_RDS_GRP_MASK && cmd.params.len() == 12 {
+            saw_raw_mask = true;
+            let mask =
+                u32::from_le_bytes([cmd.params[0], cmd.params[1], cmd.params[2], cmd.params[3]]);
+            assert_eq!(mask, protocol::HCI_RAW_RDS_GROUP_MASK_DEFAULT);
+        } else if cmd.opcode == protocol::HCI_OP_SET_RDS_GRP_PROC && cmd.params.len() == 4 {
+            saw_proc_mask = true;
+            let proc =
+                i32::from_le_bytes([cmd.params[0], cmd.params[1], cmd.params[2], cmd.params[3]]);
+            assert_eq!(
+                proc,
+                protocol::HCI_RDS_PROC_NORMAL_MASK | protocol::HCI_RDS_PROC_AF_JUMP_BIT
+            );
+        } else if cmd.opcode == protocol::HCI_OP_TUNE_STATION && cmd.params.len() == 4 {
+            saw_tune = true;
+            let freq =
+                i32::from_le_bytes([cmd.params[0], cmd.params[1], cmd.params[2], cmd.params[3]]);
+            assert_eq!(freq, 102_800);
+        }
+    }
+
+    assert!(saw_stereo);
+    assert!(saw_raw_mask);
+    assert!(saw_proc_mask);
+    assert!(saw_tune);
+}
+
+#[test]
+fn shutdown_waits_for_disable_completion_and_closes_transport() {
+    let (backend, transport, _sink) = make_enabled_hci();
+    transport
+        .drop_disable_complete
+        .store(true, Ordering::SeqCst);
+
+    let t_transport = Arc::clone(&transport);
+    let t = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(30));
+        t_transport.emit_cmd_complete(
+            protocol::HCI_OP_DISABLE_RECV,
+            protocol::FM_HC_STATUS_SUCCESS,
+            &[],
+        );
+    });
+
+    assert_eq!(backend.shutdown_with_timeout(500), Ok(()));
+    t.join().unwrap();
+    assert!(!backend.core.state.lock().unwrap().receiver_cleanup_needed);
+    assert_eq!(transport.close_calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn shutdown_times_out_when_disable_complete_never_arrives() {
+    let (backend, transport, _sink) = make_enabled_hci();
+    transport
+        .drop_disable_complete
+        .store(true, Ordering::SeqCst);
+
+    assert!(backend.shutdown_with_timeout(20).is_err());
+    assert!(backend.core.state.lock().unwrap().receiver_cleanup_needed);
+    assert_eq!(transport.close_calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn request_signal_metric_publishes_sinr_and_clears_rmssi() {
+    let (backend, transport, sink) = make_enabled_hci();
+
+    // Seed an active rmssi value so JSON emits "rmssi":null when SINR takes over.
+    let mut seed = RadioStatePatch::empty();
+    seed.rmssi = MetricPatch::Value(-85);
+    sink.send_radio_state_patch(&seed);
+    let _ = sink.take_lines();
+
+    assert!(backend.request_signal_metric());
+    // In-flight metric request suppresses duplicates.
+    assert!(!backend.request_signal_metric());
+
+    let st = protocol::HciEvTuneStatus {
+        sub_event: 0,
+        station_freq: 106_300,
+        serv_avble: 1,
+        rssi: -79,
+        stereo_prg: 1,
+        rds_sync_status: 1,
+        mute_mode: 0,
+        sinr: 17,
+        intf_det_th: 0,
+    };
+    let raw = st.to_bytes();
+    transport.emit_cmd_complete(
+        protocol::HCI_OP_GET_STATION_PARAM,
+        protocol::FM_HC_STATUS_SUCCESS,
+        &raw[1..],
+    );
+
+    let output = sink.take_lines().join("\n");
+    assert!(output.contains(r#""sinr":17"#), "output={output}");
+    assert!(output.contains(r#""rmssi":null"#), "output={output}");
+}
+
+#[test]
+fn processed_rds_events_decode_ps_tp_ta_ms_incremental_rt_rt_plus_and_ecc() {
+    let (_backend, transport, sink) = make_enabled_hci();
+    let pi: u16 = 0x7703;
+    let pty: u8 = 11;
+
+    transport.emit_program_service(pi, pty, 1, 0, 1, b"MAXIMUM ");
+    transport.emit_program_service(pi, pty, 1, 1, 0, b"MAXIMUM ");
+    transport.emit_ext_country_code(pi, pty, 1, 0xE0);
+    // Incremental RadioText updates as segments arrive from controller firmware.
+    transport.emit_radio_text(pi, pty, 1, 0, b"CAGE");
+    transport.emit_radio_text(pi, pty, 1, 0, b"CAGE - MAKE");
+    // RT+ tags: ARTIST [0..+4], TITLE [7..+4].
+    transport.emit_rt_plus_tag(pi, pty, 1, 1, 1, 4, 0, 3, 1, 7, 3);
+
+    let output = sink.take_lines().join("\n");
+    assert!(output.contains(r#""pi":"7703""#), "output={output}");
+    assert!(output.contains(r#""tp":true"#), "output={output}");
+    assert!(output.contains(r#""ms":"music""#), "output={output}");
+    assert!(output.contains(r#""ta":true"#), "output={output}");
+    assert!(output.contains(r#""ms":"speech""#), "output={output}");
+    assert!(output.contains(r#""country":"RU""#), "output={output}");
+    assert!(output.contains(r#""ps":"MAXIMUM ""#), "output={output}");
+    assert!(output.contains(r#""rt":"CAGE""#), "output={output}");
+    assert!(output.contains(r#""rt":"CAGE - MAKE""#), "output={output}");
+    assert!(
+        output.contains(r#""ITEM.ARTIST":"CAGE""#),
+        "output={output}"
+    );
+    assert!(output.contains(r#""ITEM.TITLE":"MAKE""#), "output={output}");
+}
+
+#[test]
+fn raw_rds_decodes_valid_4a_ct_and_10a_ptyn_while_dropping_corrupted_blocks() {
+    let (_backend, transport, sink) = make_enabled_hci();
+
+    // Corrupted 10A seg 0 (blockStatus C=0x13) must be dropped.
+    transport.emit_raw_rds_12(0x7730, 0xA130, 0x5858, 0x5858, 0x79, 0x7A, 0x13, 0x7D);
+    // Clean 10A seg 0 + seg 1 -> "3BE3DA".
+    transport.emit_raw_rds_12(0x7730, 0xA130, 0x3342, 0x4533, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7730, 0xA131, 0x4441, 0x0000, 0x79, 0x7A, 0x7B, 0x7D);
+
+    // Corrupted 4A (blockStatus D=0x0D) must be dropped.
+    let mjd: u32 = 61_386;
+    let b4 = ((4u32 << 12) | ((mjd >> 15) & 0x03)) as u16;
+    let c4 = (((mjd & 0x7FFF) << 1) | 1) as u16; // hour bit 4 = 1 (23)
+    let d4_bad = (7u16 << 12) | (55u16 << 6) | 2;
+    let d4_ok = (7u16 << 12) | (7u16 << 6) | 2; // 23:07 UTC + 1h
+    transport.emit_raw_rds_12(0x7733, b4, c4, d4_bad, 0x79, 0x7A, 0x7B, 0x0D);
+    transport.emit_raw_rds_12(0x7733, b4, c4, d4_ok, 0x79, 0x7A, 0x7B, 0x7D);
+
+    let output = sink.take_lines().join("\n");
+    assert!(output.contains(r#""ptyn":"3BE3DA""#), "output={output}");
+    assert!(
+        output.contains(r#""ct":"2026-12-13 00:07:00""#),
+        "output={output}"
+    );
+    assert!(!output.contains("XXXX"), "output={output}");
+    assert!(!output.contains("00:55:00"), "output={output}");
+}
+
+#[test]
+fn scan_collects_unique_stations_and_stops_on_wrap() {
+    let (backend, transport, sink) = make_enabled_hci();
+
+    backend.search().unwrap();
+    transport.emit_tune_status(88_000, -70, 1, 15);
+    transport.emit_tune_status(102_800, -75, 1, 12);
+    transport.emit_tune_status(88_000, -70, 1, 15); // wrap triggers cancel
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[]);
+
+    let output = sink.take_lines().join("\n");
+    assert!(
+        output.contains(r#"{"type":"search_done","stations":[88000,102800]}"#),
+        "output={output}"
+    );
+}
+
+#[test]
+fn seek_waits_for_tune_status_when_search_complete_arrives_first() {
+    let (backend, transport, sink) = make_enabled_hci();
+
+    backend.seek(1).unwrap();
+    // Controller reports SEARCH_COMPLETE before the final TUNE_STATUS.
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[]);
+    assert!(
+        sink.take_lines().is_empty(),
+        "seek_done must wait for TUNE_STATUS"
+    );
+
+    transport.emit_tune_status(104_200, -72, 1, 14);
+    let output = sink.take_lines().join("\n");
+    assert!(output.contains(r#""frequency":104200"#), "output={output}");
+    assert!(
+        output.contains(r#"{"type":"seek_done"}"#),
+        "output={output}"
+    );
+}
+
+#[test]
+fn search_fails_closed_on_start_tune_timeout_and_ignores_stale_or_late_tune() {
+    let transport = FakeHciTransport::new();
+    transport.auto_complete.store(false, Ordering::SeqCst);
+    let sink = RecordingEventSink::new();
+    let backend = Arc::new(HciQcomBackend::with_transport_and_timeouts(
+        transport.clone(),
+        sink.clone(),
+        40,
+        40,
+        40,
+    ));
+    backend.init().unwrap();
+    backend.core.state.lock().unwrap().enabled = true;
+
+    // Timeout waiting for band-edge tune must fail closed without starting scan.
+    assert!(backend.search().is_err());
+    assert!(
+        !transport
+            .cmds
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.opcode == protocol::HCI_OP_SEARCH_STATIONS),
+        "HCI_OP_SEARCH_STATIONS must not be sent after start tune timeout"
+    );
+
+    // Late tune confirmation for lower band edge must NOT emit scan progress or search_done.
+    transport.emit_tune_status(87_500, -70, 1, 15);
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[]);
+    let output = sink.take_lines().join("\n");
+    assert!(!output.contains("search_progress"), "output={output}");
+    assert!(!output.contains("search_done"), "output={output}");
+
+    // Retry: a stale EV_TUNE_STATUS from a previous frequency (102800) must NOT satisfy
+    // the 87500 band-edge wait; only 87500 unlocks scan mode.
+    let t_transport = Arc::clone(&transport);
+    let driver = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(10));
+        t_transport.emit_tune_status(102_800, -70, 1, 15); // stale prior tune
+        thread::sleep(Duration::from_millis(10));
+        t_transport.emit_tune_status(87_500, -70, 1, 15); // expected band-edge tune
+    });
+
+    backend.search().unwrap();
+    driver.join().unwrap();
+
+    transport.emit_tune_status(99_900, -70, 1, 15);
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[]);
+    let output = sink.take_lines().join("\n");
+    assert!(
+        output.contains(r#"{"type":"search_done","stations":[99900]}"#),
+        "output={output}"
+    );
+}
+
+#[test]
+fn async_cmd_status_errors_and_missing_tune_status_recover_state_and_metrics() {
+    let transport = FakeHciTransport::new();
+    transport.auto_complete.store(false, Ordering::SeqCst);
+    let sink = RecordingEventSink::new();
+    let backend =
+        HciQcomBackend::with_transport_and_timeouts(transport.clone(), sink.clone(), 40, 40, 40);
+    backend.init().unwrap();
+    backend.core.state.lock().unwrap().enabled = true;
+
+    let emit_cmd_status = |opcode: u16, status: u8| {
+        let op = opcode.to_le_bytes();
+        transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[status, 1, op[0], op[1]]);
+    };
+
+    // 1. CMD_STATUS error on TUNE_STATION clears tune_pending so metrics resume.
+    backend.set_frequency(101_100).unwrap();
+    assert!(!backend.request_signal_metric());
+    emit_cmd_status(protocol::HCI_OP_TUNE_STATION, 18);
+    assert!(backend.request_signal_metric());
+    // Clear metric_pending via CMD_STATUS error on GET_STATION_PARAM.
+    assert!(!backend.request_signal_metric());
+    emit_cmd_status(protocol::HCI_OP_GET_STATION_PARAM, 18);
+    assert!(backend.request_signal_metric());
+    emit_cmd_status(protocol::HCI_OP_GET_STATION_PARAM, 18);
+
+    // 2. Dropped TUNE_STATUS (no CMD_STATUS either) recovers after tune_pending_timeout_ms.
+    backend.set_frequency(102_200).unwrap();
+    assert!(!backend.request_signal_metric());
+    thread::sleep(Duration::from_millis(50));
+    assert!(backend.request_signal_metric());
+    emit_cmd_status(protocol::HCI_OP_GET_STATION_PARAM, 18);
+
+    // 3. CMD_STATUS error on SEEK clears seek_active, emits seek_done, and resumes metrics.
+    sink.take_lines();
+    backend.seek(1).unwrap();
+    assert!(!backend.request_signal_metric());
+    emit_cmd_status(protocol::HCI_OP_SEARCH_STATIONS, 18);
+    assert!(
+        sink.take_lines()
+            .contains(&r#"{"type":"seek_done"}"#.to_owned())
+    );
+    assert!(backend.request_signal_metric());
+    emit_cmd_status(protocol::HCI_OP_GET_STATION_PARAM, 18);
+
+    // 4. CMD_STATUS error on SCAN clears scan_active, emits search_failed, and resumes metrics.
+    transport.auto_complete.store(true, Ordering::SeqCst);
+    backend.search().unwrap();
+    assert!(!backend.request_signal_metric());
+    emit_cmd_status(protocol::HCI_OP_SEARCH_STATIONS, 18);
+    let lines = sink.take_lines();
+    assert!(
+        lines.contains(&r#"{"type":"search_failed"}"#.to_owned()),
+        "lines={lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("search_done")),
+        "lines={lines:?}"
+    );
+    assert!(backend.request_signal_metric());
+}
+
+#[test]
+fn malformed_and_short_hci_events_never_panic() {
+    let (_backend, transport, sink) = make_enabled_hci();
+
+    let all_events = [
+        protocol::HCI_EV_CMD_COMPLETE,
+        protocol::HCI_EV_CMD_STATUS,
+        protocol::HCI_EV_TUNE_STATUS,
+        protocol::HCI_EV_STEREO_STATUS,
+        protocol::HCI_EV_RDS_LOCK_STATUS,
+        protocol::HCI_EV_RDS_RX_DATA,
+        protocol::HCI_EV_PROGRAM_SERVICE,
+        protocol::HCI_EV_RADIO_TEXT,
+        protocol::HCI_EV_AF_LIST,
+        protocol::HCI_EV_EXT_COUNTRY_CODE,
+        protocol::HCI_EV_RT_PLUS_TAG,
+        protocol::HCI_EV_RT_PLUS_ID,
+        protocol::HCI_EV_SEARCH_COMPLETE,
+        protocol::HCI_EV_HW_ERR,
+        0xFE,
+    ];
+
+    for &evt in &all_events {
+        transport.emit_event(evt, &[]);
+        transport.emit_event(evt, &[0xFF]);
+        transport.emit_event(evt, &[0xFF, 0xFF, 0xFF]);
+    }
+
+    // Bogus length/count headers must be safely ignored.
+    transport.emit_event(protocol::HCI_EV_PROGRAM_SERVICE, &[0u8; 16]); // ps_num = 0
+    let mut bad_ps = [0xFFu8; 16];
+    bad_ps[7] = 12; // claims 12 entries (96 bytes), only 8 bytes present
+    transport.emit_event(protocol::HCI_EV_PROGRAM_SERVICE, &bad_ps);
+    transport.emit_event(protocol::HCI_EV_RADIO_TEXT, &[0, 0, 0, 0, 0, 0x0D]); // empty RT
+    transport.emit_event(protocol::HCI_EV_AF_LIST, &[0, 0, 0, 0, 0, 0, 25]); // truncated AF list
+    transport.emit_event(protocol::HCI_EV_RDS_RX_DATA, &[255, 1, 2, 3, 4, 5]); // truncated raw RDS
+    transport.emit_cmd_complete(protocol::HCI_OP_GET_STATION_PARAM, 0, &[1, 2, 3]); // short param rsp
+
+    let output = sink.take_lines().join("\n");
+    assert!(!output.contains(r#""ps":"#), "unexpected ps in {output}");
+    assert!(!output.contains(r#""rt":"#), "unexpected rt in {output}");
+    assert!(!output.contains(r#""af":"#), "unexpected af in {output}");
+}
+
+#[test]
+fn rejected_tune_restores_confirmed_frequency_for_jump_while_allowing_rapid_jumps() {
+    let (backend, transport, _sink) = make_enabled_hci();
+
+    transport.emit_tune_status(95_000, -70, 1, 15);
+    transport.auto_complete.store(false, Ordering::SeqCst);
+
+    // Controller rejects 101.1 MHz via CMD_STATUS -> jump must step from confirmed 95.0 MHz.
+    backend.set_frequency(101_100).unwrap();
+    let op = protocol::HCI_OP_TUNE_STATION.to_le_bytes();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[18, 1, op[0], op[1]]);
+    assert_eq!(backend.jump(1).unwrap(), 95_100);
+
+    // Rapid consecutive jump while previous jump is still pending steps from 95.1 -> 95.2 MHz.
+    assert_eq!(backend.jump(1).unwrap(), 95_200);
+}
+
+#[test]
+fn stalled_seek_recovers_after_timeout_and_resumes_metrics_and_rds() {
+    let transport = FakeHciTransport::new();
+    transport.auto_complete.store(false, Ordering::SeqCst);
+    let sink = RecordingEventSink::new();
+    let backend =
+        HciQcomBackend::with_transport_and_timeouts(transport.clone(), sink.clone(), 40, 40, 40);
+    backend.init().unwrap();
+    backend.core.state.lock().unwrap().enabled = true;
+
+    let emit_cmd_status = |opcode: u16, status: u8| {
+        let op = opcode.to_le_bytes();
+        transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[status, 1, op[0], op[1]]);
+    };
+
+    // Case 1: SEARCH_COMPLETE arrived, TUNE_STATUS lost -> seek watchdog clears seek_active.
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[]);
+    assert!(!backend.request_signal_metric());
+    thread::sleep(Duration::from_millis(50));
+    assert!(backend.request_signal_metric());
+    emit_cmd_status(protocol::HCI_OP_GET_STATION_PARAM, 18);
+
+    // RDS resumes cleanly after recovery.
+    sink.take_lines();
+    transport.emit_program_service(0x7703, 11, 1, 0, 1, b"RECOVER ");
+    assert!(
+        sink.take_lines()
+            .iter()
+            .any(|l| l.contains(r#""ps":"RECOVER ""#))
+    );
+
+    // Case 2: TUNE_STATUS arrived, SEARCH_COMPLETE lost -> seek watchdog clears seek_active.
+    backend.seek(1).unwrap();
+    transport.emit_tune_status(98_500, -70, 1, 15);
+    assert!(!backend.request_signal_metric());
+    thread::sleep(Duration::from_millis(50));
+    assert!(backend.request_signal_metric());
+}
+
+#[test]
+fn late_confirmation_preserves_latest_jump_target() {
+    let (backend, transport, sink) = make_enabled_hci();
+
+    transport.emit_tune_status(95_000, -70, 1, 15);
+    sink.take_lines();
+    transport.auto_complete.store(false, Ordering::SeqCst);
+
+    // Two rapid jumps -> 95.1 then 95.2; late confirmation for 95.1 must not revert target.
+    assert_eq!(backend.jump(1).unwrap(), 95_100);
+    assert_eq!(backend.jump(1).unwrap(), 95_200);
+    transport.emit_tune_status(95_100, -70, 1, 15);
+    assert!(sink.take_lines().is_empty());
+    assert_eq!(backend.jump(1).unwrap(), 95_300);
+
+    // Once latest target (95.3) confirms, tune_pending clears and AF jumps update normally.
+    transport.emit_tune_status(95_300, -70, 1, 15);
+    let output = sink.take_lines().join("\n");
+    assert!(output.contains(r#""frequency":95300"#), "output={output}");
+
+    // Spontaneous AF jump (tune_pending == false) updates frequency immediately.
+    transport.emit_tune_status(104_000, -70, 1, 15);
+    assert_eq!(backend.jump(1).unwrap(), 104_100);
+}

@@ -1,10 +1,15 @@
-.PHONY: help test test-native test-java test-integration build-native build-debug build-release deploy-debug deploy-release clean-native-tests
+.PHONY: help test test-native test-native-rs test-native-cpp test-java test-integration build-native build-debug build-release deploy-debug deploy-release clean-native-tests
 
 NATIVE_TEST_BUILD_DIR ?= /tmp/rfm-radio-native-tests
 
 test: test-native test-java
 
-test-native:
+test-native: test-native-rs test-native-cpp
+
+test-native-rs:
+	cd fmbin-rs && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
+
+test-native-cpp:
 	cmake -S native -B "$(NATIVE_TEST_BUILD_DIR)" -DRFM_NATIVE_TESTS=ON
 	cmake --build "$(NATIVE_TEST_BUILD_DIR)"
 	"$(NATIVE_TEST_BUILD_DIR)/rfm_native_tests"
@@ -16,7 +21,7 @@ test-integration:
 	npm --prefix integration-tests test
 
 build-native:
-	./native/build.sh
+	./fmbin-rs/build.sh
 
 build-debug:
 	./gradlew --no-daemon :app:assembleDebug

@@ -139,7 +139,7 @@ keeps the current value. A station reset or stopping the tuner clears it.
 `RadioUIView` shows TP beside PS when the flag is true. When the station supplies
 a country code, the PI line includes its ISO code and flag (e.g. `DE 🇩🇪 · D210`).
 For Qualcomm V4L2, `jump` also updates the displayed frequency through the
-`state` patch from the tune event. Its delayed numeric reply acknowledges the target.
+`state` patch from the tune event. Its numeric reply acknowledges the target.
 
 ## Audio
 
@@ -238,7 +238,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 ## Build, Tests, Dead Code
 
 - `app/build.gradle`: minSdk 23, targetSdk 34, ABI filters armeabi-v7a and
-  arm64-v8a, NDK 29.0.14033849. `preBuild` runs `native/build.sh` and then
+  arm64-v8a, NDK 29.0.14033849. `preBuild` runs `fmbin-rs/build.sh` and then
   verifies the `fmbin-*` assets exist. The universal debug APK contains both ABIs.
   The `armv7Release` and `arm64Release` variants each package their own LAME,
   Opus and `fmbin` binaries. The app selects `fmbin` by process bitness.
