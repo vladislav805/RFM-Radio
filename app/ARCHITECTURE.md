@@ -560,6 +560,7 @@ inside `Storage.java`.
 | `recording_filename_template` | `RFM-{year}{month}{date}-{hour}{minute}{second}-{frequency}` | filename template (`{year}`, `{month}`, `{date}`, `{hour}`, `{minute}`, `{second}`, `{frequency}`, `{pi}`, `{counter}`) |
 | `recording_mode` | `"1"` (1) | 0=WAV, 1=MP3 192, 2=MP3 128, 3=Opus 96 |
 | `recording_save_past` | false | 5 s pre-roll (confirm + mic permission) |
+| `recording_disable_auto_af` | true | temporarily suppress Auto-AF during active recording |
 | `recording_show_notify` | true | recording progress notification |
 | `app_auto_startup` | false | start audio on app launch |
 | `notification_show_ps` | true | PS in the notification title |

@@ -642,6 +642,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 
 		if (!driver.supportsAutoAf()) {
 			disableUnsupportedPreference(findPreference(Storage.Key.RDS_AUTO_AF));
+			disableUnsupportedPreference(findPreference(Storage.Key.RECORDING_DISABLE_AUTO_AF));
 		}
 	}
 

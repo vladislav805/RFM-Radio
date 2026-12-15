@@ -342,6 +342,10 @@ public final class NativeTunerController {
         sendCommand(new Request("power_mode " + mode));
     }
 
+    public void setAutoAf(final boolean enabled) {
+        sendCommand(new Request("auto_af " + (enabled ? "1" : "0")));
+    }
+
     public void applyPreference(final String key, final String value) {
         switch (key) {
             case Storage.Key.TUNER_REGION:

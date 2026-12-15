@@ -97,6 +97,7 @@ public class StorageTest {
         assertEquals(Storage.Default.RECORDING_FILENAME, storage.getRecordingFilename());
         assertEquals(Storage.Default.RECORDING_FORMAT, storage.getRecordingFormat());
         assertEquals(Storage.Default.RECORDING_SAVE_PAST, storage.isRecordingPreRollEnabled());
+        assertEquals(Storage.Default.RECORDING_DISABLE_AUTO_AF, storage.isRecordingDisableAutoAfEnabled());
         assertEquals(Storage.Default.RECORDING_SHOW_NOTIFY, storage.isRecordingShowNotify());
 
         assertEquals(Storage.Default.APP_AUTO_STARTUP, storage.isAutoStartupEnabled());
@@ -144,6 +145,10 @@ public class StorageTest {
         storageDefaults.put(Storage.Key.RECORDING_FILENAME, storage.getRecordingFilename());
         storageDefaults.put(Storage.Key.RECORDING_FORMAT, String.valueOf(storage.getRecordingFormat()));
         storageDefaults.put(Storage.Key.RECORDING_SAVE_PAST, String.valueOf(storage.isRecordingPreRollEnabled()));
+        storageDefaults.put(
+                Storage.Key.RECORDING_DISABLE_AUTO_AF,
+                String.valueOf(storage.isRecordingDisableAutoAfEnabled())
+        );
         storageDefaults.put(Storage.Key.RECORDING_SHOW_NOTIFY, String.valueOf(storage.isRecordingShowNotify()));
         storageDefaults.put(Storage.Key.APP_AUTO_STARTUP, String.valueOf(storage.isAutoStartupEnabled()));
         storageDefaults.put(Storage.Key.APP_FAVORITES_COLUMNS, String.valueOf(storage.getFavoritesColumns()));
@@ -188,6 +193,7 @@ public class StorageTest {
                 .putString(Storage.Key.RECORDING_FILENAME, "rec-{frequency}")
                 .putString(Storage.Key.RECORDING_FORMAT, String.valueOf(C.RecordFormat.MP3_128))
                 .putBoolean(Storage.Key.RECORDING_SAVE_PAST, true)
+                .putBoolean(Storage.Key.RECORDING_DISABLE_AUTO_AF, false)
                 .putBoolean(Storage.Key.RECORDING_SHOW_NOTIFY, false)
                 .putBoolean(Storage.Key.APP_AUTO_STARTUP, true)
                 .putString(Storage.Key.APP_FAVORITES_COLUMNS, "2")
@@ -210,6 +216,7 @@ public class StorageTest {
         assertEquals("rec-{frequency}", storage.getRecordingFilename());
         assertEquals(C.RecordFormat.MP3_128, storage.getRecordingFormat());
         assertTrue(storage.isRecordingPreRollEnabled());
+        assertFalse(storage.isRecordingDisableAutoAfEnabled());
         assertFalse(storage.isRecordingShowNotify());
 
         assertTrue(storage.isAutoStartupEnabled());

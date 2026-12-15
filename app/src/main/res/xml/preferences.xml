@@ -144,6 +144,13 @@
             app:summary="@string/pref_recording_save_past_summary"
             app:title="@string/pref_recording_save_past" />
 
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:icon="@drawable/ic_rds"
+            app:key="recording_disable_auto_af"
+            app:summary="@string/pref_recording_disable_auto_af_summary"
+            app:title="@string/pref_recording_disable_auto_af" />
+
         <PreferenceCategory
             app:iconSpaceReserved="false"
             app:key="recording_group_storage"

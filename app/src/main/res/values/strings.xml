@@ -114,6 +114,8 @@
 	<string name="pref_recording_format_opus_96">Opus 96 kbps</string>
 	<string name="pref_recording_save_past">Record previous 5 seconds</string>
 	<string name="pref_recording_save_past_summary">Include the five seconds before Record was pressed</string>
+	<string name="pref_recording_disable_auto_af">Disable Auto-AF while recording</string>
+	<string name="pref_recording_disable_auto_af_summary">Prevent automatic alternative-frequency jumps during an active recording</string>
 	<string name="pref_recording_save_past_warning_title">Enable recording history?</string>
 	<string name="pref_recording_save_past_warning_message">This keeps FM audio capture active while the radio is playing, which increases battery use. Android will show its recording privacy indicator even when no file is being recorded. This indicator is an Android limitation.</string>
 	<string name="pref_recording_show_notify">Show notifications</string>

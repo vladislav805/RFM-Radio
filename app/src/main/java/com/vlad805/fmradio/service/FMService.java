@@ -128,6 +128,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
     private String mLastSessionTitle;
     private String mLastSessionSubtitle;
     private boolean mWidgetSeeking = false;
+    @Nullable
+    private Boolean mAppliedAutoAf;
     private final Runnable mClearWidgetSeeking = () -> {
         if (mWidgetSeeking) {
             mWidgetSeeking = false;
@@ -156,6 +158,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                     return;
                 }
                 onInternalStateChanged(mState.applyRecordingStarted(initialDurationSeconds));
+                syncEffectiveAutoAf();
             });
         }
 
@@ -181,6 +184,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                     return;
                 }
                 onInternalStateChanged(mState.applyRecordingStopped());
+                syncEffectiveAutoAf();
                 mNotifications.cancelRecordingProgress();
                 mNotifications.showRecordingResult(result, mStorage.isRecordingShowNotify());
                 for (final EventListener listener : mEventListeners) {
@@ -197,6 +201,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                     return;
                 }
                 onInternalStateChanged(mState.applyRecordingStopped());
+                syncEffectiveAutoAf();
                 mNotifications.cancelRecordingProgress();
                 mNotifications.showRecordingResult(partialResult, mStorage.isRecordingShowNotify());
                 Toast.makeText(FMService.this, R.string.record_interrupted_saved, Toast.LENGTH_LONG).show();
@@ -214,6 +219,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                     return;
                 }
                 onInternalStateChanged(mState.applyRecordingStopped());
+                syncEffectiveAutoAf();
                 mNotifications.cancelRecordingProgress();
                 Toast.makeText(FMService.this, R.string.record_save_failed, Toast.LENGTH_LONG).show();
                 for (final EventListener listener : mEventListeners) {
@@ -490,6 +496,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
 
         mSessionActive = false;
+        mAppliedAutoAf = null;
 
         if (mState.isRecording() && mAudioService instanceof IAudioRecordable) {
             ((IAudioRecordable) mAudioService).stopRecord();
@@ -646,6 +653,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 }
 
                 case ENABLED: {
+                    mAppliedAutoAf = mStorage.isAutoAfEnabled();
                     if (mAudioLifecycle != null) {
                         mAudioLifecycle.onEnabled();
                     }
@@ -661,6 +669,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 case FATAL_ERROR: {
                     Log.e(TAG, "Session aborted with status=" + status);
                     mSessionActive = false;
+                    mAppliedAutoAf = null;
 
                     if (mDiagnosticLogCollector != null) {
                         mDiagnosticLogCollector.stop();
@@ -1052,12 +1061,49 @@ public class FMService extends Service implements RadioServiceController, FMEven
             return;
         }
 
+        if (Storage.Key.RDS_AUTO_AF.equals(key) || Storage.Key.RECORDING_DISABLE_AUTO_AF.equals(key)) {
+            syncEffectiveAutoAf();
+            return;
+        }
+
         if (mTunerDriver != null
                 && mState != null
                 && mState.getStatus() == TunerStatus.ENABLED
                 && NativeTunerController.isTunerPreferenceKey(key)) {
             mTunerDriver.setupTunerByPreferences(new String[]{key});
         }
+    }
+
+    static boolean resolveEffectiveAutoAf(
+            final boolean autoAfEnabled,
+            final boolean recording,
+            final boolean disableDuringRecording
+    ) {
+        return autoAfEnabled && !(recording && disableDuringRecording);
+    }
+
+    private void syncEffectiveAutoAf() {
+        if (mTunerDriver == null || mState == null || mState.getStatus() != TunerStatus.ENABLED) {
+            return;
+        }
+
+        if (mTunerDriverKind != null && mTunerDriverKind.hasKnownCapabilities() && !mTunerDriverKind.supportsAutoAf()) {
+            return;
+        }
+
+        final boolean desired = resolveEffectiveAutoAf(
+                mStorage.isAutoAfEnabled(),
+                mState.isRecording(),
+                mStorage.isRecordingDisableAutoAfEnabled()
+        );
+
+        if (mAppliedAutoAf != null && mAppliedAutoAf == desired) {
+            return;
+        }
+
+        mAppliedAutoAf = desired;
+        Log.i(TAG, "Updating Auto-AF: enabled=" + desired + " recording=" + mState.isRecording());
+        mTunerDriver.setAutoAf(desired);
     }
 
     private void seekByNotificationRule(final int direction) {

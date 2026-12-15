@@ -263,6 +263,7 @@ public final class DiagnosticLogExporter {
                 + "signal_threshold=" + storage.getSignalThreshold() + '\n'
                 + "low_power_mode=" + storage.isLowPowerMode() + '\n'
                 + "auto_af=" + storage.isAutoAfEnabled() + '\n'
+                + "recording_disable_auto_af=" + storage.isRecordingDisableAutoAfEnabled() + '\n'
                 + "recording_format=" + storage.getRecordingFormat() + '\n'
                 + "note=The beginning of fm-log.txt may be a partial line when the RAM ring buffer has wrapped.\n";
     }

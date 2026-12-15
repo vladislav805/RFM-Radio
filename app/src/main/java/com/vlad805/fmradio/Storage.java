@@ -38,6 +38,7 @@ public final class Storage {
 		public static final String RECORDING_FORMAT = "recording_mode";
 		/** Enables retaining recent PCM before the Record command. */
 		public static final String RECORDING_SAVE_PAST = "recording_save_past";
+		public static final String RECORDING_DISABLE_AUTO_AF = "recording_disable_auto_af";
 		public static final String RECORDING_SHOW_NOTIFY = "recording_show_notify";
 
 		public static final String APP_AUTO_STARTUP = "app_auto_startup";
@@ -86,6 +87,7 @@ public final class Storage {
 		static final int RECORDING_FORMAT = C.RecordFormat.MP3_192;
 		/** Pre-roll capture is opt-in because it keeps audio capture active. */
 		static final boolean RECORDING_SAVE_PAST = false;
+		static final boolean RECORDING_DISABLE_AUTO_AF = true;
 		static final boolean RECORDING_SHOW_NOTIFY = true;
 
 		static final boolean APP_AUTO_STARTUP = false;
@@ -208,6 +210,10 @@ public final class Storage {
 
 	public boolean isRecordingPreRollEnabled() {
 		return getPrefBoolean(Key.RECORDING_SAVE_PAST, Default.RECORDING_SAVE_PAST);
+	}
+
+	public boolean isRecordingDisableAutoAfEnabled() {
+		return getPrefBoolean(Key.RECORDING_DISABLE_AUTO_AF, Default.RECORDING_DISABLE_AUTO_AF);
 	}
 
 	public boolean isRecordingShowNotify() {
