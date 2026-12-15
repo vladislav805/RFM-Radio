@@ -110,10 +110,12 @@
 	<string name="pref_recording_var_hour">час</string>
 	<string name="pref_recording_var_minute">минута</string>
 	<string name="pref_recording_var_second">секунда</string>
-	<string name="pref_recording_var_frequency">частота (103.4 МГц = 1034)</string>
-	<string name="pref_recording_var_random">случайное (10000–99999)</string>
+	<string name="pref_recording_var_frequency">частота (1034 или 10340 при шаге 50 кГц)</string>
+	<string name="pref_recording_var_pi">код RDS PI (D210, по умолчанию 0000)</string>
+	<string name="pref_recording_var_counter">счётчик в директории (001, 002…)</string>
 	<string name="pref_recording_preview_label">Пример пути</string>
 	<string name="pref_recording_preview_invalid">Некорректный путь или имя файла</string>
+	<string name="pref_recording_error_invalid_placeholder">Неизвестный плейсхолдер: %1$s</string>
 	<string name="pref_recording_path_title">Поддиректория для сохранения</string>
 	<string name="pref_recording_save_past">Записывать предыдущие 5 секунд</string>
 	<string name="pref_recording_save_past_summary">Добавлять к записи пять секунд эфира до нажатия кнопки записи</string>

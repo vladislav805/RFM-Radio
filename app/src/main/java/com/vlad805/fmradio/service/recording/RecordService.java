@@ -37,6 +37,12 @@ public abstract class RecordService implements IFMRecorder {
     private final int mKHz;
 
     /**
+     * Initial RDS PI captured when recording starts (may be null)
+     */
+    @Nullable
+    private final String mPi;
+
+    /**
      * Recording sample rate
      */
     private final int mSampleRate;
@@ -92,11 +98,13 @@ public abstract class RecordService implements IFMRecorder {
     public RecordService(
             final Context context,
             final int kHz,
+            @Nullable final String pi,
             final int sampleRate,
             @Nullable final RecordingListener listener
     ) {
         mContext = context;
         mKHz = kHz;
+        mPi = pi;
         mSampleRate = sampleRate;
         mListener = listener;
     }
@@ -324,7 +332,7 @@ public abstract class RecordService implements IFMRecorder {
         RecordingTarget target = null;
 
         try {
-            target = RecordingStorage.create(mContext, mKHz, getExtension(), getMimeType());
+            target = RecordingStorage.create(mContext, mKHz, mPi, getExtension(), getMimeType());
             mFileOutStream = target.openOutputStream();
             mBufferOutStream = new BufferedOutputStream(mFileOutStream, 131072);
             mRecordingTarget = target;

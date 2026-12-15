@@ -10,14 +10,21 @@ import androidx.annotation.Nullable;
 import com.vlad805.fmradio.C;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.helper.RecordSchemaHelper;
+import com.vlad805.fmradio.preferences.BandUtils;
 import com.vlad805.fmradio.service.fm.RecordError;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 public final class RecordingStorage {
     private static final String ROOT_DIRECTORY = "RFM-Recordings";
+    /** Sample frequency used only to expand {frequency} during template validation. */
+    private static final int VALIDATION_FREQUENCY_KHZ = 103400;
+    private static final String FORBIDDEN_PATH_CHARS = ":*?\"<>|";
 
     private RecordingStorage() {}
 
@@ -32,29 +39,53 @@ public final class RecordingStorage {
             final String directoryTemplate,
             final String filenameTemplate,
             final int kHz,
+            final boolean is50KhzSpacing,
+            @Nullable final String pi,
             final int format
     ) {
         final String extension;
+
         switch (format) {
             case C.RecordFormat.MP3_128:
             case C.RecordFormat.MP3_192:
                 extension = "mp3";
                 break;
+
             case C.RecordFormat.OPUS_96:
                 extension = "opus";
                 break;
+
             case C.RecordFormat.WAV:
             default:
                 extension = "wav";
                 break;
         }
 
+        if (
+                RecordSchemaHelper.findInvalidPlaceholder(directoryTemplate) != null ||
+                RecordSchemaHelper.findInvalidPlaceholder(filenameTemplate) != null
+        ) {
+            return null;
+        }
+
         try {
             final String relativeDirectory = sanitizeRelativeDirectory(
-                    RecordSchemaHelper.prepareString(directoryTemplate != null ? directoryTemplate : "", kHz)
+                    RecordSchemaHelper.prepareString(
+                            directoryTemplate != null ? directoryTemplate : "",
+                            kHz,
+                            is50KhzSpacing,
+                            pi,
+                            1
+                    )
             );
             final String displayName = sanitizeFilename(
-                    RecordSchemaHelper.prepareString(filenameTemplate != null ? filenameTemplate : "", kHz)
+                    RecordSchemaHelper.prepareString(
+                            filenameTemplate != null ? filenameTemplate : "",
+                            kHz,
+                            is50KhzSpacing,
+                            pi,
+                            1
+                    )
             ) + "." + extension;
             return buildDisplayPath(relativeDirectory, displayName);
         } catch (final RecordError ignored) {
@@ -62,21 +93,72 @@ public final class RecordingStorage {
         }
     }
 
+    public static boolean isValidDirectoryTemplate(@Nullable final String directoryTemplate) {
+        if (RecordSchemaHelper.findInvalidPlaceholder(directoryTemplate) != null) {
+            return false;
+        }
+
+        try {
+            sanitizeRelativeDirectory(
+                    RecordSchemaHelper.prepareString(
+                            directoryTemplate != null ? directoryTemplate : "",
+                            VALIDATION_FREQUENCY_KHZ,
+                            false,
+                            RecordSchemaHelper.DEFAULT_PI,
+                            1
+                    )
+            );
+            return true;
+        } catch (final RecordError ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isValidFilenameTemplate(@Nullable final String filenameTemplate) {
+        if (RecordSchemaHelper.findInvalidPlaceholder(filenameTemplate) != null) {
+            return false;
+        }
+
+        try {
+            sanitizeFilename(
+                    RecordSchemaHelper.prepareString(
+                            filenameTemplate != null ? filenameTemplate : "",
+                            VALIDATION_FREQUENCY_KHZ,
+                            false,
+                            RecordSchemaHelper.DEFAULT_PI,
+                            1
+                    )
+            );
+            return true;
+        } catch (final RecordError ignored) {
+            return false;
+        }
+    }
+
     public static RecordingTarget create(
             final Context context,
             final int kHz,
+            @Nullable final String pi,
             final String extension,
             final String mimeType
     ) throws RecordError {
         final Storage storage = Storage.get(context);
-        final String relativeDirectory = sanitizeRelativeDirectory(RecordSchemaHelper.prepareString(
-                storage.getRecordingDirectory(),
-                kHz
-        ));
-        final String displayName = sanitizeFilename(RecordSchemaHelper.prepareString(
-                storage.getRecordingFilename(),
-                kHz
-        )) + "." + extension;
+        final boolean is50KhzSpacing = storage.getSpacing() == BandUtils.SPACING_50kHz;
+        final String directoryTemplate = storage.getRecordingDirectory();
+        final String filenameTemplate = storage.getRecordingFilename();
+
+        final String relativeDirectory = sanitizeRelativeDirectory(
+                RecordSchemaHelper.prepareString(directoryTemplate, kHz, is50KhzSpacing, pi, 1)
+        );
+        final int counter = RecordSchemaHelper.usesCounter(filenameTemplate)
+                ? RecordSchemaHelper.computeNextCounter(
+                        filenameTemplate,
+                        listExistingFilenamesInDirectory(context, relativeDirectory)
+                )
+                : 1;
+        final String displayName = sanitizeFilename(
+                RecordSchemaHelper.prepareString(filenameTemplate, kHz, is50KhzSpacing, pi, counter)
+        ) + "." + extension;
 
         final File temporaryFile = createTemporaryFile(context, extension);
         final String displayPath = buildDisplayPath(relativeDirectory, displayName);
@@ -104,6 +186,58 @@ public final class RecordingStorage {
                 mimeType,
                 displayPath
         );
+    }
+
+    private static List<String> listExistingFilenamesInDirectory(
+            final Context context,
+            final String relativeDirectory
+    ) {
+        final List<String> names = new ArrayList<>();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            final String mediaPath = buildMediaStoreRelativePath(relativeDirectory);
+            final String mediaPathNoSlash = mediaPath.endsWith("/")
+                    ? mediaPath.substring(0, mediaPath.length() - 1)
+                    : mediaPath;
+
+            try (
+                Cursor cursor = context.getContentResolver().query(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        new String[]{MediaStore.MediaColumns.DISPLAY_NAME},
+                        MediaStore.MediaColumns.RELATIVE_PATH + " = ? OR " + MediaStore.MediaColumns.RELATIVE_PATH + " = ?",
+                        new String[]{mediaPath, mediaPathNoSlash},
+                        null
+                )
+            ) {
+                if (cursor != null) {
+                    final int nameIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+
+                    while (nameIndex >= 0 && cursor.moveToNext()) {
+                        final String name = cursor.getString(nameIndex);
+
+                        if (name != null) {
+                            names.add(name);
+                        }
+                    }
+                }
+            } catch (final SecurityException ignored) {
+            }
+
+            return names;
+        }
+
+        final File root = new File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                ROOT_DIRECTORY
+        );
+        final File directory = relativeDirectory.isEmpty() ? root : new File(root, relativeDirectory);
+        final String[] files = directory.list();
+
+        if (files != null) {
+            Collections.addAll(names, files);
+        }
+
+        return names;
     }
 
     public static boolean deletePublished(
@@ -239,6 +373,10 @@ public final class RecordingStorage {
                 throw new RecordError("Recording path must stay inside Music/" + ROOT_DIRECTORY);
             }
 
+            if (containsForbiddenPathChars(part) || part.endsWith(".")) {
+                throw new RecordError("Recording directory contains forbidden characters");
+            }
+
             if (builder.length() > 0) {
                 builder.append('/');
             }
@@ -259,10 +397,29 @@ public final class RecordingStorage {
             throw new RecordError("Recording filename cannot be empty");
         }
 
-        if (value.contains("/") || value.contains("\\") || value.contains("..")) {
+        if (
+                ".".equals(value) ||
+                value.endsWith(".") ||
+                value.contains("/") ||
+                value.contains("\\") ||
+                value.contains("..") ||
+                containsForbiddenPathChars(value)
+        ) {
             throw new RecordError("Recording filename contains forbidden characters");
         }
 
         return value;
+    }
+
+    private static boolean containsForbiddenPathChars(final String value) {
+        for (int i = 0; i < value.length(); i++) {
+            final char c = value.charAt(i);
+
+            if (c < 0x20 || c == 0x7F || FORBIDDEN_PATH_CHARS.indexOf(c) >= 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

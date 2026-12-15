@@ -122,10 +122,12 @@
 	<string name="pref_recording_var_hour">godzina</string>
 	<string name="pref_recording_var_minute">minuta</string>
 	<string name="pref_recording_var_second">sekunda</string>
-	<string name="pref_recording_var_frequency">częstotliwość (103.4 MHz = 1034)</string>
-	<string name="pref_recording_var_random">losowe (10000–99999)</string>
+	<string name="pref_recording_var_frequency">częstotliwość (1034 lub 10340 przy 50 kHz)</string>
+	<string name="pref_recording_var_pi">kod RDS PI (D210, domyślnie 0000)</string>
+	<string name="pref_recording_var_counter">licznik w katalogu (001, 002…)</string>
 	<string name="pref_recording_preview_label">Podgląd</string>
 	<string name="pref_recording_preview_invalid">Nieprawidłowa ścieżka lub nazwa pliku</string>
+	<string name="pref_recording_error_invalid_placeholder">Nieznany znacznik: %1$s</string>
 	<string name="pref_recording_format_title">Format Nagrywania</string>
 	<string name="pref_recording_format_wav">WAV PCM 16-bit</string>
 	<string name="pref_recording_format_mp3_128">MP3 128 kb/s</string>

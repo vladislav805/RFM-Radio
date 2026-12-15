@@ -28,11 +28,12 @@ public class RecordLameService extends RecordService implements IFMRecorder {
 	public RecordLameService(
 			final Context context,
 			final int kHz,
+			@Nullable final String pi,
 			final int sampleRate,
 			final int bitrateKbps,
 			@Nullable final RecordingListener listener
 	) {
-		super(context, kHz, sampleRate, listener);
+		super(context, kHz, pi, sampleRate, listener);
 		mBitrateKbps = bitrateKbps;
 	}
 

@@ -33,8 +33,8 @@ public final class Storage {
 
 		public static final String RDS_AUTO_AF = "rds_auto_af";
 
-		public static final String RECORDING_DIRECTORY = "recording_directory";
-		public static final String RECORDING_FILENAME = "recording_filename";
+		public static final String RECORDING_DIRECTORY = "recording_directory_template";
+		public static final String RECORDING_FILENAME = "recording_filename_template";
 		public static final String RECORDING_FORMAT = "recording_mode";
 		/** Enables retaining recent PCM before the Record command. */
 		public static final String RECORDING_SAVE_PAST = "recording_save_past";
@@ -81,8 +81,8 @@ public final class Storage {
 
 		static final boolean RDS_AUTO_AF = false;
 
-		static final String RECORDING_DIRECTORY = "$y-$m-$d";
-		static final String RECORDING_FILENAME = "FM-$h$i$s-$f";
+		static final String RECORDING_DIRECTORY = "{year}-{month}-{date}";
+		static final String RECORDING_FILENAME = "RFM-{year}{month}{date}-{hour}{minute}{second}-{frequency}";
 		static final int RECORDING_FORMAT = C.RecordFormat.MP3_192;
 		/** Pre-roll capture is opt-in because it keeps audio capture active. */
 		static final boolean RECORDING_SAVE_PAST = false;

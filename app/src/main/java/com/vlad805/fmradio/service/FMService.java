@@ -963,24 +963,25 @@ public class FMService extends Service implements RadioServiceController, FMEven
     private RecordService getPreferredRecorder() {
         final int mode = mStorage.getRecordingFormat();
         final int kHz = mState.getFrequency() > 0 ? mState.getFrequency() : mStorage.getLastFrequency();
+        final String pi = mState.getPi();
 
         final int sampleRate = mAudioService.getPcmFormat().sampleRateHz();
 
         switch (mode) {
             case C.RecordFormat.WAV: {
-                return new RecordRawService(this, kHz, sampleRate, mRecordingListener);
+                return new RecordRawService(this, kHz, pi, sampleRate, mRecordingListener);
             }
 
             case C.RecordFormat.MP3_192: {
-                return new RecordLameService(this, kHz, sampleRate, 192, mRecordingListener);
+                return new RecordLameService(this, kHz, pi, sampleRate, 192, mRecordingListener);
             }
 
             case C.RecordFormat.MP3_128: {
-                return new RecordLameService(this, kHz, sampleRate, 128, mRecordingListener);
+                return new RecordLameService(this, kHz, pi, sampleRate, 128, mRecordingListener);
             }
 
             case C.RecordFormat.OPUS_96: {
-                return new RecordOpusService(this, kHz, sampleRate, mRecordingListener);
+                return new RecordOpusService(this, kHz, pi, sampleRate, mRecordingListener);
             }
         }
 

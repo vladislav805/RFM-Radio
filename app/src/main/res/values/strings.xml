@@ -91,9 +91,9 @@
 	<string name="pref_header_recording">Recording</string>
 	<string name="pref_recording_group_storage">Storage</string>
 	<string name="pref_recording_path_title">Subdirectory for saving</string>
-	<string name="pref_recording_path_value" translatable="false">$y-$m-$d</string>
+	<string name="pref_recording_path_value" translatable="false">{year}-{month}-{date}</string>
 	<string name="pref_recording_name_title">Filename</string>
-	<string name="pref_recording_name_value" translatable="false">FM-$h$i$s-$f</string>
+	<string name="pref_recording_name_value" translatable="false">RFM-{year}{month}{date}-{hour}{minute}{second}-{frequency}</string>
 	<string name="pref_recording_info_intro">Recordings are saved inside Music/RFM-Recordings. Available variables:</string>
 	<string name="pref_recording_var_year">year</string>
 	<string name="pref_recording_var_month">month</string>
@@ -101,10 +101,12 @@
 	<string name="pref_recording_var_hour">hour</string>
 	<string name="pref_recording_var_minute">minute</string>
 	<string name="pref_recording_var_second">second</string>
-	<string name="pref_recording_var_frequency">frequency (103.4 MHz = 1034)</string>
-	<string name="pref_recording_var_random">random (10000–99999)</string>
+	<string name="pref_recording_var_frequency">frequency (1034, or 10340 for 50 kHz)</string>
+	<string name="pref_recording_var_pi">RDS PI code (D210, fallback 0000)</string>
+	<string name="pref_recording_var_counter">per-directory counter (001, 002…)</string>
 	<string name="pref_recording_preview_label">Preview</string>
 	<string name="pref_recording_preview_invalid">Invalid path or filename</string>
+	<string name="pref_recording_error_invalid_placeholder">Unknown placeholder: %1$s</string>
 	<string name="pref_recording_format_title">Recording format</string>
 	<string name="pref_recording_format_wav">WAV PCM 16bit</string>
 	<string name="pref_recording_format_mp3_128">MP3 128kbps</string>

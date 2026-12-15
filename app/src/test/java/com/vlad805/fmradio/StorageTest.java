@@ -184,8 +184,8 @@ public class StorageTest {
                 .putString(Storage.Key.TUNER_ANTENNA, " 1 ")
                 .putBoolean(Storage.Key.TUNER_POWER_MODE, true)
                 .putBoolean(Storage.Key.RDS_AUTO_AF, true)
-                .putString(Storage.Key.RECORDING_DIRECTORY, "custom/$y")
-                .putString(Storage.Key.RECORDING_FILENAME, "rec-$f")
+                .putString(Storage.Key.RECORDING_DIRECTORY, "custom/{year}")
+                .putString(Storage.Key.RECORDING_FILENAME, "rec-{frequency}")
                 .putString(Storage.Key.RECORDING_FORMAT, String.valueOf(C.RecordFormat.MP3_128))
                 .putBoolean(Storage.Key.RECORDING_SAVE_PAST, true)
                 .putBoolean(Storage.Key.RECORDING_SHOW_NOTIFY, false)
@@ -206,8 +206,8 @@ public class StorageTest {
         assertTrue(storage.isLowPowerMode());
         assertTrue(storage.isAutoAfEnabled());
 
-        assertEquals("custom/$y", storage.getRecordingDirectory());
-        assertEquals("rec-$f", storage.getRecordingFilename());
+        assertEquals("custom/{year}", storage.getRecordingDirectory());
+        assertEquals("rec-{frequency}", storage.getRecordingFilename());
         assertEquals(C.RecordFormat.MP3_128, storage.getRecordingFormat());
         assertTrue(storage.isRecordingPreRollEnabled());
         assertFalse(storage.isRecordingShowNotify());

@@ -556,8 +556,8 @@ inside `Storage.java`.
 | `tuner_signal_threshold` | `"weak"` | `very_weak` / `weak` / `strong` / `very_strong` seek sensitivity |
 | `tuner_power_mode` | false | false=normal, true=low |
 | `rds_auto_af` | false | automatic AF jump |
-| `recording_directory` | `$y-$m-$d` | directory template |
-| `recording_filename` | `FM-$h$i$s-$f` | filename template |
+| `recording_directory_template` | `{year}-{month}-{date}` | directory template |
+| `recording_filename_template` | `RFM-{year}{month}{date}-{hour}{minute}{second}-{frequency}` | filename template (`{year}`, `{month}`, `{date}`, `{hour}`, `{minute}`, `{second}`, `{frequency}`, `{pi}`, `{counter}`) |
 | `recording_mode` | `"1"` (1) | 0=WAV, 1=MP3 192, 2=MP3 128, 3=Opus 96 |
 | `recording_save_past` | false | 5 s pre-roll (confirm + mic permission) |
 | `recording_show_notify` | true | recording progress notification |

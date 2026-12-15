@@ -156,7 +156,7 @@
                 app:defaultValue="@string/pref_recording_path_value"
                 app:dialogTitle="@string/pref_recording_path_title"
                 app:icon="@drawable/ic_directory"
-                app:key="recording_directory"
+                app:key="recording_directory_template"
                 app:title="@string/pref_recording_path_title"
                 app:useSimpleSummaryProvider="true" />
 
@@ -164,7 +164,7 @@
                 app:defaultValue="@string/pref_recording_name_value"
                 app:dialogTitle="@string/pref_recording_name_title"
                 app:icon="@drawable/ic_file_music"
-                app:key="recording_filename"
+                app:key="recording_filename_template"
                 app:title="@string/pref_recording_name_title"
                 app:useSimpleSummaryProvider="true" />
 

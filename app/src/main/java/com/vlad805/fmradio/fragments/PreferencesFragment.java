@@ -9,17 +9,27 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
+import android.text.Spanned;
+import android.text.TextWatcher;
 import android.text.format.Formatter;
+import android.text.style.ForegroundColorSpan;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -28,12 +38,15 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.os.LocaleListCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.preference.EditTextPreference;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
@@ -46,12 +59,14 @@ import androidx.preference.SwitchPreferenceCompat;
 import androidx.preference.TwoStatePreference;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.shape.CornerFamily;
 import com.google.android.material.shape.MaterialShapeDrawable;
 import com.google.android.material.shape.ShapeAppearanceModel;
-import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import com.google.android.material.transition.MaterialSharedAxis;
 import com.vlad805.fmradio.BuildConfig;
 import com.vlad805.fmradio.R;
@@ -64,6 +79,7 @@ import com.vlad805.fmradio.diagnostics.DiagnosticLogExporter;
 import com.vlad805.fmradio.enums.AppTheme;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.ProgressDialog;
+import com.vlad805.fmradio.helper.RecordSchemaHelper;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.preferences.BandUtils;
 import com.vlad805.fmradio.preferences.DescriptionPreference;
@@ -71,12 +87,14 @@ import com.vlad805.fmradio.preferences.DiagnosticLogPreviewPreference;
 import com.vlad805.fmradio.preferences.RecordingPathInfoPreference;
 import com.vlad805.fmradio.service.FMService;
 import com.vlad805.fmradio.service.recording.RecordingStorage;
+import com.vlad805.fmradio.view.TemplateEditText;
 
 import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -350,36 +368,248 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 
 		if (preference instanceof EditTextPreference) {
 			final EditTextPreference editPref = (EditTextPreference) preference;
+			final String key = editPref.getKey();
+			final boolean isRecordingDirectory = Storage.Key.RECORDING_DIRECTORY.equals(key);
+			final boolean isRecordingFilename = Storage.Key.RECORDING_FILENAME.equals(key);
+			final boolean isRecordingTemplate = isRecordingDirectory || isRecordingFilename;
+
 			final View content = LayoutInflater.from(requireContext()).inflate(R.layout.pref_dialog_edittext, null);
 			final TextView messageView = content.findViewById(R.id.pref_dialog_message);
-			final TextInputEditText editText = content.findViewById(R.id.pref_dialog_edit);
+			final TextInputLayout inputLayout = content.findViewById(R.id.pref_dialog_input_layout);
+			final TemplateEditText editText = content.findViewById(R.id.pref_dialog_edit);
+			final View tokenScroll = content.findViewById(R.id.pref_dialog_tokens_scroll);
+			final ChipGroup tokenGroup = content.findViewById(R.id.pref_dialog_tokens);
 
 			if (editPref.getDialogMessage() != null) {
 				messageView.setText(editPref.getDialogMessage());
 				messageView.setVisibility(View.VISIBLE);
 			}
 
-			editText.setInputType(InputType.TYPE_CLASS_TEXT);
+			if (isRecordingTemplate) {
+				final float density = getResources().getDisplayMetrics().density;
+				editText.setSingleLine(false);
+				editText.setHorizontallyScrolling(false);
+				editText.setMaxLines(4);
+				editText.setLineSpacing(6f * density, 1f);
+				editText.setInputType(
+						InputType.TYPE_CLASS_TEXT
+								| InputType.TYPE_TEXT_FLAG_MULTI_LINE
+								| InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+				);
+				editText.setFilters(new InputFilter[]{
+						(source, start, end, dest, dstart, dend) -> {
+							for (int i = start; i < end; i++) {
+								final char c = source.charAt(i);
+
+								if (c == '\n' || c == '\r') {
+									return source.subSequence(start, end).toString().replace("\r", "").replace("\n", "");
+								}
+							}
+
+							return null;
+						}
+				});
+
+				tokenScroll.setVisibility(View.VISIBLE);
+				populateTemplateTokenChips(tokenGroup, editText, isRecordingFilename);
+			} else {
+				editText.setInputType(InputType.TYPE_CLASS_TEXT);
+			}
+
 			if (editPref.getText() != null) {
 				editText.setText(editPref.getText());
 				editText.setSelection(editPref.getText().length());
 			}
 
-			new MaterialAlertDialogBuilder(requireContext())
+			editText.requestFocus();
+
+			final AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
 					.setTitle(editPref.getDialogTitle() != null ? editPref.getDialogTitle() : editPref.getTitle())
 					.setView(content)
 					.setNegativeButton(android.R.string.cancel, null)
-					.setPositiveButton(android.R.string.ok, (dialog, which) -> {
-						final String value = editText.getText() != null ? editText.getText().toString() : "";
-						if (editPref.callChangeListener(value)) {
-							editPref.setText(value);
+					.setPositiveButton(android.R.string.ok, null)
+					.create();
+
+			final Window window = dialog.getWindow();
+
+			if (window != null) {
+				window.setSoftInputMode(
+						WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+								| WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+				);
+			}
+
+			dialog.setOnShowListener(d -> {
+				final Button okButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+				final int validColor = MaterialColors.getColor(
+						editText,
+						androidx.appcompat.R.attr.colorPrimary
+				);
+				final int errorColor = MaterialColors.getColor(
+						editText,
+						androidx.appcompat.R.attr.colorError
+				);
+				editText.setTemplateHighlightColors(validColor, errorColor);
+
+				final Runnable validate = () -> {
+					if (!isRecordingTemplate) {
+						return;
+					}
+
+					final Editable editable = editText.getText();
+					final String current = editable != null ? editable.toString() : "";
+					final List<RecordSchemaHelper.TemplateToken> tokens = RecordSchemaHelper.parseTokens(current);
+
+					if (editable != null) {
+						applyPlaceholderSpans(editable, tokens, validColor, errorColor);
+					}
+
+					editText.setTemplateTokens(tokens);
+
+					final String error = validateRecordingTemplate(current, isRecordingFilename);
+					inputLayout.setError(error);
+					okButton.setEnabled(error == null);
+				};
+
+				if (isRecordingTemplate) {
+					editText.addTextChangedListener(new TextWatcher() {
+						@Override
+						public void beforeTextChanged(final CharSequence s, final int start, final int count, final int after) {}
+
+						@Override
+						public void onTextChanged(final CharSequence s, final int start, final int before, final int count) {}
+
+						@Override
+						public void afterTextChanged(final Editable s) {
+							validate.run();
 						}
-					})
-					.show();
+					});
+					validate.run();
+				}
+
+				okButton.setOnClickListener(v -> {
+					final String raw = editText.getText() != null ? editText.getText().toString() : "";
+					final String value = isRecordingTemplate ? raw.trim() : raw;
+
+					if (isRecordingTemplate) {
+						final String error = validateRecordingTemplate(value, isRecordingFilename);
+
+						if (error != null) {
+							inputLayout.setError(error);
+							okButton.setEnabled(false);
+							return;
+						}
+					}
+
+					if (editPref.callChangeListener(value)) {
+						editPref.setText(value);
+					}
+
+					dialog.dismiss();
+				});
+
+				if (window != null) {
+					WindowCompat.getInsetsController(window, editText).show(WindowInsetsCompat.Type.ime());
+				}
+			});
+
+			dialog.show();
 			return;
 		}
 
 		super.onDisplayPreferenceDialog(preference);
+	}
+
+	private void populateTemplateTokenChips(
+			@NonNull final ChipGroup group,
+			@NonNull final TemplateEditText editText,
+			final boolean isFilename
+	) {
+		final Context context = group.getContext();
+		final float density = context.getResources().getDisplayMetrics().density;
+		final int bgColor = MaterialColors.getColor(
+				group,
+				com.google.android.material.R.attr.colorSecondaryContainer
+		);
+		final int textColor = MaterialColors.getColor(
+				group,
+				com.google.android.material.R.attr.colorOnSecondaryContainer
+		);
+		final String[] tokens = isFilename
+				? RecordSchemaHelper.FILENAME_PLACEHOLDERS
+				: RecordSchemaHelper.DIRECTORY_PLACEHOLDERS;
+
+		group.removeAllViews();
+
+		for (final String token : tokens) {
+			final Chip chip = new Chip(context);
+			chip.setText(token);
+			chip.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+			chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+			chip.setTextColor(textColor);
+			chip.setChipBackgroundColor(ColorStateList.valueOf(bgColor));
+			chip.setChipStrokeWidth(0f);
+			chip.setChipCornerRadius(6f * density);
+			chip.setEnsureMinTouchTargetSize(false);
+			chip.setChipMinHeight(28f * density);
+			chip.setChipStartPadding(6f * density);
+			chip.setChipEndPadding(6f * density);
+			chip.setTextStartPadding(2f * density);
+			chip.setTextEndPadding(2f * density);
+			chip.setOnClickListener(v -> {
+				final Editable editable = editText.getText();
+
+				if (editable == null) {
+					return;
+				}
+
+				final int start = Math.max(0, editText.getSelectionStart());
+				final int end = Math.max(0, editText.getSelectionEnd());
+				editable.replace(Math.min(start, end), Math.max(start, end), token);
+			});
+			group.addView(chip);
+		}
+	}
+
+	@Nullable
+	private String validateRecordingTemplate(@NonNull final String value, final boolean isFilename) {
+		final String invalidPlaceholder = RecordSchemaHelper.findInvalidPlaceholder(value);
+
+		if (invalidPlaceholder != null) {
+			return getString(R.string.pref_recording_error_invalid_placeholder, invalidPlaceholder);
+		}
+
+		final boolean valid = isFilename
+				? RecordingStorage.isValidFilenameTemplate(value)
+				: RecordingStorage.isValidDirectoryTemplate(value);
+
+		if (!valid) {
+			return getString(R.string.pref_recording_preview_invalid);
+		}
+
+		return null;
+	}
+
+	private static final class PlaceholderSpan extends ForegroundColorSpan {
+		PlaceholderSpan(final int color) {
+			super(color);
+		}
+	}
+
+	private static void applyPlaceholderSpans(
+			@NonNull final Editable editable,
+			@NonNull final List<RecordSchemaHelper.TemplateToken> tokens,
+			final int validColor,
+			final int errorColor
+	) {
+		for (final PlaceholderSpan existing : editable.getSpans(0, editable.length(), PlaceholderSpan.class)) {
+			editable.removeSpan(existing);
+		}
+
+		for (final RecordSchemaHelper.TemplateToken token : tokens) {
+			final int color = token.valid ? validColor : errorColor;
+			editable.setSpan(new PlaceholderSpan(color), token.start, token.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+		}
 	}
 
 	private void configureBackendCapabilities(final TunerDriver driver) {
@@ -637,8 +867,9 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		final String dir = overrideDirectory != null ? overrideDirectory : storage.getRecordingDirectory();
 		final String file = overrideFilename != null ? overrideFilename : storage.getRecordingFilename();
 		final int format = overrideFormat != null ? overrideFormat : storage.getRecordingFormat();
+		final boolean is50Khz = storage.getSpacing() == BandUtils.SPACING_50kHz;
 		infoPref.setPreviewPath(
-				RecordingStorage.formatDisplayPathPreview(dir, file, PREVIEW_FREQUENCY_KHZ, format)
+				RecordingStorage.formatDisplayPathPreview(dir, file, PREVIEW_FREQUENCY_KHZ, is50Khz, "D210", format)
 		);
 	}
 

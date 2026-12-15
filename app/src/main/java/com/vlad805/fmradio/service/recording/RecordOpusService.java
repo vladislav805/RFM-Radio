@@ -9,8 +9,14 @@ import java.io.IOException;
 public final class RecordOpusService extends RecordService {
     private OggOpusEncoder encoder;
 
-    public RecordOpusService(Context context, int kHz, int sampleRate, @Nullable RecordingListener listener) {
-        super(context, kHz, sampleRate, listener);
+    public RecordOpusService(
+            final Context context,
+            final int kHz,
+            @Nullable final String pi,
+            final int sampleRate,
+            @Nullable final RecordingListener listener
+    ) {
+        super(context, kHz, pi, sampleRate, listener);
     }
 
     @Override
