@@ -20,25 +20,16 @@
         app:layout_constraintTop_toTopOf="parent">
 
         <!-- CENTER: LARGE FREQUENCY + MHz (fixed position) + CT pinned to bottom -->
-        <TextView
+        <com.vlad805.fmradio.view.RollingFrequencyView
             android:id="@+id/frequency_mhz"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:fontFeatureSettings="tnum"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:letterSpacing="-0.03"
-            android:maxLines="1"
             android:minWidth="124dp"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="44sp"
             app:layout_constraintBottom_toTopOf="@+id/frequency_unit"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintVertical_chainStyle="packed"
-            tools:text="102.8" />
+            app:layout_constraintVertical_chainStyle="packed" />
 
         <TextView
             android:id="@+id/frequency_unit"

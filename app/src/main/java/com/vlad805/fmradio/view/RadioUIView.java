@@ -39,7 +39,7 @@ import java.util.Map;
 public final class RadioUIView {
 	private final Context mContext;
 	private final Storage mStorage;
-	private final TextView mFrequencyView;
+	private final RollingFrequencyView mFrequencyView;
 	private final TextView mRdsCt;
 	private final TextView mRdsPs;
 	private final TextView mRdsRt;
@@ -72,6 +72,7 @@ public final class RadioUIView {
 	private RdsCtDisplayMode mCtDisplayMode = RdsCtDisplayMode.TIME_ONLY;
 	private String mLastRtText = "";
 	private boolean mShowingEmptyRt = true;
+	private int mLastFrequencyKhz = -1;
 	private ValueAnimator mRtAppendAnimator;
 
 	public RadioUIView(final View root) {
@@ -203,6 +204,11 @@ public final class RadioUIView {
 
 	public void setAnimationsEnabled(final boolean enabled) {
 		mAnimationsEnabled = enabled;
+
+		if (mFrequencyView != null) {
+			mFrequencyView.setAnimationsEnabled(enabled);
+		}
+
 		if (!enabled) {
 			cancelRtAppendAnimator();
 		}
@@ -224,8 +230,12 @@ public final class RadioUIView {
 	public final void setFrequency(final int kHz) {
 		final int spacing = mStorage.getSpacing();
 		final boolean is50Khz = spacing == BandUtils.SPACING_50kHz;
-		mFrequencyView.setTextSize(is50Khz ? 36f : 44f);
-		mFrequencyView.setText(Utils.getMHz(kHz, is50Khz ? 2 : 1).trim());
+		final int direction = (mLastFrequencyKhz > 0 && kHz != mLastFrequencyKhz)
+				? (kHz > mLastFrequencyKhz ? 1 : -1)
+				: 0;
+		mLastFrequencyKhz = kHz;
+		mFrequencyView.setTextSizeSp(is50Khz ? 36f : 44f);
+		mFrequencyView.setFrequencyText(Utils.getMHz(kHz, is50Khz ? 2 : 1).trim(), direction);
 	}
 
 	public final void setRadioState(final RadioState state) {
@@ -588,6 +598,11 @@ public final class RadioUIView {
 
 	public void release() {
 		cancelRtAppendAnimator();
+
+		if (mFrequencyView != null) {
+			mFrequencyView.cancelAnimation();
+		}
+
 		if (mBtnToggleRtPlus != null) {
 			mBtnToggleRtPlus.animate().cancel();
 		}
