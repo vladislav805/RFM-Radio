@@ -17,7 +17,7 @@ Real FM hardware radio app for rooted Android devices (Qualcomm Snapdragon and S
 
 - Live FM playback using supported hardware backend.
 - RDS metadata: PS, RT, RT+, PTY, PTYN, CT, TP, TA, M/S, ECC, AF.
-- Recording to `.wav`, `.mp3` (128 or 192 kbps stereo), and `.opus` (96 kbps stereo VBR) with embedded RDS, signal telemetry, and waveform metadata.
+- Recording to `.wav` (16-bit PCM), `.mp3` (96–320 kbps CBR), and `.opus` (48–160 kbps VBR) in stereo or mono with embedded RDS, signal telemetry, and waveform metadata.
 - Built-in recordings browser, player (live RDS/signal replay, waveform scrubbing), lossless trimmer, and MP4 video export.
 - Favorites (presets) with multiple custom lists stored in SQLite, plus JSON/ZIP import & export.
 - Homescreen widgets (`4×1` and `2×1`) and Material 3 Light/Dark/System themes.

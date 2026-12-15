@@ -12,18 +12,25 @@ import java.nio.channels.FileChannel;
  * vlad805 (c) 2020
  */
 public class RecordRawService extends RecordService implements IFMRecorder {
+	private final int mChannels;
+
 	/**
 	 * @param context Context
 	 * @param kHz Current frequency in kHz
+	 * @param pi Initial RDS PI
+	 * @param sampleRate PCM sample rate in Hz
+	 * @param channels Output channel count (1=mono, 2=stereo)
 	 */
 	public RecordRawService(
 			final Context context,
 			final int kHz,
 			@Nullable final String pi,
 			final int sampleRate,
+			final int channels,
 			@Nullable final RecordingListener listener
 	) {
 		super(context, kHz, pi, sampleRate, listener);
+		mChannels = channels == 1 ? 1 : 2;
 	}
 
 	@Override
@@ -51,13 +58,19 @@ public class RecordRawService extends RecordService implements IFMRecorder {
 	 * @param encoded Pointer to byte array of encoded data (output)
      */
 	@Override
-	protected int writePcm(short[] data, int length) throws IOException {
-		byte[] encoded = new byte[2 * length];
-		for (int i = 0; i < length; ++i) {
-			short s = data[i];
+	protected int writePcm(final short[] data, final int length) throws IOException {
+		final short[] samples = mChannels == 1
+				? RecordingEncoding.downmixStereoToMono(data, length)
+				: data;
+		final int count = mChannels == 1 ? samples.length : length;
+		final byte[] encoded = new byte[2 * count];
+
+		for (int i = 0; i < count; ++i) {
+			final short s = samples[i];
 			encoded[2 * i] = (byte) (s & 0xff);
 			encoded[2 * i + 1] = (byte) ((s >> 8) & 0xff);
 		}
+
 		mBufferOutStream.write(encoded);
 		return encoded.length;
 	}
@@ -140,10 +153,10 @@ public class RecordRawService extends RecordService implements IFMRecorder {
 		writeBytes(header, 4, 4, mRecordLength + 36);
 		writeBytes(header, 16, 4, 16);
 		writeBytes(header, 20, 2, 1);
-		writeBytes(header, 22, 2, 2); // channels
+		writeBytes(header, 22, 2, mChannels); // channels
 		writeBytes(header, 24, 4, getSampleRate()); // sample rate
-		writeBytes(header, 28, 4, (getSampleRate() * 2) * 2); // (sample rate * channels) * 2
-		writeBytes(header, 32, 2, 2 * 2); // channels * 2
+		writeBytes(header, 28, 4, (getSampleRate() * mChannels) * 2); // (sample rate * channels) * 2
+		writeBytes(header, 32, 2, mChannels * 2); // channels * 2
 		writeBytes(header, 34, 2, 16);
 		writeBytes(header, 40, 4, mRecordLength);
 

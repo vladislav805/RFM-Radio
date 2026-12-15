@@ -11,19 +11,21 @@ import java.util.Locale;
  * vlad805 (c) 2021
  */
 public class RecordLameService extends RecordService implements IFMRecorder {
-	private static final int CHANNELS = 2;
 	private static final int QUALITY = 5;
 	// Output buffer for final MP3 frames emitted when LAME flushes its internal delay/padding.
 	private static final int MP3_FLUSH_BUFFER_SIZE = 7200;
-	/** CBR bitrate selected by the recording format preference. */
+	/** CBR bitrate selected by the recording settings. */
 	private final int mBitrateKbps;
+	private final int mChannels;
 	private LameMp3Encoder mEncoder;
 
 	/**
 	 * @param context Context
 	 * @param kHz Current frequency in kHz
+	 * @param pi Initial RDS PI
 	 * @param sampleRate PCM sample rate in Hz
 	 * @param bitrateKbps MP3 CBR bitrate in kbps
+	 * @param channels Output channel count (1=mono, 2=stereo)
 	 */
 	public RecordLameService(
 			final Context context,
@@ -31,10 +33,12 @@ public class RecordLameService extends RecordService implements IFMRecorder {
 			@Nullable final String pi,
 			final int sampleRate,
 			final int bitrateKbps,
+			final int channels,
 			@Nullable final RecordingListener listener
 	) {
 		super(context, kHz, pi, sampleRate, listener);
 		mBitrateKbps = bitrateKbps;
+		mChannels = channels == 1 ? 1 : 2;
 	}
 
 	@Override
@@ -52,16 +56,20 @@ public class RecordLameService extends RecordService implements IFMRecorder {
 	 */
 	@Override
 	protected void onFileCreated() throws IOException {
-		mEncoder = new LameMp3Encoder(getSampleRate(), CHANNELS, mBitrateKbps, QUALITY);
+		mEncoder = new LameMp3Encoder(getSampleRate(), mChannels, mBitrateKbps, QUALITY);
 	}
 
 	/**
 	 * Encode chunk of data with lame
 	 */
 	@Override
-	protected int writePcm(short[] data, int length) throws IOException {
-		byte[] encoded = new byte[7200 + CHANNELS * length];
-		int written = mEncoder.encodeInterleaved(data, length / CHANNELS, encoded);
+	protected int writePcm(final short[] data, final int length) throws IOException {
+		final short[] samples = mChannels == 1
+				? RecordingEncoding.downmixStereoToMono(data, length)
+				: data;
+		final int samplesPerChannel = mChannels == 1 ? samples.length : (length / 2);
+		final byte[] encoded = new byte[7200 + 2 * samplesPerChannel];
+		final int written = mEncoder.encodeInterleaved(samples, samplesPerChannel, encoded);
 		mBufferOutStream.write(encoded, 0, written);
 		return written;
 	}

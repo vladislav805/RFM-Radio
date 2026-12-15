@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import androidx.annotation.Nullable;
 
 import com.vlad805.fmradio.enums.AppTheme;
+import com.vlad805.fmradio.enums.RecordingFormat;
 import com.vlad805.fmradio.service.fm.implementation.NativeTunerController;
 
 import org.junit.Before;
@@ -36,6 +37,7 @@ public class StorageTest {
     private static final Set<String> NON_PERSISTED_XML_KEYS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList(
                     "tuner_rds_description",
+                    "recording_size_estimate",
                     "recording_path_description",
                     "diagnostics_description",
                     "pref_info_version",
@@ -96,6 +98,9 @@ public class StorageTest {
         assertEquals(Storage.Default.RECORDING_DIRECTORY, storage.getRecordingDirectory());
         assertEquals(Storage.Default.RECORDING_FILENAME, storage.getRecordingFilename());
         assertEquals(Storage.Default.RECORDING_FORMAT, storage.getRecordingFormat());
+        assertEquals(Storage.Default.RECORDING_BITRATE_MP3, storage.getRecordingMp3BitrateKbps());
+        assertEquals(Storage.Default.RECORDING_BITRATE_OPUS, storage.getRecordingOpusBitrateKbps());
+        assertEquals(Storage.Default.RECORDING_CHANNELS, storage.getRecordingChannels());
         assertEquals(Storage.Default.RECORDING_SAVE_PAST, storage.isRecordingPreRollEnabled());
         assertEquals(Storage.Default.RECORDING_DISABLE_AUTO_AF, storage.isRecordingDisableAutoAfEnabled());
         assertEquals(Storage.Default.RECORDING_SHOW_NOTIFY, storage.isRecordingShowNotify());
@@ -143,7 +148,19 @@ public class StorageTest {
         storageDefaults.put(Storage.Key.RDS_AUTO_AF, String.valueOf(storage.isAutoAfEnabled()));
         storageDefaults.put(Storage.Key.RECORDING_DIRECTORY, storage.getRecordingDirectory());
         storageDefaults.put(Storage.Key.RECORDING_FILENAME, storage.getRecordingFilename());
-        storageDefaults.put(Storage.Key.RECORDING_FORMAT, String.valueOf(storage.getRecordingFormat()));
+        storageDefaults.put(Storage.Key.RECORDING_FORMAT, storage.getRecordingFormat().getPreferenceValue());
+        storageDefaults.put(
+                Storage.Key.RECORDING_BITRATE_MP3,
+                String.valueOf(storage.getRecordingMp3BitrateKbps())
+        );
+        storageDefaults.put(
+                Storage.Key.RECORDING_BITRATE_OPUS,
+                String.valueOf(storage.getRecordingOpusBitrateKbps())
+        );
+        storageDefaults.put(
+                Storage.Key.RECORDING_CHANNELS,
+                String.valueOf(storage.getRecordingChannels())
+        );
         storageDefaults.put(Storage.Key.RECORDING_SAVE_PAST, String.valueOf(storage.isRecordingPreRollEnabled()));
         storageDefaults.put(
                 Storage.Key.RECORDING_DISABLE_AUTO_AF,
@@ -191,7 +208,10 @@ public class StorageTest {
                 .putBoolean(Storage.Key.RDS_AUTO_AF, true)
                 .putString(Storage.Key.RECORDING_DIRECTORY, "custom/{year}")
                 .putString(Storage.Key.RECORDING_FILENAME, "rec-{frequency}")
-                .putString(Storage.Key.RECORDING_FORMAT, String.valueOf(C.RecordFormat.MP3_128))
+                .putString(Storage.Key.RECORDING_FORMAT, RecordingFormat.OPUS.getPreferenceValue())
+                .putString(Storage.Key.RECORDING_BITRATE_MP3, "320")
+                .putString(Storage.Key.RECORDING_BITRATE_OPUS, "64")
+                .putString(Storage.Key.RECORDING_CHANNELS, "1")
                 .putBoolean(Storage.Key.RECORDING_SAVE_PAST, true)
                 .putBoolean(Storage.Key.RECORDING_DISABLE_AUTO_AF, false)
                 .putBoolean(Storage.Key.RECORDING_SHOW_NOTIFY, false)
@@ -214,7 +234,10 @@ public class StorageTest {
 
         assertEquals("custom/{year}", storage.getRecordingDirectory());
         assertEquals("rec-{frequency}", storage.getRecordingFilename());
-        assertEquals(C.RecordFormat.MP3_128, storage.getRecordingFormat());
+        assertEquals(RecordingFormat.OPUS, storage.getRecordingFormat());
+        assertEquals(320, storage.getRecordingMp3BitrateKbps());
+        assertEquals(64, storage.getRecordingOpusBitrateKbps());
+        assertEquals(1, storage.getRecordingChannels());
         assertTrue(storage.isRecordingPreRollEnabled());
         assertFalse(storage.isRecordingDisableAutoAfEnabled());
         assertFalse(storage.isRecordingShowNotify());

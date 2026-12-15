@@ -16,7 +16,7 @@
 * RDS and RBDS metadata, including PS, RT, RT+, PTY, PTYN, CT, TP, TA, M/S, PI, ECC/country, and alternative frequencies when provided by the station and supported by the driver.
 * Europe, United States, Japan Standard, and Japan Wide tuner regions.
 * Favorites with custom station names, multiple lists, drag-and-drop reordering, and JSON/ZIP import and export.
-* Recording to 16-bit PCM WAV, MP3 (128/192 kbps stereo), or Ogg Opus (96 kbps stereo VBR) with embedded RDS, signal telemetry, and waveform metadata, plus optional five-second pre-roll.
+* Recording to 16-bit PCM WAV, MP3 (96–320 kbps CBR), or Ogg Opus (48–160 kbps VBR) in stereo or mono with embedded RDS, signal telemetry, and waveform metadata, plus optional five-second pre-roll.
 * Built-in recordings browser, player with live RDS/signal replay and waveform scrubbing, lossless trimmer, and MP4 video export.
 * Homescreen widgets (4×1 and 2×1).
 * Material 3 Light, Dark, and System themes.

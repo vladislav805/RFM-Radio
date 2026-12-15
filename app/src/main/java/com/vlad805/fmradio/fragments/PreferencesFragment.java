@@ -77,6 +77,7 @@ import com.vlad805.fmradio.activity.AboutActivity;
 import com.vlad805.fmradio.diagnostics.DiagnosticLogCollector;
 import com.vlad805.fmradio.diagnostics.DiagnosticLogExporter;
 import com.vlad805.fmradio.enums.AppTheme;
+import com.vlad805.fmradio.enums.RecordingFormat;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.ProgressDialog;
 import com.vlad805.fmradio.helper.RecordSchemaHelper;
@@ -86,6 +87,8 @@ import com.vlad805.fmradio.preferences.DescriptionPreference;
 import com.vlad805.fmradio.preferences.DiagnosticLogPreviewPreference;
 import com.vlad805.fmradio.preferences.RecordingPathInfoPreference;
 import com.vlad805.fmradio.service.FMService;
+import com.vlad805.fmradio.service.audio.AudioSelection;
+import com.vlad805.fmradio.service.recording.RecordingEncoding;
 import com.vlad805.fmradio.service.recording.RecordingStorage;
 import com.vlad805.fmradio.view.TemplateEditText;
 
@@ -116,6 +119,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	private static final String KEY_APP_LANGUAGE = "app_language";
 	private static final String LANGUAGE_SYSTEM = "system";
 	private static final String KEY_RECORDING_PATH_DESCRIPTION = "recording_path_description";
+	private static final String KEY_RECORDING_SIZE_ESTIMATE = "recording_size_estimate";
 	private static final int PREVIEW_FREQUENCY_KHZ = 103400;
 
 	private final Handler mHandler = new Handler(Looper.getMainLooper());
@@ -651,6 +655,11 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		final EditTextPreference recordingDirectory = findPreference(Storage.Key.RECORDING_DIRECTORY);
 		final EditTextPreference recordingFilename = findPreference(Storage.Key.RECORDING_FILENAME);
 		final ListPreference recordingFormat = findPreference(Storage.Key.RECORDING_FORMAT);
+		final ListPreference recordingBitrateMp3 = findPreference(Storage.Key.RECORDING_BITRATE_MP3);
+		final ListPreference recordingBitrateOpus = findPreference(Storage.Key.RECORDING_BITRATE_OPUS);
+		final ListPreference recordingChannels = findPreference(Storage.Key.RECORDING_CHANNELS);
+		final DescriptionPreference recordingSizeEstimate = findPreference(KEY_RECORDING_SIZE_ESTIMATE);
+		final int estimatedSampleRateHz = AudioSelection.resolve(driver).pcmFormat().sampleRateHz();
 
 		for (final EditTextPreference textPref : new EditTextPreference[]{recordingDirectory, recordingFilename}) {
 			if (textPref != null) {
@@ -658,44 +667,118 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			}
 		}
 
+		updateRecordingEncodingUi(
+				recordingBitrateMp3,
+				recordingBitrateOpus,
+				recordingSizeEstimate,
+				null,
+				null,
+				null,
+				null,
+				estimatedSampleRateHz
+		);
+
 		if (recordingPathInfo != null) {
 			updateRecordingPathPreview(recordingPathInfo, null, null, null);
-			if (recordingDirectory != null) {
-				recordingDirectory.setOnPreferenceChangeListener((preference, newValue) -> {
-					updateRecordingPathPreview(
-							recordingPathInfo,
-							newValue instanceof String ? (String) newValue : null,
-							null,
-							null
-					);
-					return true;
-				});
-			}
-			if (recordingFilename != null) {
-				recordingFilename.setOnPreferenceChangeListener((preference, newValue) -> {
-					updateRecordingPathPreview(
-							recordingPathInfo,
-							null,
-							newValue instanceof String ? (String) newValue : null,
-							null
-					);
-					return true;
-				});
-			}
-			if (recordingFormat != null) {
-				recordingFormat.setOnPreferenceChangeListener((preference, newValue) -> {
-					Integer parsedFormat = null;
-					if (newValue instanceof String) {
-						try {
-							parsedFormat = Integer.parseInt(((String) newValue).trim());
-						} catch (final NumberFormatException ignored) {
-							parsedFormat = null;
-						}
-					}
-					updateRecordingPathPreview(recordingPathInfo, null, null, parsedFormat);
-					return true;
-				});
-			}
+		}
+
+		if (recordingDirectory != null && recordingPathInfo != null) {
+			recordingDirectory.setOnPreferenceChangeListener((preference, newValue) -> {
+				updateRecordingPathPreview(
+						recordingPathInfo,
+						newValue instanceof String ? (String) newValue : null,
+						null,
+						null
+				);
+				return true;
+			});
+		}
+
+		if (recordingFilename != null && recordingPathInfo != null) {
+			recordingFilename.setOnPreferenceChangeListener((preference, newValue) -> {
+				updateRecordingPathPreview(
+						recordingPathInfo,
+						null,
+						newValue instanceof String ? (String) newValue : null,
+						null
+				);
+				return true;
+			});
+		}
+
+		if (recordingFormat != null) {
+			recordingFormat.setOnPreferenceChangeListener((preference, newValue) -> {
+				final RecordingFormat nextFormat = newValue instanceof String
+						? RecordingFormat.fromPreferenceValue((String) newValue)
+						: null;
+
+				if (recordingPathInfo != null) {
+					updateRecordingPathPreview(recordingPathInfo, null, null, nextFormat);
+				}
+
+				updateRecordingEncodingUi(
+						recordingBitrateMp3,
+						recordingBitrateOpus,
+						recordingSizeEstimate,
+						nextFormat,
+						null,
+						null,
+						null,
+						estimatedSampleRateHz
+				);
+				return true;
+			});
+		}
+
+		if (recordingBitrateMp3 != null) {
+			recordingBitrateMp3.setOnPreferenceChangeListener((preference, newValue) -> {
+				final Integer bitrate = parsePositiveInt(newValue);
+				updateRecordingEncodingUi(
+						recordingBitrateMp3,
+						recordingBitrateOpus,
+						recordingSizeEstimate,
+						null,
+						bitrate,
+						null,
+						null,
+						estimatedSampleRateHz
+				);
+				return true;
+			});
+		}
+
+		if (recordingBitrateOpus != null) {
+			recordingBitrateOpus.setOnPreferenceChangeListener((preference, newValue) -> {
+				final Integer bitrate = parsePositiveInt(newValue);
+				updateRecordingEncodingUi(
+						recordingBitrateMp3,
+						recordingBitrateOpus,
+						recordingSizeEstimate,
+						null,
+						null,
+						bitrate,
+						null,
+						estimatedSampleRateHz
+				);
+				return true;
+			});
+		}
+
+		if (recordingChannels != null) {
+			recordingChannels.setOnPreferenceChangeListener((preference, newValue) -> {
+				final Integer channels = parsePositiveInt(newValue);
+				updateRecordingEncodingUi(
+						recordingBitrateMp3,
+						recordingBitrateOpus,
+						recordingSizeEstimate,
+						null,
+						null,
+						null,
+						channels,
+						estimatedSampleRateHz
+				);
+				return true;
+			});
 		}
 
 		final SwitchPreferenceCompat savePast = findPreference(Storage.Key.RECORDING_SAVE_PAST);
@@ -858,16 +941,84 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		super.onDestroyView();
 	}
 
+	@Nullable
+	private static Integer parsePositiveInt(@Nullable final Object rawValue) {
+		if (!(rawValue instanceof String)) {
+			return null;
+		}
+
+		try {
+			final int parsed = Integer.parseInt(((String) rawValue).trim());
+			return parsed > 0 ? parsed : null;
+		} catch (final NumberFormatException ignored) {
+			return null;
+		}
+	}
+
+	private void updateRecordingEncodingUi(
+			@Nullable final ListPreference mp3BitratePref,
+			@Nullable final ListPreference opusBitratePref,
+			@Nullable final DescriptionPreference sizeEstimatePref,
+			@Nullable final RecordingFormat overrideFormat,
+			@Nullable final Integer overrideMp3Bitrate,
+			@Nullable final Integer overrideOpusBitrate,
+			@Nullable final Integer overrideChannels,
+			final int sampleRateHz
+	) {
+		final Context context = getContext();
+
+		if (context == null) {
+			return;
+		}
+
+		final Storage storage = Storage.get(context);
+		final RecordingFormat format = overrideFormat != null ? overrideFormat : storage.getRecordingFormat();
+
+		if (mp3BitratePref != null) {
+			mp3BitratePref.setVisible(format == RecordingFormat.MP3);
+		}
+
+		if (opusBitratePref != null) {
+			opusBitratePref.setVisible(format == RecordingFormat.OPUS);
+		}
+
+		if (sizeEstimatePref == null) {
+			return;
+		}
+
+		final int bitrateKbps;
+
+		switch (format) {
+			case MP3:
+				bitrateKbps = overrideMp3Bitrate != null ? overrideMp3Bitrate : storage.getRecordingMp3BitrateKbps();
+				break;
+
+			case OPUS:
+				bitrateKbps = overrideOpusBitrate != null ? overrideOpusBitrate : storage.getRecordingOpusBitrateKbps();
+				break;
+
+			case WAV:
+			default:
+				bitrateKbps = 0;
+				break;
+		}
+
+		final int channels = overrideChannels != null ? overrideChannels : storage.getRecordingChannels();
+		final long bytesPerMinute = RecordingEncoding.estimateBytesPerMinute(format, bitrateKbps, channels, sampleRateHz);
+		final String formattedSize = Formatter.formatShortFileSize(context, bytesPerMinute);
+		sizeEstimatePref.setSummary(getString(R.string.pref_recording_size_estimate, formattedSize));
+	}
+
 	private void updateRecordingPathPreview(
 			@NonNull final RecordingPathInfoPreference infoPref,
 			@Nullable final String overrideDirectory,
 			@Nullable final String overrideFilename,
-			@Nullable final Integer overrideFormat
+			@Nullable final RecordingFormat overrideFormat
 	) {
 		final Storage storage = Storage.get(requireContext());
 		final String dir = overrideDirectory != null ? overrideDirectory : storage.getRecordingDirectory();
 		final String file = overrideFilename != null ? overrideFilename : storage.getRecordingFilename();
-		final int format = overrideFormat != null ? overrideFormat : storage.getRecordingFormat();
+		final RecordingFormat format = overrideFormat != null ? overrideFormat : storage.getRecordingFormat();
 		final boolean is50Khz = storage.getSpacing() == BandUtils.SPACING_50kHz;
 		infoPref.setPreviewPath(
 				RecordingStorage.formatDisplayPathPreview(dir, file, PREVIEW_FREQUENCY_KHZ, is50Khz, "D210", format)

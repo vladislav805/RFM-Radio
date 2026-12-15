@@ -39,6 +39,7 @@ import com.vlad805.fmradio.diagnostics.DiagnosticLogCollector;
 import com.vlad805.fmradio.recordings.RecordingAudioPlayer;
 import com.vlad805.fmradio.enums.Direction;
 import com.vlad805.fmradio.enums.PowerMode;
+import com.vlad805.fmradio.enums.RecordingFormat;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.models.FavoriteStation;
@@ -970,31 +971,40 @@ public class FMService extends Service implements RadioServiceController, FMEven
      * @return Recorder
      */
     private RecordService getPreferredRecorder() {
-        final int mode = mStorage.getRecordingFormat();
+        final RecordingFormat format = mStorage.getRecordingFormat();
+        final int channels = mStorage.getRecordingChannels();
         final int kHz = mState.getFrequency() > 0 ? mState.getFrequency() : mStorage.getLastFrequency();
         final String pi = mState.getPi();
 
         final int sampleRate = mAudioService.getPcmFormat().sampleRateHz();
 
-        switch (mode) {
-            case C.RecordFormat.WAV: {
-                return new RecordRawService(this, kHz, pi, sampleRate, mRecordingListener);
-            }
+        switch (format) {
+            case WAV:
+                return new RecordRawService(this, kHz, pi, sampleRate, channels, mRecordingListener);
 
-            case C.RecordFormat.MP3_192: {
-                return new RecordLameService(this, kHz, pi, sampleRate, 192, mRecordingListener);
-            }
+            case OPUS:
+                return new RecordOpusService(
+                        this,
+                        kHz,
+                        pi,
+                        sampleRate,
+                        mStorage.getRecordingOpusBitrateKbps(),
+                        channels,
+                        mRecordingListener
+                );
 
-            case C.RecordFormat.MP3_128: {
-                return new RecordLameService(this, kHz, pi, sampleRate, 128, mRecordingListener);
-            }
-
-            case C.RecordFormat.OPUS_96: {
-                return new RecordOpusService(this, kHz, pi, sampleRate, mRecordingListener);
-            }
+            case MP3:
+            default:
+                return new RecordLameService(
+                        this,
+                        kHz,
+                        pi,
+                        sampleRate,
+                        mStorage.getRecordingMp3BitrateKbps(),
+                        channels,
+                        mRecordingListener
+                );
         }
-
-        return null;
     }
 
     private void navigateThroughFavorite(final int direction) {

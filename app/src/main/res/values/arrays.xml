@@ -75,18 +75,61 @@
     </string-array>
 
     <string-array name="pref_recording_format_entries" translatable="false">
+        <item>@string/pref_recording_format_mp3</item>
+        <item>@string/pref_recording_format_opus</item>
         <item>@string/pref_recording_format_wav</item>
-        <item>@string/pref_recording_format_mp3_128</item>
-        <item>@string/pref_recording_format_mp3_192</item>
-        <item>@string/pref_recording_format_opus_96</item>
     </string-array>
 
-    <!-- Stable values match C.RecordFormat: WAV=0, MP3_128=2, MP3_192=1, OPUS_96=3 -->
     <string-array name="pref_recording_format_values" translatable="false">
-        <item>0</item>
+        <item>mp3</item>
+        <item>opus</item>
+        <item>wav</item>
+    </string-array>
+
+    <string-array name="pref_recording_bitrate_mp3_entries" translatable="false">
+        <item>96 kbps</item>
+        <item>128 kbps</item>
+        <item>160 kbps</item>
+        <item>192 kbps</item>
+        <item>256 kbps</item>
+        <item>320 kbps</item>
+    </string-array>
+
+    <string-array name="pref_recording_bitrate_mp3_values" translatable="false">
+        <item>96</item>
+        <item>128</item>
+        <item>160</item>
+        <item>192</item>
+        <item>256</item>
+        <item>320</item>
+    </string-array>
+
+    <string-array name="pref_recording_bitrate_opus_entries" translatable="false">
+        <item>48 kbps</item>
+        <item>64 kbps</item>
+        <item>80 kbps</item>
+        <item>96 kbps</item>
+        <item>128 kbps</item>
+        <item>160 kbps</item>
+    </string-array>
+
+    <string-array name="pref_recording_bitrate_opus_values" translatable="false">
+        <item>48</item>
+        <item>64</item>
+        <item>80</item>
+        <item>96</item>
+        <item>128</item>
+        <item>160</item>
+    </string-array>
+
+    <string-array name="pref_recording_channels_entries" translatable="false">
+        <item>@string/pref_recording_channels_stereo</item>
+        <item>@string/pref_recording_channels_mono</item>
+    </string-array>
+
+    <string-array name="pref_recording_channels_values" translatable="false">
         <item>2</item>
         <item>1</item>
-        <item>3</item>
     </string-array>
 
     <string-array name="pref_app_favorites_columns" translatable="false">

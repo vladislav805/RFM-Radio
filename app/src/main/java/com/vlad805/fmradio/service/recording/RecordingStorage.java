@@ -7,8 +7,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import androidx.annotation.Nullable;
-import com.vlad805.fmradio.C;
 import com.vlad805.fmradio.Storage;
+import com.vlad805.fmradio.enums.RecordingFormat;
 import com.vlad805.fmradio.helper.RecordSchemaHelper;
 import com.vlad805.fmradio.preferences.BandUtils;
 import com.vlad805.fmradio.service.fm.RecordError;
@@ -41,25 +41,9 @@ public final class RecordingStorage {
             final int kHz,
             final boolean is50KhzSpacing,
             @Nullable final String pi,
-            final int format
+            final RecordingFormat format
     ) {
-        final String extension;
-
-        switch (format) {
-            case C.RecordFormat.MP3_128:
-            case C.RecordFormat.MP3_192:
-                extension = "mp3";
-                break;
-
-            case C.RecordFormat.OPUS_96:
-                extension = "opus";
-                break;
-
-            case C.RecordFormat.WAV:
-            default:
-                extension = "wav";
-                break;
-        }
+        final String extension = (format != null ? format : RecordingFormat.MP3).getExtension();
 
         if (
                 RecordSchemaHelper.findInvalidPlaceholder(directoryTemplate) != null ||

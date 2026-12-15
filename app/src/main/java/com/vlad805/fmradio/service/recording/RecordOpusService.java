@@ -7,6 +7,8 @@ import java.io.File;
 import java.io.IOException;
 
 public final class RecordOpusService extends RecordService {
+    private final int mBitrateKbps;
+    private final int mChannels;
     private OggOpusEncoder encoder;
 
     public RecordOpusService(
@@ -14,9 +16,13 @@ public final class RecordOpusService extends RecordService {
             final int kHz,
             @Nullable final String pi,
             final int sampleRate,
+            final int bitrateKbps,
+            final int channels,
             @Nullable final RecordingListener listener
     ) {
         super(context, kHz, pi, sampleRate, listener);
+        mBitrateKbps = bitrateKbps;
+        mChannels = channels == 1 ? 1 : 2;
     }
 
     @Override
@@ -31,11 +37,16 @@ public final class RecordOpusService extends RecordService {
 
     @Override
     protected void onFileCreated() throws IOException {
-        encoder = new OggOpusEncoder(getSampleRate(), mBufferOutStream);
+        encoder = new OggOpusEncoder(getSampleRate(), mChannels, mBitrateKbps * 1000, mBufferOutStream);
     }
 
     @Override
-    protected int writePcm(short[] data, int length) throws IOException {
+    protected int writePcm(final short[] data, final int length) throws IOException {
+        if (mChannels == 1) {
+            final short[] mono = RecordingEncoding.downmixStereoToMono(data, length);
+            return encoder.write(mono, mono.length);
+        }
+
         return encoder.write(data, length);
     }
 

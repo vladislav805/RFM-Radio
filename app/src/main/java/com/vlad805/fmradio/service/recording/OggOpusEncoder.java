@@ -10,18 +10,30 @@ public final class OggOpusEncoder {
     }
 
     private final OutputStream output;
+    private final int channels;
     private long handle;
 
-    public OggOpusEncoder(int sampleRate, OutputStream output) throws IOException {
-        this.output = output;
-        handle = nativeCreate(sampleRate, 96000);
+    public OggOpusEncoder(final int sampleRate, final OutputStream output) throws IOException {
+        this(sampleRate, 2, 96000, output);
     }
 
-    public int write(short[] samples, int length) throws IOException {
+    public OggOpusEncoder(
+            final int sampleRate,
+            final int channels,
+            final int bitrateBps,
+            final OutputStream output
+    ) throws IOException {
+        this.output = output;
+        this.channels = channels == 1 ? 1 : 2;
+        handle = nativeCreate(sampleRate, this.channels, bitrateBps);
+    }
+
+    public int write(final short[] samples, final int length) throws IOException {
         if (handle == 0) {
             throw new IOException("Opus encoder is closed");
         }
-        nativeWrite(handle, samples, length);
+
+        nativeWrite(handle, samples, length, channels);
         return writePages();
     }
 
@@ -48,8 +60,8 @@ public final class OggOpusEncoder {
         return written;
     }
 
-    private static native long nativeCreate(int sampleRate, int bitrate) throws IOException;
-    private static native void nativeWrite(long handle, short[] samples, int length) throws IOException;
+    private static native long nativeCreate(int sampleRate, int channels, int bitrate) throws IOException;
+    private static native void nativeWrite(long handle, short[] samples, int length, int channels) throws IOException;
     private static native byte[] nativeNextPage(long handle) throws IOException;
     private static native void nativeDrain(long handle) throws IOException;
     private static native void nativeDestroy(long handle);

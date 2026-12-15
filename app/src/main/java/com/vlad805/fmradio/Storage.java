@@ -9,6 +9,7 @@ import androidx.annotation.VisibleForTesting;
 import androidx.preference.PreferenceManager;
 
 import com.vlad805.fmradio.enums.AppTheme;
+import com.vlad805.fmradio.enums.RecordingFormat;
 
 /**
  * Typed settings wrapper around the application's default {@link SharedPreferences}.
@@ -35,7 +36,10 @@ public final class Storage {
 
 		public static final String RECORDING_DIRECTORY = "recording_directory_template";
 		public static final String RECORDING_FILENAME = "recording_filename_template";
-		public static final String RECORDING_FORMAT = "recording_mode";
+		public static final String RECORDING_FORMAT = "recording_format";
+		public static final String RECORDING_BITRATE_MP3 = "recording_bitrate_mp3";
+		public static final String RECORDING_BITRATE_OPUS = "recording_bitrate_opus";
+		public static final String RECORDING_CHANNELS = "recording_channels";
 		/** Enables retaining recent PCM before the Record command. */
 		public static final String RECORDING_SAVE_PAST = "recording_save_past";
 		public static final String RECORDING_DISABLE_AUTO_AF = "recording_disable_auto_af";
@@ -84,7 +88,10 @@ public final class Storage {
 
 		static final String RECORDING_DIRECTORY = "{year}-{month}-{date}";
 		static final String RECORDING_FILENAME = "RFM-{year}{month}{date}-{hour}{minute}{second}-{frequency}";
-		static final int RECORDING_FORMAT = C.RecordFormat.MP3_192;
+		static final RecordingFormat RECORDING_FORMAT = RecordingFormat.MP3;
+		static final int RECORDING_BITRATE_MP3 = 192;
+		static final int RECORDING_BITRATE_OPUS = 96;
+		static final int RECORDING_CHANNELS = 2;
 		/** Pre-roll capture is opt-in because it keeps audio capture active. */
 		static final boolean RECORDING_SAVE_PAST = false;
 		static final boolean RECORDING_DISABLE_AUTO_AF = true;
@@ -204,8 +211,38 @@ public final class Storage {
 		return getPrefString(Key.RECORDING_FILENAME, Default.RECORDING_FILENAME);
 	}
 
-	public int getRecordingFormat() {
-		return getPrefInt(Key.RECORDING_FORMAT, Default.RECORDING_FORMAT);
+	@NonNull
+	public RecordingFormat getRecordingFormat() {
+		return RecordingFormat.fromPreferenceValue(
+				getPrefString(Key.RECORDING_FORMAT, Default.RECORDING_FORMAT.getPreferenceValue())
+		);
+	}
+
+	public int getRecordingMp3BitrateKbps() {
+		return getPrefInt(Key.RECORDING_BITRATE_MP3, Default.RECORDING_BITRATE_MP3);
+	}
+
+	public int getRecordingOpusBitrateKbps() {
+		return getPrefInt(Key.RECORDING_BITRATE_OPUS, Default.RECORDING_BITRATE_OPUS);
+	}
+
+	public int getRecordingBitrateKbps(@NonNull final RecordingFormat format) {
+		switch (format) {
+			case MP3:
+				return getRecordingMp3BitrateKbps();
+
+			case OPUS:
+				return getRecordingOpusBitrateKbps();
+
+			case WAV:
+			default:
+				return 0;
+		}
+	}
+
+	public int getRecordingChannels() {
+		final int raw = getPrefInt(Key.RECORDING_CHANNELS, Default.RECORDING_CHANNELS);
+		return raw == 1 ? 1 : 2;
 	}
 
 	public boolean isRecordingPreRollEnabled() {

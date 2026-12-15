@@ -139,9 +139,10 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - Audio selection (`AudioSelection` + `AudioLifecycle`): API ≥ 26 →
   `QUALCOMM_ROUTED` / `SAMSUNG_ROUTED` (`RoutingAudioService`), API 23–25 →
   `PCM_LOOPBACK` (`LightAudioService`), `NONE` → no hardware audio.
-- `getPreferredRecorder()`: `recording_mode` → WAV (`RecordRawService`) /
-  MP3 192 or 128 (`RecordLameService`) / Opus 96 (`RecordOpusService`).
-  Each receives `mRecordingListener`. The sample rate comes from `mAudioService.getPcmFormat().sampleRateHz()` (48000 on
+- `getPreferredRecorder()`: `recording_format` + bitrate + `recording_channels` →
+  WAV (`RecordRawService`) / MP3 96–320 kbps (`RecordLameService`) / Opus 48–160 kbps (`RecordOpusService`),
+  each supporting stereo (2 ch) or downmixed mono (1 ch) and receiving `mRecordingListener` + initial RDS PI.
+  The sample rate comes from `mAudioService.getPcmFormat().sampleRateHz()` (48000 on
   routed capture, 44100 on loopback).
 - Notifications (`service/FMNotificationManager.java`): playback id 1027
   (MediaStyle without session token — keeping our 4-button notification free of
@@ -404,20 +405,23 @@ RDS: FMService.onInternalStateChanged -> updateRds(RdsSnapshot)
   `onRecordingFailed(IOException)`. Duration =
   max(initialDuration, acceptedPcmSamples/sampleRate/2). A PCM write error stops further writes.
   Finalization reports write, encoder drain, and stream close errors and discards the failed file.
-- `RecordRawService.java` — WAV: writes a 44-byte header at start, patches
-  chunk sizes at stop, and appends the `rfmr` RIFF chunk with `RFM1` metadata.
-- `RecordLameService.java` — MP3 through `LameMp3Encoder` (CBR 192/128,
-  quality 5, 2 channels); `flush()` with a 7200 buffer on finalization, then
-  prepends ID3v2.3 (`TIT2`, `TDRC`, `TENC`, and `PRIV` `com.vlad805.fmradio.rfm1`)
-  before `commit()`.
+- `RecordRawService.java` — WAV (mono or stereo): writes a 44-byte header at start,
+  downmixes stereo PCM to mono when configured, patches chunk sizes at stop, and
+  appends the `rfmr` RIFF chunk with `RFM1` metadata.
+- `RecordLameService.java` — MP3 through `LameMp3Encoder` (CBR 96–320 kbps,
+  quality 5, 1 or 2 channels; JNI selects `MONO` + `lame_encode_buffer` for mono
+  and `JOINT_STEREO` + `lame_encode_buffer_interleaved` for stereo); `flush()`
+  with a 7200 buffer on finalization, then prepends ID3v2.3 (`TIT2`, `TDRC`,
+  `TENC`, and `PRIV` `com.vlad805.fmradio.rfm1`) before `commit()`.
 - `LameMp3Encoder.java` — JNI wrapper for `libmp3encoder`
   (`nativeInit` / `nativeEncodeInterleaved` / `nativeFlush` /
   `nativeClose`).
-- `RecordOpusService.java` — `.opus` (`audio/ogg`), stereo VBR at a target of
-  96 kbps. `OggOpusEncoder` feeds the capture sample rate to libopusenc and
-  writes complete Ogg pages to the recording stream. On finalization,
-  `OggOpusTagRewriter` injects `RFM_META=<Base64(RFM1)>` into `OpusTags` and
-  updates subsequent page sequence numbers and Ogg CRC-32 without touching audio packets.
+- `RecordOpusService.java` — `.opus` (`audio/ogg`), mono or stereo VBR at
+  48–160 kbps. `OggOpusEncoder` feeds the capture sample rate, channel count, and
+  bitrate to libopusenc and writes complete Ogg pages to the recording stream. On
+  finalization, `OggOpusTagRewriter` injects `RFM_META=<Base64(RFM1)>` into
+  `OpusTags` and updates subsequent page sequence numbers and Ogg CRC-32 without
+  touching audio packets.
 - `RfmMetadata.java` / `RfmMetadataEvent.java` / `RfmMetadataCodec.java` / `WaveformAccumulator.java` —
   compact binary `RFM1` format: 10-byte little-endian header (`"RFM1"`, `uint16 version=1`,
   `uint32 uncompressedSize` capped at 4 MiB) + unconditional zlib payload containing
@@ -558,7 +562,10 @@ inside `Storage.java`.
 | `rds_auto_af` | false | automatic AF jump |
 | `recording_directory_template` | `{year}-{month}-{date}` | directory template |
 | `recording_filename_template` | `RFM-{year}{month}{date}-{hour}{minute}{second}-{frequency}` | filename template (`{year}`, `{month}`, `{date}`, `{hour}`, `{minute}`, `{second}`, `{frequency}`, `{pi}`, `{counter}`) |
-| `recording_mode` | `"1"` (1) | 0=WAV, 1=MP3 192, 2=MP3 128, 3=Opus 96 |
+| `recording_format` | `"mp3"` | `"mp3"`, `"opus"`, `"wav"` (`RecordingFormat`) |
+| `recording_bitrate_mp3` | `"192"` (192) | MP3 CBR kbps (`96`/`128`/`160`/`192`/`256`/`320`) |
+| `recording_bitrate_opus` | `"96"` (96) | Opus VBR kbps (`48`/`64`/`80`/`96`/`128`/`160`) |
+| `recording_channels` | `"2"` (2) | 2=Stereo, 1=Mono |
 | `recording_save_past` | false | 5 s pre-roll (confirm + mic permission) |
 | `recording_disable_auto_af` | true | temporarily suppress Auto-AF during active recording |
 | `recording_show_notify` | true | recording progress notification |
@@ -617,7 +624,8 @@ type round-trips, `ClassCastException` safety, and `preferences.xml` ↔
 `PcmRecorderSessionTest` (pre-roll wrap, partial history, live-only, RDS
 ordering, signal throttling, backpressure), `RfmMetadataCodecTest` (RFM1 delta encoding,
 zlib round-trip, slicing), `WaveformAccumulatorTest`, `RecordingMetadataIOTest`
-(WAV/MP3/Opus container round-trips + Ogg CRC32), `RecordingStorageTest` (path containment),
+(WAV/MP3/Opus container round-trips + Ogg CRC32), `RecordingStorageTest` (path containment and template validation),
+`RecordingEncodingTest` (stereo-to-mono downmix, size/min estimates, `RecordingFormat`),
 `ByteRingBufferTest` (16 MB RAM diagnostic log ring buffer wrapping/tail retention),
 `DiagnosticLogCollectorTest` (50-line preview formatting and retention).
 No instrumented tests.

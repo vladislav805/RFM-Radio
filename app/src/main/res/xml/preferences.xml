@@ -127,15 +127,55 @@
         app:key="screen_recording"
         app:title="@string/pref_header_recording">
 
-        <com.vlad805.fmradio.preferences.ExpandableListPreference
-            app:defaultValue="1"
-            app:dialogTitle="@string/pref_recording_format_title"
-            app:entries="@array/pref_recording_format_entries"
-            app:entryValues="@array/pref_recording_format_values"
-            app:icon="@drawable/ic_recording_format"
-            app:key="recording_mode"
-            app:title="@string/pref_recording_format_title"
-            app:useSimpleSummaryProvider="true" />
+        <PreferenceCategory
+            app:iconSpaceReserved="false"
+            app:key="recording_group_encoding"
+            app:title="@string/pref_recording_group_encoding">
+
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="mp3"
+                app:dialogTitle="@string/pref_recording_format_title"
+                app:entries="@array/pref_recording_format_entries"
+                app:entryValues="@array/pref_recording_format_values"
+                app:icon="@drawable/ic_recording_format"
+                app:key="recording_format"
+                app:title="@string/pref_recording_format_title"
+                app:useSimpleSummaryProvider="true" />
+
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="192"
+                app:dialogTitle="@string/pref_recording_bitrate_title"
+                app:entries="@array/pref_recording_bitrate_mp3_entries"
+                app:entryValues="@array/pref_recording_bitrate_mp3_values"
+                app:icon="@drawable/ic_signal_threshold"
+                app:key="recording_bitrate_mp3"
+                app:title="@string/pref_recording_bitrate_title"
+                app:useSimpleSummaryProvider="true" />
+
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="96"
+                app:dialogTitle="@string/pref_recording_bitrate_title"
+                app:entries="@array/pref_recording_bitrate_opus_entries"
+                app:entryValues="@array/pref_recording_bitrate_opus_values"
+                app:icon="@drawable/ic_signal_threshold"
+                app:key="recording_bitrate_opus"
+                app:title="@string/pref_recording_bitrate_title"
+                app:useSimpleSummaryProvider="true" />
+
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="2"
+                app:dialogTitle="@string/pref_recording_channels_title"
+                app:entries="@array/pref_recording_channels_entries"
+                app:entryValues="@array/pref_recording_channels_values"
+                app:icon="@drawable/ic_stereo"
+                app:key="recording_channels"
+                app:title="@string/pref_recording_channels_title"
+                app:useSimpleSummaryProvider="true" />
+
+            <com.vlad805.fmradio.preferences.DescriptionPreference
+                app:key="recording_size_estimate" />
+
+        </PreferenceCategory>
 
         <SwitchPreferenceCompat
             app:defaultValue="false"
