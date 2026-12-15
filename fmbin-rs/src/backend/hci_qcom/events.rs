@@ -295,7 +295,7 @@ impl HciCore {
         patch.frequency_khz = Some(freq_khz);
         patch.stereo = Some(st.stereo_prg != 0);
         patch.sinr = MetricPatch::Value(st.sinr as i32);
-        patch.rmssi = MetricPatch::Clear;
+        patch.rmssi = MetricPatch::Value(st.rssi as i32);
         self.sink.send_radio_state_patch(&patch);
 
         if emit_seek_done {
@@ -778,7 +778,7 @@ impl HciCore {
 
         let mut patch = RadioStatePatch::empty();
         patch.sinr = MetricPatch::Value(sinr);
-        patch.rmssi = MetricPatch::Clear;
+        patch.rmssi = MetricPatch::Value(rmssi);
         self.sink.send_radio_state_patch(&patch);
     }
 }

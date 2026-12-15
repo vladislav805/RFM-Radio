@@ -31,6 +31,7 @@ fn map_backend_result(res: Result<(), &'static str>) -> Response {
 pub trait CommandHost {
     fn backend(&self) -> Option<&dyn Backend>;
     fn shutdown_backend(&self);
+    fn set_extended_signal_info(&self, _enabled: bool) {}
 }
 
 pub fn route_command(request: &str, host: &dyn CommandHost) -> Response {
@@ -272,6 +273,14 @@ pub fn route_command(request: &str, host: &dyn CommandHost) -> Response {
             let config = parse_int_arg(&args, 2, 0);
 
             map_backend_result(set_audio_force_use(usage, config))
+        }
+        "extended_signal_info" => {
+            if args.len() != 2 || (args[1] != "0" && args[1] != "1") {
+                return Response::err(ERR_INVALID_CONFIG);
+            }
+
+            host.set_extended_signal_info(args[1] == "1");
+            Response::ok(RESPONSE_OK)
         }
         _ => Response::err(ERR_UNKNOWN),
     }

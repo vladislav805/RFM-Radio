@@ -13,6 +13,8 @@ use fmbin::protocol::stdio::{StdioEventSink, run_stdio_loop};
 use fmbin::sys::signal;
 
 const QCOM_SHUTDOWN_SETTLE_DELAY: Duration = Duration::from_millis(300);
+const NORMAL_SIGNAL_POLL_INTERVAL_MS: u64 = 2000;
+const EXTENDED_SIGNAL_POLL_INTERVAL_MS: u64 = 350;
 
 /// Process-global holder for the lazily instantiated FM backend.
 ///
@@ -23,6 +25,7 @@ struct ProcessHost {
     sink: Arc<dyn EventSink>,
     backend: OnceLock<Option<Box<dyn Backend>>>,
     shutdown_done: AtomicBool,
+    extended_signal_info: AtomicBool,
 }
 
 impl ProcessHost {
@@ -32,6 +35,15 @@ impl ProcessHost {
             sink,
             backend: OnceLock::new(),
             shutdown_done: AtomicBool::new(false),
+            extended_signal_info: AtomicBool::new(false),
+        }
+    }
+
+    fn signal_poll_interval_ms(&self) -> u64 {
+        if self.extended_signal_info.load(Ordering::Acquire) {
+            EXTENDED_SIGNAL_POLL_INTERVAL_MS
+        } else {
+            NORMAL_SIGNAL_POLL_INTERVAL_MS
         }
     }
 
@@ -65,6 +77,14 @@ impl CommandHost for ProcessHost {
 
     fn shutdown_backend(&self) {
         self.shutdown_once();
+    }
+
+    fn set_extended_signal_info(&self, enabled: bool) {
+        self.extended_signal_info.store(enabled, Ordering::Release);
+
+        if let Some(backend) = self.current_backend() {
+            backend.set_extended_signal_info(enabled);
+        }
     }
 }
 
@@ -125,6 +145,7 @@ fn main() {
                 backend.request_signal_metric();
             }
         },
+        || host.signal_poll_interval_ms(),
     );
 
     let exit_code = if result.is_ok() { 0 } else { 1 };

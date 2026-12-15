@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.transition.ChangeBounds;
 import android.transition.TransitionManager;
@@ -67,6 +68,8 @@ import com.vlad805.fmradio.view.FavoritesRecyclerView;
 import com.vlad805.fmradio.view.FavoritesView;
 import com.vlad805.fmradio.view.FrequencyDialView;
 import com.vlad805.fmradio.view.RadioUIView;
+import com.vlad805.fmradio.view.SignalGraphView;
+import com.vlad805.fmradio.view.SignalHistoryBuffer;
 import com.vlad805.fmradio.view.SignalStrengthView;
 
 import java.util.ArrayList;
@@ -114,6 +117,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private static final int REQUEST_CODE_SETTINGS_CHANGED = 1050;
     private static final int REQUEST_CODE_RECORD_PERMISSIONS = 1051;
     private static final int REQUEST_CODE_PLAYBACK_PERMISSION = 1052;
+    private static final long SIGNAL_INSPECTOR_TICK_MS = 350L;
     private boolean mPendingRecordStart = false;
     private boolean mRecordPermissionsRequested = false;
     private boolean mPendingPlaybackStart = false;
@@ -124,6 +128,11 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private ObjectAnimator mRecordPulseAnimator;
     private ValueAnimator mPowerColorAnimator;
     private final Map<View, ValueAnimator> mPillAnimators = new HashMap<>();
+    private final SignalHistoryBuffer mSignalHistory = new SignalHistoryBuffer();
+    private BottomSheetDialog mSignalInspectorSheet;
+    private Runnable mSignalInspectorUpdater;
+    private boolean mExtendedSignalInfo = false;
+    private long mLastSignalSampleUptimeMs = 0L;
     private Boolean mLastPowerPlaying;
     private Boolean mLastStereoState;
     private Integer mLastAfCount;
@@ -133,6 +142,36 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         if (mPowerSeeking) {
             mPowerSeeking = false;
             updatePowerButtonProgress(mLastState != null ? mLastState.getStatus() : TunerStatus.IDLE);
+        }
+    };
+
+    private final Runnable mSignalInspectorTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (mSignalInspectorUpdater == null || mLastState == null || mLastState.getStatus() != TunerStatus.ENABLED) {
+                return;
+            }
+
+            final long now = SystemClock.uptimeMillis();
+
+            if (now - mLastSignalSampleUptimeMs >= SIGNAL_INSPECTOR_TICK_MS) {
+                final int rmssi = mLastState.getRmssi();
+                final int sinr = mLastState.getSinr();
+
+                if (rmssi != RadioState.RMSSI_UNKNOWN || sinr != RadioState.SINR_UNKNOWN) {
+                    mLastSignalSampleUptimeMs = now;
+                    mSignalHistory.record(
+                            mLastState.getFrequency(),
+                            rmssi,
+                            sinr,
+                            mLastState.isStereo(),
+                            now
+                    );
+                    mSignalInspectorUpdater.run();
+                }
+            }
+
+            mUiHandler.postDelayed(this, SIGNAL_INSPECTOR_TICK_MS);
         }
     };
 
@@ -262,6 +301,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
     @Override
     protected void onStop() {
+        dismissSignalInspector();
+
         if (mSearchActive) {
             cancelActiveSearch();
         }
@@ -297,6 +338,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             animator.cancel();
         }
         mPillAnimators.clear();
+        dismissSignalInspector();
         if (mFrequencyInfo != null) {
             mFrequencyInfo.release();
         }
@@ -382,7 +424,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 R.id.btn_record,
                 R.id.btn_audio_output,
                 R.id.btn_settings_menu,
-                R.id.af_badge_card
+                R.id.af_badge_card,
+                R.id.signal_strength
         };
 
         for (final int id : ids) {
@@ -438,6 +481,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             showSettingsPopupMenu(view);
         } else if (id == R.id.af_badge_card) {
             showAfFrequenciesDialog();
+        } else if (id == R.id.signal_strength) {
+            showSignalInspectorBottomSheet();
         }
     }
 
@@ -540,6 +585,187 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         });
 
         sheet.show();
+    }
+
+    private void showSignalInspectorBottomSheet() {
+        if (mLastState == null || mLastState.getStatus() != TunerStatus.ENABLED) {
+            return;
+        }
+
+        if (mSignalInspectorSheet != null && mSignalInspectorSheet.isShowing()) {
+            return;
+        }
+
+        final BottomSheetDialog sheet = new BottomSheetDialog(this);
+        BottomSheetUtils.configureModalSheet(sheet);
+        final View content = getLayoutInflater().inflate(R.layout.bottom_sheet_signal_inspector, null);
+        sheet.setContentView(content);
+
+        final TextView freqView = content.findViewById(R.id.signal_inspector_frequency);
+        final MaterialCardView stereoCard = content.findViewById(R.id.signal_inspector_stereo_card);
+        final TextView stereoLabel = content.findViewById(R.id.signal_inspector_stereo_label);
+        final View sinrCard = content.findViewById(R.id.signal_inspector_sinr_card);
+        final View sinrDot = content.findViewById(R.id.signal_inspector_sinr_dot);
+        final TextView sinrValue = content.findViewById(R.id.signal_inspector_sinr_value);
+        final TextView sinrRange = content.findViewById(R.id.signal_inspector_sinr_range);
+        final SignalGraphView sinrGraph = content.findViewById(R.id.signal_inspector_sinr_graph);
+        final View rssiCard = content.findViewById(R.id.signal_inspector_rssi_card);
+        final View rssiDot = content.findViewById(R.id.signal_inspector_rssi_dot);
+        final TextView rssiValue = content.findViewById(R.id.signal_inspector_rssi_value);
+        final TextView rssiRange = content.findViewById(R.id.signal_inspector_rssi_range);
+        final SignalGraphView rssiGraph = content.findViewById(R.id.signal_inspector_rssi_graph);
+
+        final int primaryColor = MaterialColors.getColor(
+                content,
+                androidx.appcompat.R.attr.colorPrimary,
+                ContextCompat.getColor(this, R.color.rfm_md_primary)
+        );
+        final int tertiaryColor = MaterialColors.getColor(
+                content,
+                com.google.android.material.R.attr.colorTertiary,
+                ContextCompat.getColor(this, R.color.rfm_md_tertiary)
+        );
+
+        final TunerDriver inspectorDriver = TunerDriverDetector.getTunerDriver(this);
+        final boolean highlightStereo = !inspectorDriver.hasKnownCapabilities() || inspectorDriver.supportsStereoDetection();
+
+        sinrDot.setBackgroundTintList(ColorStateList.valueOf(primaryColor));
+        sinrGraph.setMetric(SignalGraphView.Metric.SINR, primaryColor);
+        sinrGraph.setHighlightStereo(highlightStereo);
+        rssiGraph.setHighlightStereo(highlightStereo);
+
+        final Runnable updater = () -> {
+            final RadioState state = mLastState;
+
+            if (state == null || state.getStatus() != TunerStatus.ENABLED) {
+                return;
+            }
+
+            final int spacingPref = mStorage.getSpacing();
+            final int precision = spacingPref == BandUtils.SPACING_50kHz ? 2 : 1;
+            freqView.setText(Utils.getMHz(state.getFrequency(), precision).trim() + " " + getString(R.string.mhz_unit));
+
+            if (highlightStereo) {
+                final boolean isStereo = state.isStereo();
+                stereoCard.setVisibility(View.VISIBLE);
+                stereoLabel.setText(isStereo ? R.string.stereo_mode_label : R.string.mono_mode_label);
+                stereoCard.setCardBackgroundColor(MaterialColors.getColor(
+                        stereoCard,
+                        isStereo ? com.google.android.material.R.attr.colorSecondaryContainer : com.google.android.material.R.attr.colorSurfaceContainerHigh,
+                        ContextCompat.getColor(this, R.color.rfm_md_secondary_container)
+                ));
+                stereoCard.setStrokeColor(MaterialColors.getColor(
+                        stereoCard,
+                        isStereo ? com.google.android.material.R.attr.colorSecondary : com.google.android.material.R.attr.colorOutlineVariant,
+                        ContextCompat.getColor(this, R.color.rfm_md_secondary)
+                ));
+                stereoLabel.setTextColor(MaterialColors.getColor(
+                        stereoLabel,
+                        isStereo ? com.google.android.material.R.attr.colorOnSecondaryContainer : com.google.android.material.R.attr.colorOnSurfaceVariant,
+                        ContextCompat.getColor(this, R.color.rfm_md_on_secondary_container)
+                ));
+            } else {
+                stereoCard.setVisibility(View.GONE);
+            }
+
+            final int rmssi = state.getRmssi();
+            final int sinr = state.getSinr();
+            final boolean hasSinr = sinr != RadioState.SINR_UNKNOWN || mSignalHistory.getMinSinr() != RadioState.SINR_UNKNOWN;
+            final boolean hasRmssi = rmssi != RadioState.RMSSI_UNKNOWN || mSignalHistory.getMinRmssi() != RadioState.RMSSI_UNKNOWN;
+
+            final boolean showSinrCard = hasSinr || !hasRmssi;
+            final boolean showRssiCard = hasRmssi;
+
+            sinrCard.setVisibility(showSinrCard ? View.VISIBLE : View.GONE);
+            rssiCard.setVisibility(showRssiCard ? View.VISIBLE : View.GONE);
+
+            final int rssiAccent = showSinrCard ? tertiaryColor : primaryColor;
+            rssiDot.setBackgroundTintList(ColorStateList.valueOf(rssiAccent));
+            rssiGraph.setMetric(SignalGraphView.Metric.RMSSI, rssiAccent);
+
+            final List<SignalHistoryBuffer.Sample> samples = mSignalHistory.snapshot();
+
+            if (showSinrCard) {
+                if (sinr != RadioState.SINR_UNKNOWN) {
+                    sinrValue.setText(getString(R.string.signal_inspector_unit_db, sinr));
+                } else {
+                    sinrValue.setText(R.string.rds_placeholder);
+                }
+
+                final int minSinr = mSignalHistory.getMinSinr();
+                final int maxSinr = mSignalHistory.getMaxSinr();
+
+                if (minSinr != RadioState.SINR_UNKNOWN && maxSinr != RadioState.SINR_UNKNOWN) {
+                    sinrRange.setText(getString(R.string.signal_inspector_range, minSinr, maxSinr));
+                    sinrRange.setVisibility(View.VISIBLE);
+                } else {
+                    sinrRange.setVisibility(View.INVISIBLE);
+                }
+
+                sinrGraph.setSamples(samples);
+            }
+
+            if (showRssiCard) {
+                if (rmssi != RadioState.RMSSI_UNKNOWN) {
+                    rssiValue.setText(getString(R.string.signal_inspector_unit_dbm, rmssi));
+                } else {
+                    rssiValue.setText(R.string.rds_placeholder);
+                }
+
+                final int minRmssi = mSignalHistory.getMinRmssi();
+                final int maxRmssi = mSignalHistory.getMaxRmssi();
+
+                if (minRmssi != RadioState.RMSSI_UNKNOWN && maxRmssi != RadioState.RMSSI_UNKNOWN) {
+                    rssiRange.setText(getString(R.string.signal_inspector_range, minRmssi, maxRmssi));
+                    rssiRange.setVisibility(View.VISIBLE);
+                } else {
+                    rssiRange.setVisibility(View.INVISIBLE);
+                }
+
+                rssiGraph.setSamples(samples);
+            }
+        };
+
+        mSignalInspectorSheet = sheet;
+        mSignalInspectorUpdater = updater;
+        sheet.setOnDismissListener(d -> {
+            mSignalInspectorSheet = null;
+            mSignalInspectorUpdater = null;
+            mUiHandler.removeCallbacks(mSignalInspectorTicker);
+            setExtendedSignalInfo(false);
+        });
+
+        setExtendedSignalInfo(true);
+        updater.run();
+        mUiHandler.removeCallbacks(mSignalInspectorTicker);
+        mUiHandler.postDelayed(mSignalInspectorTicker, SIGNAL_INSPECTOR_TICK_MS);
+        sheet.show();
+    }
+
+    private void setExtendedSignalInfo(final boolean enabled) {
+        if (mExtendedSignalInfo == enabled) {
+            return;
+        }
+
+        mExtendedSignalInfo = enabled;
+
+        if (mRadioClient != null) {
+            mRadioClient.setExtendedSignalInfo(enabled);
+        }
+    }
+
+    private void dismissSignalInspector() {
+        mSignalInspectorUpdater = null;
+        mUiHandler.removeCallbacks(mSignalInspectorTicker);
+        setExtendedSignalInfo(false);
+
+        if (mSignalInspectorSheet != null) {
+            if (mSignalInspectorSheet.isShowing()) {
+                mSignalInspectorSheet.dismiss();
+            }
+
+            mSignalInspectorSheet = null;
+        }
     }
 
     private void styleAudioOutputOption(
@@ -918,13 +1144,27 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         mLastState = state;
         final boolean isInitial = (mode & RadioState.SET_INITIAL) != 0;
 
+        if ((mode & RadioState.SET_FREQUENCY) != 0 && state.getFrequency() != mSignalHistory.getFrequencyKhz()) {
+            mSignalHistory.clear();
+        }
+
         if ((mode & (RadioState.SET_RMSSI | RadioState.SET_SINR)) != 0) {
             final boolean available = (
                     state.getRmssi() != RadioState.RMSSI_UNKNOWN ||
                     state.getSinr() != RadioState.SINR_UNKNOWN
             );
+
             if (available) {
+                final long now = SystemClock.uptimeMillis();
+                mLastSignalSampleUptimeMs = now;
                 mSignalStrength.setMetrics(state.getRmssi(), state.getSinr());
+                mSignalHistory.record(
+                        state.getFrequency(),
+                        state.getRmssi(),
+                        state.getSinr(),
+                        state.isStereo(),
+                        now
+                );
             } else {
                 mSignalStrength.clear();
             }
@@ -1007,6 +1247,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         if ((mode & RadioState.SET_RECORDING) != 0 || isInitial) {
             updateRecordingUi(state);
+        }
+
+        if (mSignalInspectorUpdater != null) {
+            mSignalInspectorUpdater.run();
         }
     }
 
@@ -1183,6 +1427,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
         switch (status) {
             case IDLE: {
+                mSignalHistory.clear();
+                dismissSignalInspector();
                 setEnabledUi(false);
                 mFrequencyInfo.clearMetadata();
                 mFrequencyInfo.showStatus(R.string.status_tuner_stopped);

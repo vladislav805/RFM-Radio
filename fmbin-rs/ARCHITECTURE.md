@@ -617,15 +617,16 @@ If an older request is still pending, the immediate refresh is skipped and the
 normal pending-request guard prevents overlap.
 
 Qualcomm drivers also expose SINR through `kV4l2CtrlIrisSinr`
-(`V4L2_PRIVATE_BASE + 0x2c`). Both backends attempt SINR first and fall
-back to RMSSI if SINR is unsupported or fails (`HeliumMetricRequestResult::kUnsupported`
-or V4L2 control failure). Busy, scan-active, or settle-window skipped requests
-do not change capability or emit metric clears. Whenever the active metric
-changes in either direction (SINR to RMSSI fallback, including synchronous HAL
-rejection, or RMSSI to SINR recovery), the inactive metric is explicitly cleared
-via `MetricPatch::Clear` (`"sinr": null` / `"rmssi": null`). Repeated or
-already-absent metric clears are deduplicated at JSON serialization time in
-`protocol/json.rs`, where cleared fields normalize back to `MetricPatch::Absent`.
+(`V4L2_PRIVATE_BASE + 0x2c`) and HCI `GET_STATION_PARAM` / `TUNE_STATUS`.
+Qualcomm HCI publishes both SINR and RMSSI from the single HCI response packet
+(zero extra commands); Qualcomm V4L2 polls SINR alone (one ioctl) during normal
+2 s polling and adds the RMSSI ioctl only while `extended_signal_info 1` is
+active (350 ms live polling while the Signal Inspector sheet is open), falling
+back cleanly to RMSSI-only (with `MetricPatch::Clear` / `"sinr": null`) if SINR
+is unsupported or fails. Busy, scan-active, or settle-window skipped requests do
+not change capability or emit metric clears. Repeated or already-absent metric
+clears are deduplicated at JSON serialization time in `protocol/json.rs`, where
+cleared fields normalize back to `MetricPatch::Absent`.
 
 ### HAL RDS and Audio
 

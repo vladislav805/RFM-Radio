@@ -64,6 +64,7 @@ fmbin-rs/
 - `set_soft_mute <0|1>`
 - `set_notch_filter <0|1|2>`
 - `set_signal_threshold <very_weak|weak|strong|very_strong>`
+- `extended_signal_info <0|1>`
 - `set_volume <0..15>`
 - `set_force_use <usage> <config>`
 - `set_antenna <value>`

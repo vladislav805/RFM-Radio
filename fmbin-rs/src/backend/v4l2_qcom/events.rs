@@ -496,11 +496,7 @@ impl QcomCore {
                         }
 
                         if !self.command_search_busy() {
-                            if self.variant == QcomVariant::Rtc6226 {
-                                let _ = self.command_publish_rmssi();
-                            } else {
-                                let _ = self.command_publish_sinr() || self.command_publish_rmssi();
-                            }
+                            let _ = self.command_publish_metrics();
                         }
                     }
                     TAVARUA_EVT_SEEK_COMPLETE => {

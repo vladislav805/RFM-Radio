@@ -135,6 +135,7 @@ pub(crate) struct QcomCore {
     pub(crate) event_thread_running: AtomicBool,
     pub(crate) metric_resume_at_ms: AtomicU64,
     pub(crate) sinr_supported: AtomicBool,
+    pub(crate) extended_signal_info: AtomicBool,
     pub(crate) firmware_bootstrap_failed: AtomicBool,
     pub(crate) direct_v4l2_transport: AtomicBool,
 
@@ -175,6 +176,7 @@ impl QcomCore {
             event_thread_running: AtomicBool::new(false),
             metric_resume_at_ms: AtomicU64::new(0),
             sinr_supported: AtomicBool::new(true),
+            extended_signal_info: AtomicBool::new(false),
             firmware_bootstrap_failed: AtomicBool::new(false),
             direct_v4l2_transport: AtomicBool::new(false),
             rtc6226_reported_stereo: AtomicI32::new(-1),
@@ -1063,28 +1065,53 @@ impl QcomCore {
         true
     }
 
-    pub(crate) fn command_publish_sinr(&self) -> bool {
-        let Some(sinr) = self.receiver_get_sinr() else {
-            return false;
+    pub(crate) fn command_publish_metrics(&self) -> bool {
+        let mut sinr_opt = None;
+        let mut cleared_sinr_on_fallback = false;
+        let extended = self.extended_signal_info.load(Ordering::Acquire);
+
+        if self.variant != QcomVariant::Rtc6226 && self.sinr_supported.load(Ordering::Acquire) {
+            if let Some(sinr) = self.receiver_get_sinr() {
+                sinr_opt = Some(sinr);
+            } else {
+                log_msg!(
+                    self.log,
+                    "legacy",
+                    "SINR not supported via V4L2, falling back to RMSSI"
+                );
+                self.sinr_supported.store(false, Ordering::Release);
+                cleared_sinr_on_fallback = true;
+            }
+        }
+
+        // In normal background mode, avoid a second V4L2 ioctl when SINR already succeeded.
+        let need_rmssi = extended || sinr_opt.is_none();
+        let rmssi_opt = if need_rmssi {
+            self.receiver_get_rmssi()
+        } else {
+            None
         };
 
-        log_msg!(self.log, "metric", "sinr={sinr}");
-        let mut patch = RadioStatePatch::empty();
-        patch.sinr = MetricPatch::Value(sinr);
-        patch.rmssi = MetricPatch::Clear;
-        self.sink.send_radio_state_patch(&patch);
-        true
-    }
+        if sinr_opt.is_none() && rmssi_opt.is_none() {
+            if cleared_sinr_on_fallback {
+                let mut patch = RadioStatePatch::empty();
+                patch.sinr = MetricPatch::Clear;
+                self.sink.send_radio_state_patch(&patch);
+            }
 
-    pub(crate) fn command_publish_rmssi(&self) -> bool {
-        let Some(rmssi) = self.receiver_get_rmssi() else {
             return false;
-        };
+        }
 
-        log_msg!(self.log, "metric", "rmssi={rmssi}");
+        log_msg!(self.log, "metric", "sinr={sinr_opt:?} rmssi={rmssi_opt:?}");
         let mut patch = RadioStatePatch::empty();
-        patch.rmssi = MetricPatch::Value(rmssi);
-        patch.sinr = MetricPatch::Clear;
+        patch.sinr = match sinr_opt {
+            Some(v) => MetricPatch::Value(v),
+            None => MetricPatch::Clear,
+        };
+        patch.rmssi = match rmssi_opt {
+            Some(v) => MetricPatch::Value(v),
+            None => MetricPatch::Clear,
+        };
         self.sink.send_radio_state_patch(&patch);
         true
     }
@@ -1340,12 +1367,7 @@ impl Backend for V4l2QcomBackend {
 
             if completed {
                 self.core.sink.send_native_event("seek_done");
-
-                if self.core.variant == QcomVariant::Rtc6226 {
-                    let _ = self.core.command_publish_rmssi();
-                } else {
-                    let _ = self.core.command_publish_sinr() || self.core.command_publish_rmssi();
-                }
+                let _ = self.core.command_publish_metrics();
             }
 
             return if started { Ok(()) } else { Err(ERR_FAILED) };
@@ -1634,42 +1656,18 @@ impl Backend for V4l2QcomBackend {
         Ok(())
     }
 
+    fn set_extended_signal_info(&self, enabled: bool) {
+        self.core
+            .extended_signal_info
+            .store(enabled, Ordering::Release);
+    }
+
     fn request_signal_metric(&self) -> bool {
         if !self.core.can_request_signal_metric() {
             return false;
         }
 
-        if self.core.variant == QcomVariant::Rtc6226 {
-            return self.core.command_publish_rmssi();
-        }
-
-        let mut cleared_sinr_on_fallback = false;
-
-        if self.core.sinr_supported.load(Ordering::Acquire) {
-            if self.core.command_publish_sinr() {
-                return true;
-            }
-
-            log_msg!(
-                self.core.log,
-                "legacy",
-                "SINR not supported via V4L2, falling back to RMSSI"
-            );
-            self.core.sinr_supported.store(false, Ordering::Release);
-            cleared_sinr_on_fallback = true;
-        }
-
-        if self.core.command_publish_rmssi() {
-            return true;
-        }
-
-        if cleared_sinr_on_fallback {
-            let mut patch = RadioStatePatch::empty();
-            patch.sinr = MetricPatch::Clear;
-            self.core.sink.send_radio_state_patch(&patch);
-        }
-
-        false
+        self.core.command_publish_metrics()
     }
 
     fn shutdown(&self) {

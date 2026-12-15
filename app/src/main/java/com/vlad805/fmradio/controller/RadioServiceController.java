@@ -27,6 +27,8 @@ public interface RadioServiceController {
 
     void setPowerMode(@NonNull PowerMode mode);
 
+    void setExtendedSignalInfo(boolean enabled);
+
     void toggleSpeaker();
 
     void startRecord();

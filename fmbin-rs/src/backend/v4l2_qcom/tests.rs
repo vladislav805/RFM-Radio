@@ -290,8 +290,11 @@ fn direct_enable_preserves_rds_before_band_and_switches_sinr_to_rmssi() {
     );
     assert_eq!(ctrls.last(), Some(&(v4l2::V4L2_CID_AUDIO_MUTE, 0)));
 
-    // Metric polling: SINR first, then fallback to RMSSI clearing SINR.
+    // Metric polling: normal mode polls SINR only (1 ioctl); extended mode polls SINR + RMSSI;
+    // when SINR becomes unsupported, falls back to RMSSI and clears SINR.
     backend.clear_metric_settle_for_test();
+    assert!(backend.request_signal_metric());
+    backend.set_extended_signal_info(true);
     assert!(backend.request_signal_metric());
     *dev.sinr_value.lock().unwrap() = None;
     assert!(backend.request_signal_metric());
@@ -302,7 +305,11 @@ fn direct_enable_preserves_rds_before_band_and_switches_sinr_to_rmssi() {
         "lines={lines:?}"
     );
     assert!(
-        lines.contains(&r#"{"type":"state","rmssi":-72,"sinr":null}"#.to_owned()),
+        lines.contains(&r#"{"type":"state","rmssi":-72}"#.to_owned()),
+        "lines={lines:?}"
+    );
+    assert!(
+        lines.contains(&r#"{"type":"state","sinr":null}"#.to_owned()),
         "lines={lines:?}"
     );
 

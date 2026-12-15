@@ -342,6 +342,10 @@ public final class NativeTunerController {
         sendCommand(new Request("power_mode " + mode));
     }
 
+    public void setExtendedSignalInfo(final boolean enabled) {
+        sendCommand(new Request("extended_signal_info " + (enabled ? "1" : "0")));
+    }
+
     public void setAutoAf(final boolean enabled) {
         sendCommand(new Request("auto_af " + (enabled ? "1" : "0")));
     }

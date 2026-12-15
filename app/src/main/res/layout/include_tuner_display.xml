@@ -71,7 +71,10 @@
             android:id="@+id/signal_strength"
             android:layout_width="28dp"
             android:layout_height="28dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
             android:contentDescription="@string/signal_strength_indicator"
+            android:focusable="true"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 

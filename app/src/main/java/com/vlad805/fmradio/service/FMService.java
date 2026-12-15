@@ -414,6 +414,13 @@ public class FMService extends Service implements RadioServiceController, FMEven
     }
 
     @Override
+    public void setExtendedSignalInfo(final boolean enabled) {
+        if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
+            mTunerDriver.setExtendedSignalInfo(enabled);
+        }
+    }
+
+    @Override
     public void toggleSpeaker() {
         if (mAudioService == null || mState.getStatus() != TunerStatus.ENABLED) {
             return;

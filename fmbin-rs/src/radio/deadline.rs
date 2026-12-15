@@ -22,6 +22,21 @@ impl<F: Fn() -> u64> PeriodicDeadline<F> {
         }
     }
 
+    pub fn interval_ms(&self) -> u64 {
+        self.interval_ms
+    }
+
+    pub fn set_interval_ms(&mut self, interval_ms: u64) {
+        let shortened = interval_ms < self.interval_ms;
+        self.interval_ms = interval_ms;
+
+        if shortened {
+            self.next_ms = (self.clock)();
+        } else {
+            self.restart();
+        }
+    }
+
     pub fn remaining_ms(&self) -> i32 {
         let now_ms = (self.clock)();
 

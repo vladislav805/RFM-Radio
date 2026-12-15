@@ -384,3 +384,25 @@ fn json_envelopes_state_dedup_and_rt_plus() {
     assert_eq!(v["rds"]["rt_plus"]["ITEM.TITLE"], "");
     assert_eq!(v["rds"]["rt_plus"]["ITEM.ARTIST"], "");
 }
+
+#[test]
+fn periodic_deadline_shortening_triggers_immediately_and_lengthening_restarts() {
+    let now = Cell::new(1000_u64);
+    let mut deadline = PeriodicDeadline::new(2000, || now.get());
+    assert_eq!(deadline.interval_ms(), 2000);
+    assert_eq!(deadline.remaining_ms(), 2000);
+    assert!(!deadline.is_due());
+
+    now.set(1200);
+    deadline.set_interval_ms(350);
+    assert_eq!(deadline.interval_ms(), 350);
+    assert!(deadline.is_due());
+
+    deadline.restart();
+    assert_eq!(deadline.remaining_ms(), 350);
+
+    deadline.set_interval_ms(2000);
+    assert_eq!(deadline.interval_ms(), 2000);
+    assert!(!deadline.is_due());
+    assert_eq!(deadline.remaining_ms(), 2000);
+}

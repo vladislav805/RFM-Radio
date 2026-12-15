@@ -151,11 +151,15 @@ Events:
 
 ## Signal Metrics Polling
 
-`run_stdio_loop` polls `request_signal_metric()` every 2 s in the main command
-thread via `poll(stdin, deadline.remaining_ms())` (serializing polls with all
-commands and avoiding extra threads/locks). Backends try SINR first and fall
-back to RMSSI on unsupported/error, emitting `MetricPatch::Clear` (`null`) for
-the inactive metric. Qualcomm V4L2 waits 750 ms (`METRIC_SETTLE_MS`) after
+`run_stdio_loop` polls `request_signal_metric()` every 2 s by default, or every
+350 ms when `extended_signal_info 1` is active (while the Signal Inspector sheet
+is open), in the main command thread via `poll(stdin, deadline.remaining_ms())`
+(serializing polls with all commands and avoiding extra threads/locks). Qualcomm
+HCI publishes both SINR and RMSSI from the same HCI packet (zero extra I/O);
+Qualcomm V4L2 polls SINR only (1 ioctl) in normal mode and adds RMSSI when
+`extended_signal_info 1` is active (falling back to RMSSI with
+`MetricPatch::Clear` when SINR is unsupported; RTC6226 publishes RMSSI only);
+Exynos publishes both. Qualcomm V4L2 waits 750 ms (`METRIC_SETTLE_MS`) after
 tune/jump before sampling.
 
 ## Build & Test

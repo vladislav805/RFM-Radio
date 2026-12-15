@@ -1,5 +1,5 @@
 use super::*;
-use crate::protocol::state::{MetricPatch, RadioStatePatch, RecordingEventSink};
+use crate::protocol::state::RecordingEventSink;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
@@ -327,14 +327,8 @@ fn shutdown_times_out_when_disable_complete_never_arrives() {
 }
 
 #[test]
-fn request_signal_metric_publishes_sinr_and_clears_rmssi() {
+fn request_signal_metric_publishes_sinr_and_rmssi() {
     let (backend, transport, sink) = make_enabled_hci();
-
-    // Seed an active rmssi value so JSON emits "rmssi":null when SINR takes over.
-    let mut seed = RadioStatePatch::empty();
-    seed.rmssi = MetricPatch::Value(-85);
-    sink.send_radio_state_patch(&seed);
-    let _ = sink.take_lines();
 
     assert!(backend.request_signal_metric());
     // In-flight metric request suppresses duplicates.
@@ -360,7 +354,7 @@ fn request_signal_metric_publishes_sinr_and_clears_rmssi() {
 
     let output = sink.take_lines().join("\n");
     assert!(output.contains(r#""sinr":17"#), "output={output}");
-    assert!(output.contains(r#""rmssi":null"#), "output={output}");
+    assert!(output.contains(r#""rmssi":-79"#), "output={output}");
 }
 
 #[test]

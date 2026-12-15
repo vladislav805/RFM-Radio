@@ -344,7 +344,9 @@ fn fmbin_subprocess_probe_and_stdio_protocol() {
 
     writeln!(stdin, "bad frame without tab").unwrap();
     writeln!(stdin, "1\tunknown_cmd").unwrap();
-    writeln!(stdin, "2\texit").unwrap();
+    writeln!(stdin, "2\textended_signal_info 1").unwrap();
+    writeln!(stdin, "3\textended_signal_info 2").unwrap();
+    writeln!(stdin, "4\texit").unwrap();
     stdin.flush().unwrap();
 
     let mut line1 = String::new();
@@ -361,6 +363,22 @@ fn fmbin_subprocess_probe_and_stdio_protocol() {
     assert_eq!(
         resp2,
         serde_json::json!({"type": "response", "id": 2, "ok": true, "data": "ok"})
+    );
+
+    let mut line3 = String::new();
+    reader.read_line(&mut line3).unwrap();
+    let resp3: serde_json::Value = serde_json::from_str(&line3).unwrap();
+    assert_eq!(
+        resp3,
+        serde_json::json!({"type": "response", "id": 3, "ok": false, "data": "ERR_IVD_CFG"})
+    );
+
+    let mut line4 = String::new();
+    reader.read_line(&mut line4).unwrap();
+    let resp4: serde_json::Value = serde_json::from_str(&line4).unwrap();
+    assert_eq!(
+        resp4,
+        serde_json::json!({"type": "response", "id": 4, "ok": true, "data": "ok"})
     );
 
     let status = child.wait().unwrap();

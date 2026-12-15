@@ -369,4 +369,13 @@
     <string name="onboarding_action_skip">Pomiń</string>
     <string name="onboarding_action_finish">Rozpocznij</string>
     <string name="copied_to_clipboard">Skopiowano</string>
+    <string name="signal_inspector_title">Sygnał</string>
+    <string name="signal_inspector_sinr">SINR</string>
+    <string name="signal_inspector_rssi">RMSSI</string>
+    <string name="signal_inspector_unit_db">%1$d dB</string>
+    <string name="signal_inspector_unit_dbm">%1$d dBm</string>
+    <string name="signal_inspector_range">min %1$d · maks %2$d</string>
+    <string name="signal_inspector_waiting">Zbieranie danych sygnału…</string>
+    <string name="signal_inspector_time_sec_unit">s</string>
+    <string name="signal_inspector_time_min_unit">m</string>
 </resources>

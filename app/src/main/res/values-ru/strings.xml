@@ -369,4 +369,13 @@
     <string name="onboarding_action_skip">Пропустить</string>
     <string name="onboarding_action_finish">Начать работу</string>
     <string name="copied_to_clipboard">Скопировано</string>
+    <string name="signal_inspector_title">Сигнал</string>
+    <string name="signal_inspector_sinr">SINR</string>
+    <string name="signal_inspector_rssi">RMSSI</string>
+    <string name="signal_inspector_unit_db">%1$d дБ</string>
+    <string name="signal_inspector_unit_dbm">%1$d дБм</string>
+    <string name="signal_inspector_range">мин %1$d · макс %2$d</string>
+    <string name="signal_inspector_waiting">Сбор данных сигнала…</string>
+    <string name="signal_inspector_time_sec_unit">с</string>
+    <string name="signal_inspector_time_min_unit">м</string>
 </resources>

@@ -240,6 +240,11 @@ public class RadioClientTest {
         }
 
         @Override
+        public void setExtendedSignalInfo(final boolean enabled) {
+            commands.add("setExtendedSignalInfo:" + enabled);
+        }
+
+        @Override
         public void toggleSpeaker() {
             commands.add("toggleSpeaker");
         }

@@ -532,8 +532,13 @@ Storage: JSON files in `getExternalFilesDir()/favorites/<name>.json`
   selection and add-current-station requests via `OnStationActionListener` to
   `MainActivity`), `SignalStrength.levelForRmssi` (thresholds −105/−91/−81/−71/−61 →
   five bars). `MainActivity` animates `MONO/STEREO`, `AF`, and `REC` Material pills
-  via `applyPillStyle` (`ChangeBounds` + color interpolation) and presents audio
-  output switching via a Material 3 `BottomSheetDialog` (`bottom_sheet_audio_output`).
+  via `applyPillStyle` (`ChangeBounds` + color interpolation), presents audio
+  output switching via a Material 3 `BottomSheetDialog` (`bottom_sheet_audio_output`),
+  and records recent per-frequency signal samples in `SignalHistoryBuffer` (80
+  samples) for the live stacked SINR/RMSSI `SignalGraphView` inspector bottom sheet
+  opened by tapping the signal strength bars (`bottom_sheet_signal_inspector`),
+  toggling native `extended_signal_info` (350 ms polling + dual SINR/RMSSI on
+  Qualcomm V4L2) while open and restoring normal 2000 ms polling on dismiss.
 
 ## Settings
 

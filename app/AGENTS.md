@@ -21,7 +21,7 @@ Debug application id: `com.vlad805.fmradio.dev`.
 | `service/fm/implementation/` | `NativeTunerController`, `TunerCommandFormat` |
 | `service/recording/` | `PcmFormat`, `RecordingListener`, `RecordingResult`, WAV/MP3/Opus recording, RDS snapshots, storage |
 | `fragments/` | `PreferencesFragment` — declarative `res/xml/preferences.xml` + backend capability gating |
-| `view/` | `RadioUIView`, `RollingFrequencyView`, `FrequencyDialView`, `WaveformView`, `FavoritesView`, `SignalStrength`, adapters |
+| `view/` | `RadioUIView`, `RollingFrequencyView`, `FrequencyDialView`, `SignalGraphView`, `SignalHistoryBuffer`, `WaveformView`, `FavoritesView`, `SignalStrength`, adapters |
 | `models/`, `helper/`, `enums/`, `preferences/` | JSON models, utilities, `TunerDriver` enum (with backend capability flags), `BandUtils` |
 
 `service/streaming/` is an empty leftover. `app/src/main/cpp/` builds the JNI recording encoders `libmp3encoder.so` (LAME) and `libopusencoder.so` (libopus and libopusenc).
@@ -270,7 +270,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `RecordingMetadataIOTest`, `RecordingStorageTest`, `NativeTunerProbeTest`,
   `ByteRingBufferTest`, `DiagnosticLogCollectorTest`, `RecordSchemaHelperTest`,
   `FMServiceAutoAfTest`, `RecordingEncodingTest`, `RadioUIViewCtFormatTest`,
-  `RollingFrequencyViewTest`.
+  `RollingFrequencyViewTest`, `SignalHistoryBufferTest`.
 - Remaining leftovers: `service/streaming/` (empty).
 
 ## Critical Android Bridge Traps

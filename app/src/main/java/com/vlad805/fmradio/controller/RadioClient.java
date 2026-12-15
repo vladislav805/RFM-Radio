@@ -171,6 +171,10 @@ public final class RadioClient {
         executeOrEnqueue(controller -> controller.setPowerMode(mode));
     }
 
+    public void setExtendedSignalInfo(final boolean enabled) {
+        executeOrEnqueue(controller -> controller.setExtendedSignalInfo(enabled));
+    }
+
     public void toggleSpeaker() {
         executeOrEnqueue(RadioServiceController::toggleSpeaker);
     }

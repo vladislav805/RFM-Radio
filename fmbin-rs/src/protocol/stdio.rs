@@ -7,7 +7,6 @@ use crate::protocol::state::{EventSink, RadioStateCache, RadioStatePatch, Respon
 use crate::radio::deadline::{PeriodicDeadline, monotonic_ms};
 use crate::sys::signal;
 
-const RMSSI_POLL_INTERVAL_MS: u64 = 2000;
 const MAX_PENDING_INPUT_BYTES: usize = 4096;
 
 fn stdio_log(scope: &str, incoming: bool, msg: std::fmt::Arguments<'_>) {
@@ -82,15 +81,17 @@ impl EventSink for StdioEventSink {
     }
 }
 
-pub fn run_stdio_loop<FReq, FPoll>(
+pub fn run_stdio_loop<FReq, FPoll, FInterval>(
     sink: &StdioEventSink,
     backend_name: &str,
     mut handle_request: FReq,
     mut poll_signal_metric: FPoll,
+    mut poll_interval_ms: FInterval,
 ) -> Result<(), i32>
 where
     FReq: FnMut(&str) -> Response,
     FPoll: FnMut(),
+    FInterval: FnMut() -> u64,
 {
     signal::configure_process_lifecycle();
 
@@ -102,11 +103,17 @@ where
         return Err(-2);
     }
 
-    let mut rmssi_deadline = PeriodicDeadline::new(RMSSI_POLL_INTERVAL_MS, monotonic_ms);
+    let mut rmssi_deadline = PeriodicDeadline::new(poll_interval_ms().max(1), monotonic_ms);
     let mut pending_input = Vec::<u8>::with_capacity(512);
     let mut read_buf = [0u8; 512];
 
     while !signal::stop_requested() {
+        let desired_interval = poll_interval_ms();
+
+        if desired_interval != rmssi_deadline.interval_ms() {
+            rmssi_deadline.set_interval_ms(desired_interval);
+        }
+
         let mut pfd = libc::pollfd {
             fd: libc::STDIN_FILENO,
             events: libc::POLLIN,
@@ -213,6 +220,12 @@ where
             if should_stop {
                 signal::request_stop();
                 break;
+            }
+
+            let desired_interval = poll_interval_ms();
+
+            if desired_interval != rmssi_deadline.interval_ms() {
+                rmssi_deadline.set_interval_ms(desired_interval);
             }
 
             if rmssi_deadline.is_due() {

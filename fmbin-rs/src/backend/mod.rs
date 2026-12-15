@@ -54,6 +54,7 @@ pub trait Backend: Send + Sync {
     fn set_notch_filter(&self, mode: i32) -> BackendResult;
     fn set_signal_threshold(&self, threshold: SignalThreshold) -> BackendResult;
     fn set_slimbus(&self, enabled: bool) -> BackendResult;
+    fn set_extended_signal_info(&self, _enabled: bool) {}
     fn request_signal_metric(&self) -> bool;
     fn shutdown(&self);
 }
