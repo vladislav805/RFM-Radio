@@ -17,8 +17,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.transition.ChangeBounds;
+import android.transition.TransitionManager;
 import android.view.Menu;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -121,7 +124,11 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private boolean mRecordTickerRunning = false;
     private ObjectAnimator mRecordPulseAnimator;
     private ValueAnimator mPowerColorAnimator;
+    private final Map<View, ValueAnimator> mPillAnimators = new HashMap<>();
     private Boolean mLastPowerPlaying;
+    private Boolean mLastStereoState;
+    private Integer mLastAfCount;
+    private Boolean mLastRecordingState;
     private boolean mPowerSeeking = false;
     private final Runnable mClearPowerSeeking = () -> {
         if (mPowerSeeking) {
@@ -286,6 +293,11 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             mPowerColorAnimator.cancel();
             mPowerColorAnimator = null;
         }
+
+        for (final ValueAnimator animator : mPillAnimators.values()) {
+            animator.cancel();
+        }
+        mPillAnimators.clear();
         if (mFrequencyInfo != null) {
             mFrequencyInfo.release();
         }
@@ -960,16 +972,22 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         if (mViewStereoMode == null || mViewStereoModeCard == null) {
             return;
         }
+
         final TunerDriver driver = TunerDriverDetector.getTunerDriver(this);
+
         if (driver.hasKnownCapabilities() && !driver.supportsStereoDetection()) {
             mViewStereoModeCard.setVisibility(View.GONE);
             return;
         }
+
         mViewStereoModeCard.setVisibility(View.VISIBLE);
-        mViewStereoMode.setText(isStereo ? R.string.stereo_mode_label : R.string.mono_mode_label);
         mViewStereoMode.setContentDescription(getString(
                 isStereo ? R.string.stereo_mode_active : R.string.mono_mode_active
         ));
+
+        final boolean animate = mLastStereoState != null && mLastStereoState != isStereo;
+        mLastStereoState = isStereo;
+
         final int bgColor = MaterialColors.getColor(
                 mViewStereoModeCard,
                 isStereo ? com.google.android.material.R.attr.colorSecondaryContainer : com.google.android.material.R.attr.colorSurfaceContainerHigh,
@@ -985,21 +1003,31 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 isStereo ? com.google.android.material.R.attr.colorOnSecondaryContainer : com.google.android.material.R.attr.colorOnSurfaceVariant,
                 ContextCompat.getColor(this, R.color.rfm_md_on_secondary_container)
         );
-        mViewStereoModeCard.setCardBackgroundColor(bgColor);
-        mViewStereoModeCard.setStrokeColor(strokeColor);
-        mViewStereoMode.setTextColor(fgColor);
+
+        applyPillStyle(
+                mViewStereoModeCard,
+                mViewStereoMode,
+                getString(isStereo ? R.string.stereo_mode_label : R.string.mono_mode_label),
+                bgColor,
+                strokeColor,
+                fgColor,
+                animate
+        );
     }
 
     private void updateAfUi(final int[] af) {
         if (mAfBadge == null || mAfBadgeCard == null) {
             return;
         }
+
         final int count = af != null ? af.length : 0;
         final boolean hasAf = count > 0;
-        mAfBadge.setText(hasAf
+        final boolean animate = mLastAfCount != null && mLastAfCount != count;
+        mLastAfCount = count;
+
+        final String label = hasAf
                 ? String.format(Locale.US, getString(R.string.rds_af_count), count)
-                : getString(R.string.rds_af_label)
-        );
+                : getString(R.string.rds_af_label);
         final int bgColor = MaterialColors.getColor(
                 mAfBadgeCard,
                 hasAf ? com.google.android.material.R.attr.colorPrimaryContainer : com.google.android.material.R.attr.colorSurfaceContainerHigh,
@@ -1015,9 +1043,85 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 hasAf ? com.google.android.material.R.attr.colorOnPrimaryContainer : com.google.android.material.R.attr.colorOnSurfaceVariant,
                 ContextCompat.getColor(this, hasAf ? R.color.rfm_md_on_primary_container : R.color.text_secondary)
         );
-        mAfBadgeCard.setCardBackgroundColor(bgColor);
-        mAfBadgeCard.setStrokeColor(strokeColor);
-        mAfBadge.setTextColor(fgColor);
+
+        applyPillStyle(mAfBadgeCard, mAfBadge, label, bgColor, strokeColor, fgColor, animate);
+    }
+
+    private void applyPillStyle(
+            @NonNull final MaterialCardView card,
+            @NonNull final TextView labelView,
+            @NonNull final String nextText,
+            final int targetBg,
+            final int targetStroke,
+            final int targetFg,
+            final boolean animate
+    ) {
+        final ValueAnimator prevAnimator = mPillAnimators.remove(card);
+
+        if (prevAnimator != null) {
+            prevAnimator.cancel();
+        }
+
+        if (!animate || !card.isLaidOut()) {
+            labelView.setText(nextText);
+            card.setCardBackgroundColor(targetBg);
+            card.setStrokeColor(targetStroke);
+            labelView.setTextColor(targetFg);
+            return;
+        }
+
+        if (card.getParent() instanceof ViewGroup) {
+            final ChangeBounds bounds = new ChangeBounds();
+            bounds.setDuration(220L);
+            bounds.setInterpolator(new FastOutSlowInInterpolator());
+            bounds.addTarget(card);
+            bounds.addTarget(labelView);
+
+            if (card.getChildCount() > 0) {
+                final View child = card.getChildAt(0);
+                bounds.addTarget(child);
+
+                if (child instanceof ViewGroup) {
+                    final ViewGroup group = (ViewGroup) child;
+
+                    for (int i = 0; i < group.getChildCount(); i++) {
+                        bounds.addTarget(group.getChildAt(i));
+                    }
+                }
+            }
+
+            TransitionManager.beginDelayedTransition((ViewGroup) card.getParent(), bounds);
+        }
+
+        final boolean textChanged = !nextText.contentEquals(labelView.getText());
+        labelView.setText(nextText);
+
+        if (textChanged) {
+            labelView.animate().cancel();
+            labelView.setAlpha(0.35f);
+            labelView.animate()
+                    .alpha(1f)
+                    .setDuration(180L)
+                    .start();
+        }
+
+        final ColorStateList bgList = card.getCardBackgroundColor();
+        final int startBg = bgList != null ? bgList.getDefaultColor() : targetBg;
+        final int startStroke = card.getStrokeColor();
+        final int startFg = labelView.getCurrentTextColor();
+        final ArgbEvaluator evaluator = new ArgbEvaluator();
+
+        final ValueAnimator colorAnim = ValueAnimator.ofFloat(0f, 1f);
+        colorAnim.setDuration(220L);
+        colorAnim.setInterpolator(new FastOutSlowInInterpolator());
+        colorAnim.addUpdateListener(animation -> {
+            final float f = (float) animation.getAnimatedValue();
+            card.setCardBackgroundColor((int) evaluator.evaluate(f, startBg, targetBg));
+            card.setStrokeColor((int) evaluator.evaluate(f, startStroke, targetStroke));
+            labelView.setTextColor((int) evaluator.evaluate(f, startFg, targetFg));
+        });
+        mPillAnimators.put(card, colorAnim);
+        colorAnim.start();
     }
 
     private void handleChangingState(final TunerStatus status) {
@@ -1297,6 +1401,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
 
         final boolean isRecording = state.isRecording();
+        final boolean animate = mLastRecordingState != null && mLastRecordingState != isRecording;
+        mLastRecordingState = isRecording;
+
         final int bgColor = MaterialColors.getColor(
                 mBtnRecord,
                 isRecording ? com.google.android.material.R.attr.colorErrorContainer : com.google.android.material.R.attr.colorSurfaceContainerHigh,
@@ -1312,14 +1419,16 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 isRecording ? com.google.android.material.R.attr.colorOnErrorContainer : com.google.android.material.R.attr.colorOnSurface,
                 ContextCompat.getColor(this, isRecording ? R.color.rfm_md_on_error_container : R.color.text_primary)
         );
-        mBtnRecord.setCardBackgroundColor(bgColor);
-        mBtnRecord.setStrokeColor(strokeColor);
-        mRecordDuration.setTextColor(fgColor);
+
+        final String nextText = isRecording
+                ? getTimeStringBySeconds(Math.max(0L, state.getRecordingDuration()))
+                : getString(R.string.record_badge_idle);
+
+        applyPillStyle(mBtnRecord, mRecordDuration, nextText, bgColor, strokeColor, fgColor, animate);
 
         if (isRecording) {
-            final long durationSec = Math.max(0L, state.getRecordingDuration());
-            mRecordDuration.setText(getTimeStringBySeconds(durationSec));
             startRecordPulseAnimation();
+
             if (!mRecordTickerRunning) {
                 mRecordTickerRunning = true;
                 mUiHandler.post(mRecordTicker);
@@ -1328,7 +1437,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             mUiHandler.removeCallbacks(mRecordTicker);
             mRecordTickerRunning = false;
             stopRecordPulseAnimation();
-            mRecordDuration.setText(R.string.record_badge_idle);
         }
     }
 

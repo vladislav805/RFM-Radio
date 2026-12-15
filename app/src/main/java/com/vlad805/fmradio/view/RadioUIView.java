@@ -8,8 +8,13 @@ import android.graphics.Color;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.transition.ChangeBounds;
+import android.transition.Fade;
+import android.transition.TransitionManager;
+import android.transition.TransitionSet;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.TableLayout;
 import android.widget.TextView;
 
@@ -44,6 +49,7 @@ public final class RadioUIView {
 	private final TextView mRdsPs;
 	private final TextView mRdsRt;
 	private final TextView mRdsPty;
+	private final ViewGroup mRdsMetaRow;
 	private final TextView mRdsTp;
 	private final TextView mRdsTa;
 	private final TextView mRdsMs;
@@ -71,6 +77,7 @@ public final class RadioUIView {
 	private String mLastCtText = "";
 	private RdsCtDisplayMode mCtDisplayMode = RdsCtDisplayMode.TIME_ONLY;
 	private String mLastRtText = "";
+	private String mLastMsText = "";
 	private boolean mShowingEmptyRt = true;
 	private int mLastFrequencyKhz = -1;
 	private ValueAnimator mRtAppendAnimator;
@@ -85,6 +92,7 @@ public final class RadioUIView {
 		mRdsPs = root.findViewById(R.id.frequency_ps);
 		mRdsRt = root.findViewById(R.id.frequency_rt);
 		mRdsPty = root.findViewById(R.id.frequency_pty);
+		mRdsMetaRow = root.findViewById(R.id.frequency_ps_meta_row);
 		mRdsTp = root.findViewById(R.id.frequency_tp);
 		mRdsTa = root.findViewById(R.id.frequency_ta);
 		mRdsMs = root.findViewById(R.id.frequency_ms);
@@ -287,24 +295,7 @@ public final class RadioUIView {
 			final String rawPi,
 			final String rawCountry
 	) {
-		mRdsTp.setVisibility(tp ? View.VISIBLE : View.GONE);
-		if (mRdsTa != null) {
-			mRdsTa.setVisibility(ta ? View.VISIBLE : View.GONE);
-		}
-		if (mRdsMs != null) {
-			final String ms = rawMs != null ? rawMs.trim() : "";
-			if ("music".equals(ms)) {
-				mRdsMs.setText(R.string.rds_ms_music_label);
-				mRdsMs.setContentDescription(getContext().getString(R.string.rds_ms_music_description));
-				mRdsMs.setVisibility(View.VISIBLE);
-			} else if ("speech".equals(ms)) {
-				mRdsMs.setText(R.string.rds_ms_speech_label);
-				mRdsMs.setContentDescription(getContext().getString(R.string.rds_ms_speech_description));
-				mRdsMs.setVisibility(View.VISIBLE);
-			} else {
-				mRdsMs.setVisibility(View.GONE);
-			}
-		}
+		updateRdsMetaBadges(tp, ta, rawMs);
 		final String placeholder = getContext().getString(R.string.rds_placeholder);
 
 		final String ps = rawPs != null ? rawPs.trim() : "";
@@ -402,6 +393,72 @@ public final class RadioUIView {
 		if (!nextPi.equals(mLastPiText)) {
 			mLastPiText = nextPi;
 			setTextSmooth(mRdsPi, nextPi);
+		}
+	}
+
+	private void updateRdsMetaBadges(final boolean tp, final boolean ta, final String rawMs) {
+		final int tpVis = tp ? View.VISIBLE : View.GONE;
+		final int taVis = ta ? View.VISIBLE : View.GONE;
+		final String ms = rawMs != null ? rawMs.trim() : "";
+		final String nextMsText;
+		final String nextMsDesc;
+		final int msVis;
+
+		if ("music".equals(ms)) {
+			nextMsText = getContext().getString(R.string.rds_ms_music_label);
+			nextMsDesc = getContext().getString(R.string.rds_ms_music_description);
+			msVis = View.VISIBLE;
+		} else if ("speech".equals(ms)) {
+			nextMsText = getContext().getString(R.string.rds_ms_speech_label);
+			nextMsDesc = getContext().getString(R.string.rds_ms_speech_description);
+			msVis = View.VISIBLE;
+		} else {
+			nextMsText = "";
+			nextMsDesc = "";
+			msVis = View.GONE;
+		}
+
+		final boolean visibilityChanged = (
+				mRdsTp.getVisibility() != tpVis ||
+				(mRdsTa != null && mRdsTa.getVisibility() != taVis) ||
+				(mRdsMs != null && mRdsMs.getVisibility() != msVis)
+		);
+
+		if (visibilityChanged && mAnimationsEnabled && mRdsMetaRow != null && mRdsMetaRow.isLaidOut()) {
+			final TransitionSet transition = new TransitionSet()
+					.setOrdering(TransitionSet.ORDERING_TOGETHER)
+					.addTransition(new ChangeBounds())
+					.addTransition(new Fade())
+					.setDuration(180L)
+					.setInterpolator(new FastOutSlowInInterpolator());
+			TransitionManager.beginDelayedTransition(mRdsMetaRow, transition);
+		}
+
+		mRdsTp.setVisibility(tpVis);
+
+		if (mRdsTa != null) {
+			mRdsTa.setVisibility(taVis);
+		}
+
+		if (mRdsMs != null) {
+			final boolean wasVisible = mRdsMs.getVisibility() == View.VISIBLE;
+			mRdsMs.setVisibility(msVis);
+
+			if (msVis == View.VISIBLE) {
+				mRdsMs.setContentDescription(nextMsDesc);
+
+				if (!nextMsText.equals(mLastMsText)) {
+					mLastMsText = nextMsText;
+
+					if (wasVisible) {
+						setTextSmooth(mRdsMs, nextMsText);
+					} else {
+						mRdsMs.setText(nextMsText);
+					}
+				}
+			} else {
+				mLastMsText = "";
+			}
 		}
 	}
 
@@ -623,13 +680,7 @@ public final class RadioUIView {
 	}
 
 	public final void clearMetadata() {
-		mRdsTp.setVisibility(View.GONE);
-		if (mRdsTa != null) {
-			mRdsTa.setVisibility(View.GONE);
-		}
-		if (mRdsMs != null) {
-			mRdsMs.setVisibility(View.GONE);
-		}
+		updateRdsMetaBadges(false, false, "");
 		mLastRawCt = "";
 		mLastCtText = "";
 		if (mRdsCt != null) {
