@@ -298,6 +298,9 @@
             app:summary="@string/pref_info_diagnostics_summary"
             app:title="@string/pref_info_diagnostics" />
 
+        <com.vlad805.fmradio.preferences.DiagnosticLogPreviewPreference
+            app:key="pref_diagnostics_preview" />
+
     </PreferenceScreen>
 
     <PreferenceCategory

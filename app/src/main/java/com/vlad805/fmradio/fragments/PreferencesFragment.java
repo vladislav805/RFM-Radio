@@ -67,6 +67,7 @@ import com.vlad805.fmradio.helper.ProgressDialog;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.preferences.BandUtils;
 import com.vlad805.fmradio.preferences.DescriptionPreference;
+import com.vlad805.fmradio.preferences.DiagnosticLogPreviewPreference;
 import com.vlad805.fmradio.preferences.RecordingPathInfoPreference;
 import com.vlad805.fmradio.service.FMService;
 import com.vlad805.fmradio.service.recording.RecordingStorage;
@@ -92,6 +93,8 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	private static final String KEY_INFO_VERSION = "pref_info_version";
 	private static final String KEY_DIAGNOSTICS_SAVE = "pref_diagnostics_save";
 	private static final String KEY_INFO_DIAGNOSTICS = "pref_info_diagnostics";
+	private static final String KEY_DIAGNOSTICS_PREVIEW = "pref_diagnostics_preview";
+	private static final long DIAGNOSTICS_POLL_INTERVAL_MS = 500L;
 	private static final String KEY_APP_LANGUAGE = "app_language";
 	private static final String LANGUAGE_SYSTEM = "system";
 	private static final String KEY_RECORDING_PATH_DESCRIPTION = "recording_path_description";
@@ -105,6 +108,14 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	private ProgressDialog mProgress;
 	private ProgressDialog mDiagnosticProgress;
 	private boolean mDiagnosticExportInProgress;
+	private final Runnable mDiagnosticPollRunnable = new Runnable() {
+		@Override
+		public void run() {
+			if (isResumed() && refreshDiagnosticsUi()) {
+				mHandler.postDelayed(this, DIAGNOSTICS_POLL_INTERVAL_MS);
+			}
+		}
+	};
 
 	@Override
 	public void onCreatePreferences(final Bundle savedInstanceState, final String rootKey) {
@@ -155,7 +166,17 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			language.setValue(resolveCurrentLanguageValue(language));
 		}
 
-		updateDiagnosticsBufferSummary();
+		mHandler.removeCallbacks(mDiagnosticPollRunnable);
+
+		if (refreshDiagnosticsUi()) {
+			mHandler.postDelayed(mDiagnosticPollRunnable, DIAGNOSTICS_POLL_INTERVAL_MS);
+		}
+	}
+
+	@Override
+	public void onPause() {
+		mHandler.removeCallbacks(mDiagnosticPollRunnable);
+		super.onPause();
 	}
 
 	@Override
@@ -507,6 +528,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 
 		final Preference diagnosticsSave = findPreference(KEY_DIAGNOSTICS_SAVE);
 		final Preference diagnosticsShare = findPreference(KEY_INFO_DIAGNOSTICS);
+		final DiagnosticLogPreviewPreference diagnosticsPreview = findPreference(KEY_DIAGNOSTICS_PREVIEW);
 		final SwitchPreferenceCompat diagnosticsLogging = findPreference(Storage.Key.DIAGNOSTICS_LOGGING);
 		final boolean loggingEnabled = Storage.get(requireContext()).isDiagnosticLoggingEnabled();
 
@@ -520,8 +542,12 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			diagnosticsShare.setOnPreferenceClickListener(this);
 		}
 
+		if (diagnosticsPreview != null) {
+			diagnosticsPreview.setVisible(loggingEnabled);
+		}
+
 		if (diagnosticsLogging != null) {
-			updateDiagnosticsBufferSummary(diagnosticsLogging);
+			refreshDiagnosticsUi();
 			diagnosticsLogging.setOnPreferenceChangeListener((preference, newValue) -> {
 				final boolean enabled = (boolean) newValue;
 
@@ -533,8 +559,20 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 					diagnosticsShare.setVisible(enabled);
 				}
 
-				if (!enabled) {
+				if (diagnosticsPreview != null) {
+					diagnosticsPreview.setVisible(enabled);
+				}
+
+				mHandler.removeCallbacks(mDiagnosticPollRunnable);
+
+				if (enabled) {
+					mHandler.post(mDiagnosticPollRunnable);
+				} else {
 					diagnosticsLogging.setSummaryOn(R.string.pref_diagnostics_logging_on);
+
+					if (diagnosticsPreview != null) {
+						diagnosticsPreview.setLogText(null);
+					}
 				}
 
 				return true;
@@ -542,34 +580,40 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		}
 	}
 
-	private void updateDiagnosticsBufferSummary() {
-		final SwitchPreferenceCompat diagnosticsLogging = findPreference(Storage.Key.DIAGNOSTICS_LOGGING);
-
-		if (diagnosticsLogging != null) {
-			updateDiagnosticsBufferSummary(diagnosticsLogging);
-		}
-	}
-
-	private void updateDiagnosticsBufferSummary(@NonNull final SwitchPreferenceCompat preference) {
+	private boolean refreshDiagnosticsUi() {
 		final Context context = getContext();
+		final SwitchPreferenceCompat diagnosticsLogging = findPreference(Storage.Key.DIAGNOSTICS_LOGGING);
+		final DiagnosticLogPreviewPreference preview = findPreference(KEY_DIAGNOSTICS_PREVIEW);
 
-		if (context == null) {
-			return;
+		if (context == null || (diagnosticsLogging == null && preview == null)) {
+			return false;
 		}
 
 		final DiagnosticLogCollector collector = FMService.getActiveDiagnosticCollector();
-		final int bufferedBytes = collector != null ? collector.getBufferedBytes() : 0;
 
-		if (bufferedBytes > 0) {
-			final String size = Formatter.formatShortFileSize(context, bufferedBytes);
-			preference.setSummaryOn(getString(R.string.pref_diagnostics_logging_on_buffered, size));
-		} else {
-			preference.setSummaryOn(R.string.pref_diagnostics_logging_on);
+		if (diagnosticsLogging != null) {
+			final int bufferedBytes = collector != null ? collector.getBufferedBytes() : 0;
+
+			if (bufferedBytes > 0) {
+				final String size = Formatter.formatShortFileSize(context, bufferedBytes);
+				diagnosticsLogging.setSummaryOn(getString(R.string.pref_diagnostics_logging_on_buffered, size));
+			} else {
+				diagnosticsLogging.setSummaryOn(R.string.pref_diagnostics_logging_on);
+			}
 		}
+
+		if (preview == null || !preview.isVisible()) {
+			return false;
+		}
+
+		preview.setLogText(collector != null ? collector.getRecentPreviewText() : null);
+		return true;
 	}
 
 	@Override
 	public void onDestroyView() {
+		mHandler.removeCallbacks(mDiagnosticPollRunnable);
+
 		if (mDiagnosticProgress != null) {
 			mDiagnosticProgress.hide();
 			mDiagnosticProgress = null;

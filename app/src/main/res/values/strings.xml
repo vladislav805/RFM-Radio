@@ -131,6 +131,8 @@
 	<string name="pref_info_diagnostics_progress">Preparing diagnostic logs…</string>
 	<string name="pref_info_diagnostics_share">Share diagnostic logs</string>
 	<string name="pref_info_diagnostics_error">Could not prepare diagnostic logs.</string>
+	<string name="pref_diagnostics_live_log">Recent logs (last 50 lines)</string>
+	<string name="pref_diagnostics_live_log_empty">Waiting for logs… Start the radio to capture output.</string>
 	<string name="pref_info_link_site">Application\'s site</string>
 	<string name="pref_version_check_progress">Checking for updates…</string>
 	<string name="pref_version_check_fresh_title">It\'s OK!</string>

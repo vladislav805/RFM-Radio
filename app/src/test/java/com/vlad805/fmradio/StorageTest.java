@@ -41,6 +41,7 @@ public class StorageTest {
                     "pref_info_version",
                     "pref_diagnostics_save",
                     "pref_info_diagnostics",
+                    "pref_diagnostics_preview",
                     "pref_about",
                     "app_language"
             ))

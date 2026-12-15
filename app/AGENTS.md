@@ -96,10 +96,12 @@ Key flows:
   immediately when the toggle is turned off. The `pref_diagnostics_save` (SAF
   `ACTION_CREATE_DOCUMENT`, streaming ZIP via `exportArchiveToStream()`) and
   `pref_info_diagnostics` (Share sheet via `exportArchive()` + `FileProvider`
-  `<cache-path name="diagnostics" />`) buttons are visible only when
-  `diagnostics_logging` is enabled; both pack `metadata.txt` + `fm-log.txt`
-  (falling back to a one-shot root `logcat -d` snapshot when the ring buffer
-  is empty).
+  `<cache-path name="diagnostics" />`) buttons and the live 50-line
+  `DiagnosticLogPreviewPreference` (polled every 500 ms while the Diagnostics
+  screen is resumed, showing compact `HH:mm:ss L/tag: msg` lines) are visible
+  only when `diagnostics_logging` is enabled; both export paths pack
+  `metadata.txt` + `fm-log.txt` (falling back to a one-shot root `logcat -d`
+  snapshot when the ring buffer is empty).
 - `MediaSessionCompat`: created in `FMService.onCreate()`, active while
   `ENABLED` (`speed = 1f`), handles Play/Pause/Stop/Skip/Record actions and
   deduplicated station metadata for headset/Bluetooth keys and AVRCP. Intentionally
@@ -265,7 +267,8 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `AudioSelectionTest`, `AudioLifecycleTest`, `QualcommRoutedAudioTest`,
   `RoutingAudioServiceTest`, `SamsungS610AudioTest`, `PcmFormatTest`,
   `PcmRecorderSessionTest`, `RfmMetadataCodecTest`, `WaveformAccumulatorTest`,
-  `RecordingMetadataIOTest`, `RecordingStorageTest`, `NativeTunerProbeTest`.
+  `RecordingMetadataIOTest`, `RecordingStorageTest`, `NativeTunerProbeTest`,
+  `ByteRingBufferTest`, `DiagnosticLogCollectorTest`.
 - Remaining leftovers: `service/streaming/` (empty).
 
 ## Critical Android Bridge Traps

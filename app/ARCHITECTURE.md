@@ -50,7 +50,7 @@ live in `Storage.java`.
 | `fragments/` | 1 | `PreferencesFragment` (declarative `res/xml/preferences.xml`) |
 | `helper/` | 7 + `helper/json/` 2 | `Audio`, `TunerDriverDetector`, `RecordSchemaHelper`, `JSONFile`, … |
 | `models/` | 3 | `FavoriteStation`, `FavoriteFile`, `RtPlusInfo` |
-| `preferences/` | 1 | `BandUtils` |
+| `preferences/` | 4 | `BandUtils`, `DescriptionPreference`, `RecordingPathInfoPreference`, `DiagnosticLogPreviewPreference` |
 | `receivers/` | 1 | `CallReceiver` |
 | `service/` | 2 | `FMService`, `FMNotificationManager` |
 | `service/audio/` | 9 | `AudioOutput`, `AudioSelection`, `AudioLifecycle`, `RoutedAudioPolicy`, `QualcommRoutedAudio`, `SamsungS610Audio`, `AudioService`, `RoutingAudioService`, `LightAudioService` |

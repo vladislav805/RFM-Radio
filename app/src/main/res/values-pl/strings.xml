@@ -152,6 +152,8 @@
 	<string name="pref_info_diagnostics_progress">Przygotowywanie logów diagnostycznych…</string>
 	<string name="pref_info_diagnostics_share">Udostępnij logi diagnostyczne</string>
 	<string name="pref_info_diagnostics_error">Nie udało się przygotować logów diagnostycznych.</string>
+	<string name="pref_diagnostics_live_log">Ostatnie logi (50 linii)</string>
+	<string name="pref_diagnostics_live_log_empty">Oczekiwanie na logi… Uruchom radio, aby rozpocząć zapis.</string>
 	<string name="pref_info_link_site">Strona Aplikacji</string>
 	<string name="pref_version_check_progress">Sprawdzanie Aktualizacji…</string>
 	<string name="pref_version_check_fresh_title">Jest OK!</string>

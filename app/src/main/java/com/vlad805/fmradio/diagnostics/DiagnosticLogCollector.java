@@ -10,11 +10,18 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class DiagnosticLogCollector {
     private static final String TAG = "rfm/diag";
     private static final String PID_PREFIX = "RFM_DIAGNOSTIC_LOGCAT_PID=";
     private static final int BUFFER_CAPACITY = 16 * 1024 * 1024;
+    static final int RECENT_LINES_LIMIT = 50;
+    private static final Pattern THREADTIME_PATTERN = Pattern.compile(
+            "^\\d{2}-\\d{2}\\s+(\\d{2}:\\d{2}:\\d{2})\\.\\d{3}\\s+\\d+\\s+\\d+\\s+([VDIWEFA])\\s+(.*?)\\s*:\\s?(.*)$"
+    );
     static final String LOGCAT_ARGS = " -v threadtime "
             + "-b main -b system -b radio -b crash "
             + "'fmbin:V' 'rfm/service:V' 'rfm/native:V' 'rfm/audio:V' "
@@ -26,6 +33,7 @@ public final class DiagnosticLogCollector {
             + "'AndroidRuntime:E' 'DEBUG:F' 'libc:F' '*:S'";
 
     private final ByteRingBuffer buffer = new ByteRingBuffer(BUFFER_CAPACITY);
+    private final ArrayDeque<String> recentLines = new ArrayDeque<>(RECENT_LINES_LIMIT);
     private final Object processLock = new Object();
     private volatile boolean stopped;
     private Process process;
@@ -75,6 +83,46 @@ public final class DiagnosticLogCollector {
 
     public int getBufferedBytes() {
         return buffer.size();
+    }
+
+    public String getRecentPreviewText() {
+        synchronized (recentLines) {
+            if (recentLines.isEmpty()) {
+                return "";
+            }
+
+            final StringBuilder builder = new StringBuilder();
+
+            for (final String line : recentLines) {
+                if (builder.length() > 0) {
+                    builder.append('\n');
+                }
+
+                builder.append(line);
+            }
+
+            return builder.toString();
+        }
+    }
+
+    static String formatPreviewLine(final String rawLine) {
+        if (rawLine == null) {
+            return "";
+        }
+
+        final String trimmed = rawLine.trim();
+
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+
+        final Matcher matcher = THREADTIME_PATTERN.matcher(trimmed);
+
+        if (matcher.matches()) {
+            return matcher.group(1) + " " + matcher.group(2) + "/" + matcher.group(3) + ": " + matcher.group(4);
+        }
+
+        return trimmed;
     }
 
     public void writeTo(final OutputStream output) throws IOException {
@@ -172,9 +220,26 @@ public final class DiagnosticLogCollector {
         }
     }
 
-    private void appendLine(final String line) {
+    void appendLine(final String line) {
         final byte[] bytes = (line + '\n').getBytes(StandardCharsets.UTF_8);
         buffer.append(bytes, 0, bytes.length);
+        recordRecentLine(line);
+    }
+
+    private void recordRecentLine(final String rawLine) {
+        final String formatted = formatPreviewLine(rawLine);
+
+        if (formatted.isEmpty()) {
+            return;
+        }
+
+        synchronized (recentLines) {
+            if (recentLines.size() >= RECENT_LINES_LIMIT) {
+                recentLines.removeFirst();
+            }
+
+            recentLines.addLast(formatted);
+        }
     }
 
     private void publishRootPid(final int pid) {
@@ -227,8 +292,10 @@ public final class DiagnosticLogCollector {
     }
 
     private void appendMarker(final String message) {
-        final String line = String.format("\n--- RFM diagnostics: %s ---\n", message);
+        final String marker = "--- RFM diagnostics: " + message + " ---";
+        final String line = "\n" + marker + "\n";
         final byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
         buffer.append(bytes, 0, bytes.length);
+        recordRecentLine(marker);
     }
 }

@@ -78,6 +78,8 @@
 	<string name="pref_info_diagnostics_progress">Подготовка диагностических логов…</string>
 	<string name="pref_info_diagnostics_share">Поделиться диагностическими логами</string>
 	<string name="pref_info_diagnostics_error">Не удалось подготовить диагностические логи.</string>
+	<string name="pref_diagnostics_live_log">Последние логи (50 строк)</string>
+	<string name="pref_diagnostics_live_log_empty">Ожидание логов… Запустите радио для записи.</string>
 	<string name="pref_notification_show_ps">Показывать PS в заголовке</string>
 	<string name="pref_notification_show_ps_disabled">В заголовке уведомления будет отображаться название станции из избранного</string>
 	<string name="pref_notification_show_ps_enabled">В заголовке уведомления будет отображаться PS (если радиостанция его предоставляет), в противном случае, название из избранного</string>
