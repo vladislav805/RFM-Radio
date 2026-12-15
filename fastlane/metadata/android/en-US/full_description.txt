@@ -5,7 +5,7 @@
 * Root access is required.
 * Android 6.0 or newer is required.
 * Compatibility depends on the FM hardware, vendor drivers, and firmware included by the device manufacturer or custom ROM. A Qualcomm Snapdragon or Samsung Exynos processor alone does not guarantee support.
-* Supported backends include Qualcomm V4L2 (Tavarua/Iris), Qualcomm Helium, and Samsung Exynos S610.
+* Supported backends include Qualcomm V4L2 (Tavarua/Iris), Qualcomm FM HCI (libfm-hci), Richwave RTC6226 (V4L2), and Samsung Exynos S610.
 * Wired headphones are not required as an FM antenna (internal antenna selection is available where supported).
 
 **Features:**
@@ -13,7 +13,7 @@
 * Live FM playback without an Internet connection.
 * Manual tuning, hardware seek, and full-band station scanning.
 * Real-time signal strength and stereo/mono indicators, plus Qualcomm RF notch filter for EMI suppression.
-* RDS and RBDS metadata, including PS, RT, RT+, PTY, TP, PI, ECC/country, and alternative frequencies when provided by the station and supported by the driver.
+* RDS and RBDS metadata, including PS, RT, RT+, PTY, PTYN, CT, TP, TA, M/S, PI, ECC/country, and alternative frequencies when provided by the station and supported by the driver.
 * Europe, United States, Japan Standard, and Japan Wide tuner regions.
 * Favorites with custom station names, multiple lists, drag-and-drop reordering, and JSON/ZIP import and export.
 * Recording to 16-bit PCM WAV, MP3 (128/192 kbps stereo), or Ogg Opus (96 kbps stereo VBR) with embedded RDS, signal telemetry, and waveform metadata, plus optional five-second pre-roll.

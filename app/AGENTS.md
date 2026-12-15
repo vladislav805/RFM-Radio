@@ -77,7 +77,7 @@ Key flows:
 - `toggleSpeaker()` switches `AudioOutput` (`HEADPHONES`/`SPEAKER`) through
   `AudioService` (`getOutput()` / `setOutput()`) and updates `mState`
   (`SET_SPEAKER`); route-specific side effects (`FOR_MEDIA` on V4L2,
-  `refreshAudioRoute()` Slimbus restart on Helium) live in the selected audio
+  `refreshAudioRoute()` Slimbus restart on `HCI_QCOM`) live in the selected audio
   path/policy.
 - Unexpected native exit → `FMEventCallback.onUnexpectedExit(exitCode)` →
   marshaled to main thread in `FMService` → `EventListener.onTunerError(...)` +
@@ -282,7 +282,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   routed V4L2 on API ≥ 26) and `PcmFormat.PCM16_STEREO_44100` on
   `LightAudioService`; it drives capture validation, pre-roll, WAV headers,
   MP3 encoding, Opus input resampling, and recorded durations.
-- **Legacy RMSSI settle delay**: the native legacy backend waits 750 ms
+- **Qualcomm V4L2 RMSSI settle delay**: the `v4l2_qcom` backend waits 750 ms
   (`kMetricSettleMs`) after tune/jump before sampling RMSSI; do not "fix"
   Java-side timing to compensate.
 

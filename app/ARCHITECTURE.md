@@ -251,11 +251,11 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `power_mode`, `auto_af`.
   `setupTunerByPreferences(changed)` reads `SharedPreferences` via `Storage`
   and applies; a spacing change re-applies stereo afterwards (vendor quirk).
-- `setFrequency`: HAL only — suppresses a repeated tune within
+- `setFrequency`: `HCI_QCOM` only — suppresses a repeated tune within
   `DUPLICATE_TUNE_WINDOW_MS` = 1500 ms.
-- `refreshAudioRoute()`: HAL only — `slimbus 0` then `slimbus 1` (2000 ms
+- `refreshAudioRoute()`: `HCI_QCOM` only — `slimbus 0` then `slimbus 1` (2000 ms
   timeouts each); restarts the audio transport when the output device
-  changes. No-op on legacy.
+  changes. No-op on V4L2 backends.
 - `kill()` → detaches session and runs background graceful stop escalation.
 
 `TunerCommandFormat.java` — package-private command formatter:
@@ -302,7 +302,7 @@ the PS label while the flag is true.
 
 For Qualcomm V4L2, `NativeTunerController.jump()` takes the displayed frequency
 from the tune event's `state` patch. The numeric command reply acknowledges the
-target and can arrive after the event. Helium and Exynos also apply the frequency
+target and can arrive after the event. `HCI_QCOM` and Exynos also apply the frequency
 returned by `jump`.
 
 `Request.java` — command object: `command` + `timeout` (default 1000 ms),
@@ -330,7 +330,7 @@ used by `NativeTunerController`: `init` 10000, `enable`/`disable` 5000,
   via reflection with fallback, `fm_volume` gain computation
   (`getStreamVolumeDb` on API ≥ 28, linear index below), framework route
   (`setCommunicationDevice`/`clearCommunicationDevice` on API ≥ 31 and
-  `setSpeakerphoneOn`), V4L2 `FOR_MEDIA` force-use, and Helium-only Slimbus
+  `setSpeakerphoneOn`), V4L2 `FOR_MEDIA` force-use, and `HCI_QCOM`-only Slimbus
   refresh callback.
 - `SamsungS610Audio.java` — Samsung Exynos S610 `RoutedAudioPolicy`:
   `g_fmradio_mute`, `g_fmradio_enable`, `AudioSystem.setForceUse(FOR_FM=8)`
@@ -349,12 +349,12 @@ used by `NativeTunerController`: `init` 10000, `enable`/`disable` 5000,
   `recordBufferShorts` drain transitions); `Fm2RecordPcm` thread feeds
   `PcmRecorderSession`. Delegates output routing and speaker side effects to
   its `RoutedAudioPolicy`. Does not run a duplicate recording progress timer.
-- `LightAudioService.java` (API < 26, legacy) — `AudioRecord` (source
+- `LightAudioService.java` (API < 26 loopback) — `AudioRecord` (source
   1998, 44100) → `AudioTrack` (`STREAM_MUSIC`) loop on a thread; the same
   `PcmRecorderSession.append()` sits on the capture path; same pre-roll;
-  retains `FOR_MEDIA` speaker toggle (and Helium Slimbus callback if used).
+  retains `FOR_MEDIA` speaker toggle (and `HCI_QCOM` Slimbus callback if used).
   Note: writes into `PcmRecorderSession` happen synchronously on the audio
-  thread (unlike HAL's queued writer).
+  thread (unlike `RoutingAudioService`'s queued writer).
 
 ## service/recording/
 
@@ -476,7 +476,7 @@ Storage: JSON files in `getExternalFilesDir()/favorites/<name>.json`
   `onDestroy()` also dismisses `mSearchProgress` to avoid `WindowLeaked`).
   Runtime permissions: recording (`RECORD_AUDIO`, storage when needed) with a
   "don't ask again → open settings" flow; playback `RECORD_AUDIO` only for
-  legacy + API < 26. Menu: settings, speaker (`toggleSpeaker()`), about.
+  API < 26 (`LightAudioService`). Menu: settings, speaker (`toggleSpeaker()`), about.
   Station scan (`hwSearch`) lives in the `FavoritesView` header bar.
 - `FavoriteListsBottomSheet` — Material 3 `BottomSheetDialogFragment` list
   manager opened from `FavoritesView`, using `FavoriteController.get(this)` and
@@ -610,14 +610,15 @@ type round-trips, `ClassCastException` safety, and `preferences.xml` ↔
 `Storage` key/default parity), `AudioSelectionTest` (API/backend matrix),
 `AudioLifecycleTest` (start/stop ordering, idempotent teardown),
 `QualcommRoutedAudioTest` (parameter order, `fm_status` reset, V4L2
-`FOR_MEDIA` vs Helium Slimbus, loopback speaker toggle),
+`FOR_MEDIA` vs `HCI_QCOM` Slimbus, loopback speaker toggle),
 `RoutingAudioServiceTest`, `SamsungS610AudioTest`, `PcmFormatTest`
 (stereo formats, mismatch rejection, routed V4L2 48 kHz),
 `PcmRecorderSessionTest` (pre-roll wrap, partial history, live-only, RDS
 ordering, signal throttling, backpressure), `RfmMetadataCodecTest` (RFM1 delta encoding,
 zlib round-trip, slicing), `WaveformAccumulatorTest`, `RecordingMetadataIOTest`
 (WAV/MP3/Opus container round-trips + Ogg CRC32), `RecordingStorageTest` (path containment),
-`ByteRingBufferTest` (16 MB RAM diagnostic log ring buffer wrapping/tail retention).
+`ByteRingBufferTest` (16 MB RAM diagnostic log ring buffer wrapping/tail retention),
+`DiagnosticLogCollectorTest` (50-line preview formatting and retention).
 No instrumented tests.
 
 ## Dead Code and Traps Inventory

@@ -1,11 +1,8 @@
 # Native FM Backend (`fmbin`): Hardware & Protocol Specification
 
-> **Implementation note:** `fmbin` is implemented in Rust under `fmbin-rs/`
-> (the legacy C++ `native/` directory has been removed). See
-> [`fmbin-rs/AGENTS.md`](AGENTS.md) for the live Rust module layout, `unsafe`
-> boundaries, and current test/build commands. This document preserves the deep
-> hardware, vendor driver, and protocol reverse-engineering reference (some
-> historical file/class names below reflect the original C++ structure).
+> **See also:** [`fmbin-rs/AGENTS.md`](AGENTS.md) for the dense auto-loaded
+> summary of module layout, `unsafe` boundaries, and build/test commands. This
+> document is the deep hardware, vendor driver, and protocol specification.
 
 ## Purpose and Scope
 
@@ -31,10 +28,11 @@ application copies an ABI-specific executable from assets into its private
 files directory, starts it as root, and owns it through redirected standard
 input, output, and error streams.
 
-Three implementations share the `Backend` interface.
+Four backend kinds share the `Backend` trait (with `v4l2_qcom` and `v4l2_rtc6226` sharing the `V4l2QcomBackend` implementation).
 
 | Backend | Selection condition | Hardware interface |
 | --- | --- | --- |
+| `v4l2_rtc6226` | `/dev/radio0` exists and `/sys/class/video4linux/radio0/name` or `device/driver` symlink contains `rtc6226` | Direct V4L2 + Richwave RTC6226 `read()` RDS transport |
 | `v4l2_qcom` | `/dev/radio0` exists and `/sys/class/video4linux/radio0/name` contains `iris`/`tavarua` (or the sysfs name node is absent) | Direct V4L2 and Qualcomm private controls |
 | `hci_qcom` | Neither V4L2 driver matches and `libfm-hci.so` exists | Direct Qualcomm FM HCI transport (`libfm-hci.so`) |
 | `v4l2_exynos` | `/dev/radio0` exists and its sysfs name contains `s610` | Direct V4L2 and Samsung private controls |
@@ -57,8 +55,8 @@ High-level data flow:
 Android
   -> NativeProcessSession -> su -> exec fmbin
   -> request-id + tab + text command on stdin
-  -> ctl_server.cpp request framing -> command_router.cpp dispatch
-  -> Backend interface
+  -> protocol/stdio.rs request framing -> protocol/command.rs dispatch
+  -> Backend trait
   -> v4l2_qcom, v4l2_rtc6226, v4l2_exynos or hci_qcom
   -> asynchronous hardware event/callback or periodic RMSSI sample
   -> newline-delimited JSON response/event on stdout
@@ -68,92 +66,76 @@ Android
 
 ## Source Map
 
-### Shared Native Layer
+### Shared Rust Layer (`fmbin-rs/src/`)
 
 | Path | Responsibility |
 | --- | --- |
-| `native/main.cpp` | Process entrypoint, backend lifetime and server callbacks |
-| `native/command_router.cpp` | Text command parsing, backend dispatch and response timing |
-| `native/backend.h` | Common C++ base interface implemented by all backends |
-| `native/backend_log.h` | `Logger` writes scoped messages to stderr using the backend's prefix |
-| `native/backend_factory.cpp` | Runtime detection and singleton backend creation |
-| `native/backend/v4l2_base/` | Abstract V4L2 base class (`V4l2BackendBase`) |
-| `native/backend/v4l2_qcom/` | Qualcomm V4L2 backend, Tavarua event processing and scan state |
-| `native/backend/v4l2_exynos/` | Samsung Exynos V4L2 backend, driver controls and `S610RdsDecoder` |
-| `native/backend/hci_qcom/` | Qualcomm FM HCI backend (`hci_qcom_backend.cpp`, `hci_qcom_backend.h`, `hci_qcom_protocol.h`) |
-| `native/rds_group_decoder.cpp` / `.h` | Shared 4-block raw RDS group decoder (`RdsGroupDecoder`) used by `v4l2_exynos` and `hci_qcom` |
-| `native/ctl_server.cpp` | Standard-I/O command loop, process-liveness handling, and asynchronous event writer |
-| `native/ctl_json.cpp` | JSON serialization and state-patch deduplication |
-| `native/ctl_protocol.cpp` | Strict request-ID and command-line frame parser |
-| `native/startup_config.cpp` | Strict parser for the complete `enable` command |
-| `native/region_profile.cpp` | Region limits and vendor mappings |
-| `native/rds_parser.cpp` | Shared parsers for PS, RT, AF, and station lists |
-| `native/scan_result.cpp` | Shared bounded, deduplicated, sorted sequential-scan results |
-| `native/periodic_deadline.cpp` | Testable monotonic deadline arithmetic for native RMSSI polling |
-| `native/rmssi.h` | Shared signed-low-byte RMSSI decoding used by all backends |
-| `native/monotonic_clock.h` | Shared monotonic millisecond clock for native timing |
-| `native/backend/qcom_fm_controls.h` | Qualcomm private V4L2 control identifiers |
-| `native/frequency_format.h` | Frequency-list formatting used by logging/dedup |
-| `native/hex_dump.h` / `.cpp` | Shared hex dump string formatting utility |
-| `native/types.h` | Primitive compatibility types and booleans |
+| `fmbin-rs/src/main.rs` | Process entrypoint (`--probe`), `ProcessHost`, backend lifetime, signal shutdown, `_exit()` for `hci_qcom` |
+| `fmbin-rs/src/log.rs` | `Logger` + `log_msg!` writing `{prefix}/{scope:<7}: {msg}` to stderr |
+| `fmbin-rs/src/protocol/` | `stdio.rs` (command loop + periodic signal poll), `frame.rs` (strict `<id>\t<cmd>`), `command.rs` (router), `state.rs` (patch structs), `json.rs` (`serde_json` + deduplicating state cache) |
+| `fmbin-rs/src/radio/` | `config.rs` (strict `enable` parser), `region.rs` (region limits/mappings), `scan.rs` (`ScanResultCollector`), `rmssi.rs`, `deadline.rs` |
+| `fmbin-rs/src/rds/` | `ebu_latin.rs`, `group_decoder.rs` (shared 4-block raw RDS decoder for `v4l2_exynos` and `hci_qcom`), `parser.rs`, `rt_plus.rs` |
+| `fmbin-rs/src/sys/` | `v4l2_abi.rs` (mirrored kernel ABI), `v4l2_device.rs` (safe ioctl wrapper), `signal.rs`, `android.rs` (system properties + `AudioSystem::setForceUse`) |
+| `fmbin-rs/src/backend/` | `mod.rs` (`Backend` trait, `BackendKind`), `factory.rs` (runtime detection & construction), `qcom_controls.rs`, `v4l2_base.rs` |
 
-### Qualcomm Helium Layer
+### Qualcomm FM HCI Layer (`fmbin-rs/src/backend/hci_qcom/`)
 
 | Path | Responsibility |
 | --- | --- |
-| `native/backend/hci_qcom/hci_qcom_backend.cpp` | `HciQcomBackend` `Backend` implementation, `libfm-hci.so` transport, HCI commands/events, scan, processed + validated raw RDS |
-| `native/backend/hci_qcom/hci_qcom_protocol.h` | Frozen `libfm-hci.so` C ABI (`fm_hci_init`/`transmit`/`close`), Qualcomm FM HCI opcodes, events, structs |
+| `mod.rs` | `HciQcomBackend`, HCI enable/disable/tune/seek/scan/metrics, 15 s single-seek watchdog |
+| `events.rs` | `HciCore`, synchronous `CMD_COMPLETE` / `CMD_STATUS` waiters, processed + validated raw 4A/10A RDS, scan state |
+| `ffi.rs` | `dlopen("libfm-hci.so")`, `FmHciTransport` trait, `calloc`/`free` memory contract, `extern "C"` callbacks |
+| `protocol.rs` | Frozen `libfm-hci.so` C ABI (`fm_hci_init`/`transmit`/`close`), opcodes, events, packet structs |
 
-### Qualcomm V4L2 Layer
+### Qualcomm V4L2 & Richwave RTC6226 Layer (`fmbin-rs/src/backend/v4l2_qcom/`)
 
 | Path | Responsibility |
 | --- | --- |
-| `native/backend/v4l2_base/v4l2_backend_base.h` | Shared V4L2 device handle, control I/O, and frequency unit conversion |
-| `native/backend/v4l2_qcom/v4l2_qcom_backend.cpp` | Qualcomm V4L2 backend initialization, receiver controls, tuning and search commands |
-| `native/backend/v4l2_qcom/v4l2_qcom_events.cpp` | Tavarua event IDs, event loop and shutdown, private buffer reads and RDS extraction |
-| `native/backend/v4l2_qcom/v4l2_scan_state.cpp` | Testable sequential-scan collection and cancellation state |
-| `native/backend/v4l2_qcom/v4l2_qcom_types.h` | Qualcomm V4L2 buffer indices, RDS group masks, receiver types and state |
+| `mod.rs` | `V4l2QcomBackend` (serves both `v4l2_qcom` and `v4l2_rtc6226`), bootstrap mode fallback, receiver controls, tuning, search |
+| `events.rs` | Tavarua event IDs, event loop and shutdown, private buffer reads, RTC6226 `read()` RDS transport |
+| `scan_state.rs` | Testable sequential-scan collection and cancellation state |
+| `types.rs` | Qualcomm V4L2 buffer indices, RDS group masks, receiver types and state |
+
+### Samsung Exynos S610 Layer (`fmbin-rs/src/backend/v4l2_exynos/`)
+
+| Path | Responsibility |
+| --- | --- |
+| `mod.rs` | `V4l2ExynosBackend`, S610 controls, `kHz * 16000` units, hardware volume, top-of-band seek handling |
+| `controls.rs` | Samsung S610 V4L2 control IDs |
+| `rds_decoder.rs` | `S610RdsDecoder` wrapping shared `RdsGroupDecoder` |
 
 ### Android Bridge
 
 | Path | Responsibility |
 | --- | --- |
-| `app/src/main/java/com/vlad805/fmradio/service/FMService.java` | Orchestrator: driver and audio construction, command intents, app broadcasts, notifications |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/IFMController.java` | Controller contract implemented by all drivers |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/IFMEventListener.java` | Event-listener registration contract |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/IFMEventPoller.java` | Poll contract; no current driver implements it (legacy of the old polled controller) |
+| `app/src/main/java/com/vlad805/fmradio/service/FMService.java` | Orchestrator: single-process service, `LocalBinder`, `RadioState`, audio lifecycle, notifications, diagnostic log collector |
 | `app/src/main/java/com/vlad805/fmradio/service/fm/FMEventCallback.java` | Event callback surface implemented by `FMService` |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/communication/Request.java` | Command object with per-command timeouts (default 1000 ms) |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/implementation/Empty.java` | No-op driver for unsupported devices |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/implementation/QualcommNative.java` | Unified native controller, launch and complete startup command |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/implementation/AbstractQualcommNativeController.java` | Binary installation, owned process lifecycle, public controller behavior |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/communication/NativeProcessSession.java` | Root process session, command queue, timeouts, standard-I/O readers/writer, and exit monitoring |
-| `app/src/main/java/com/vlad805/fmradio/service/fm/communication/NativeEventParser.java` | JSON event validation and dispatch |
 | `app/src/main/java/com/vlad805/fmradio/service/fm/RadioStatePatch.java` | Java representation of partial radio state |
+| `app/src/main/java/com/vlad805/fmradio/service/fm/implementation/NativeTunerController.java` | Sole tuner controller: binary install/repair, `fmbin --probe`, process lifecycle, typed commands |
+| `app/src/main/java/com/vlad805/fmradio/service/fm/implementation/TunerCommandFormat.java` | Atomic `enable` command formatting and region/spacing mapping |
+| `app/src/main/java/com/vlad805/fmradio/service/fm/communication/NativeProcessSession.java` | Root process session, command queue, timeouts, standard-I/O readers/writer, exit monitoring |
+| `app/src/main/java/com/vlad805/fmradio/service/fm/communication/NativeEventParser.java` | JSON event validation and dispatch |
+| `app/src/main/java/com/vlad805/fmradio/service/fm/communication/Request.java` | Command object with per-command timeouts (default 1000 ms) |
 
 The wider app architecture (audio routing, recording, favorites, settings)
 is documented in `app/ARCHITECTURE.md`.
 
 ## Build and Packaging
 
-`native/CMakeLists.txt` uses C++20 and C11 and builds all shared, HAL, and
-legacy sources into `fmbin`. The executable links `dl` for runtime HAL loading.
+`fmbin-rs/Cargo.toml` builds the Rust `fmbin` binary using Rust `1.100.1`
+(pinned via root `rust-toolchain.toml`, which installs `armv7-linux-androideabi`,
+`aarch64-linux-android`, `clippy`, and `rustfmt`).
 
-`native/build.sh` cross-compiles with Android NDK for:
+`fmbin-rs/build.sh` cross-compiles with Cargo and Android NDK `29.0.14033849`
+(`--locked`, `--remap-path-prefix`, `--build-id=none` for reproducible builds):
 
 | Android ABI | Asset name |
 | --- | --- |
 | `armeabi-v7a` | `app/src/main/assets/fmbin-armv7a` |
 | `arm64-v8a` | `app/src/main/assets/fmbin-aarch64` |
 
-Android builds pin NDK `29.0.14033849` and CMake `3.22.1` for both `fmbin` and
-the app's JNI library. `native/build.sh` resolves those exact versions from the
-Android SDK and fails when they are unavailable instead of selecting another
-installed toolchain.
-
-The minimum native platform is Android 21. Build output is staged under
-`BUILD_ROOT`, defaulting to `/tmp/rfm-radio-native`. Asset binaries are ignored
-by Git and must be regenerated.
+The minimum native Android API target is 21 (kept for the `android-5-compat`
+branch). Asset binaries are ignored by Git and regenerated locally.
 
 Useful commands from the repository root:
 
@@ -166,17 +148,17 @@ make build-debug
 Equivalent direct commands:
 
 ```sh
-./native/build.sh
+./fmbin-rs/build.sh
 ./gradlew --no-daemon :app:assembleDebug
 ```
 
-Gradle invokes `native/build.sh` before application `preBuild`. The separate
-`externalNativeBuild` configuration in `app/build.gradle` refers to
-`app/src/main/cpp`, not this backend.
+Gradle invokes `fmbin-rs/build.sh` before application `preBuild`. The separate
+`externalNativeBuild` configuration in `app/build.gradle` builds CMake `3.22.1`
+MP3/Opus recording encoders in `app/src/main/cpp`, not this backend.
 
 ## Process and Android Lifecycle
 
-`QualcommNative.getBinaryName()` selects `fmbin-<arch>`. The controller copies
+`NativeTunerController.getBinaryName()` selects `fmbin-<arch>`. The controller copies
 that asset to `/data/data/<application-id>/files/` and applies mode `755` as the
 application UID before recording the installed version. An up-to-date binary
 which has lost its execute bits is repaired in place during preparation. The
@@ -205,9 +187,8 @@ enable freq=<kHz> region=<eu|us|jp|jp_wide> spacing=<50|100|200> \
        stereo=<0|1> soft_mute=<0|1> antenna=<0..255> af=<0|1>
 ```
 
-`QualcommNative.shouldApplyStartupPreferences()` returns false because this
-complete command applies all startup configuration atomically from the app's
-point of view.
+`NativeTunerController.enable()` sends this complete command atomically so all
+startup configuration is applied in one step without separate follow-up calls.
 
 Normal shutdown is owned by `NativeProcessSession`:
 
@@ -293,22 +274,21 @@ NUL behavior.
 | `searchhw` | Begin full station search | `ok` |
 | `search_cancel` | Cancel active search | `ok` |
 | `auto_af <0|1>` | Toggle automatic AF jump | `ok` |
-| `slimbus <0|1>` | Toggle HAL audio transport; no-op success on legacy | `ok` |
+| `slimbus <0|1>` | Toggle `hci_qcom` audio transport; no-op success on V4L2 backends | `ok` |
 
-While the tuner is enabled, the native command loop requests RMSSI from the
-selected backend every two seconds. Legacy reads `VIDIOC_G_TUNER.signal`; HAL
-uses the asynchronous station-parameter callback. Polling is suppressed while
-the receiver is disabled or a tune, seek, or full scan is in progress. Android
-does not send a polling command.
+While the tuner is enabled, the native command loop requests signal metrics from the
+selected backend every two seconds. Qualcomm V4L2 reads `VIDIOC_G_TUNER.signal`
+(or `V4L2_CTRL_SINR`); `hci_qcom` sends `HCI_OP_FM_READ_STATION_PARAM_REQ`. Polling
+is suppressed while the receiver is disabled or a tune, seek, or full scan is in
+progress. Android does not send a polling command.
 
 The `enable` parser is strict. It requires exactly seven unique named parameters,
 rejects unknown or duplicate keys, validates booleans, spacing, antenna, and
 region, and requires the initial frequency to be inside the selected region.
 
-Most other numeric commands use `atoi` through `parse_int_arg()`. Invalid text
-therefore becomes zero and partial numeric strings may be accepted. Runtime
-`setfreq` does not validate against the current band, and runtime antenna does
-not enforce the startup parser's `0..255` range.
+Most other numeric commands use `parse_int_arg()` (`str::parse::<i32>()` with
+fallback). Runtime `setfreq` does not validate against the current band, and
+runtime antenna does not enforce the startup parser's `0..255` range.
 
 Common textual errors include:
 
@@ -319,25 +299,23 @@ Common textual errors include:
 | `ERR_UNK_CMD` | Empty or unknown command |
 | `ERR_UNSUPPORTED` | No backend or unsupported device |
 | `ERR_FAILED` | Generic backend operation failure |
-| `ERR_ALREADY_ENABLED` | Legacy `enable` rejected because receiver is already enabled |
-| `ERR_UNV_ANT` | Legacy antenna value rejected |
-| `ERR_CNS_REG` | Legacy region/band could not be set |
+| `ERR_ALREADY_ENABLED` | Qualcomm V4L2 `enable` rejected because receiver is already enabled |
+| `ERR_UNV_ANT` | Antenna value rejected |
+| `ERR_CNS_REG` | Region/band could not be set |
 
-Both `response_t.code` (as `ok`) and its `data` string are transmitted.
+Both `Response::ok` (JSON `ok`) and its `data` string are transmitted.
 
 Java-side response handling details:
 
-- Success is matched by a string-prefix `ok` check on the response `data`
-  field (`QualcommNative`); the JSON `ok` field is currently ignored by the
-  Java bridge.
-- The base controller's `enableImpl` in
-  `AbstractQualcommNativeController` sends a bare `enable` with no
-  parameters and is dead code: the strict parser always rejects it. Only
-  `QualcommNative.enableImpl` sends the complete seven-parameter command.
-- HAL `setFrequencyImpl` suppresses a repeated tune within 1500 ms
+- Success is matched by a string-prefix `"ok"` check on the response `data`
+  field (`NativeTunerController.isOkResponse`); the JSON `ok` field is ignored by
+  the Java bridge.
+- `NativeTunerController.enable()` sends the complete seven-parameter `enable`
+  command atomically.
+- `HCI_QCOM` `setFrequency` suppresses a repeated tune within 1500 ms
   (`DUPLICATE_TUNE_WINDOW_MS`).
-- The recorder sample rate is selected by backend kind: 48000 Hz for HAL
-  and 44100 Hz for legacy (`QualcommNative.getRecorderSampleRate()`).
+- The recorder sample rate comes from `AudioService.getPcmFormat()`: 48000 Hz on
+  `RoutingAudioService` (API ≥ 26) and 44100 Hz on `LightAudioService` (API < 26).
 
 ### Asynchronous Events
 
@@ -410,27 +388,32 @@ Java can parse an `enabled` event, but current native code does not send one.
 The Java controller considers a successful `enable` command response to be the
 enable completion.
 
-`ctl_server.cpp` maintains a mutex-protected state cache and suppresses patches
-that do not change cached values. The cache is updated after successful
-writing of the complete JSON line. Protocol writes are mutex-serialized because
-vendor callbacks may emit events concurrently with command responses.
+`protocol/stdio.rs` and `protocol/json.rs` maintain a mutex-protected state cache
+and suppress patches that do not change cached values. The cache is updated after
+writing the complete JSON line. Protocol writes are serialized under
+`io::stdout().lock()` because vendor callbacks may emit events concurrently with
+command responses.
 
 ## Backend Detection
 
-`backend_factory.cpp` checks in this order and logs the observed `radio0`
+`backend/factory.rs` checks in this order and logs the observed `radio0`
 driver name once on stderr (`drv/detect`):
 
-1. `/sys/class/video4linux/radio0/name` (when readable) must contain `iris` or
-   `tavarua` (case-insensitive) alongside `/dev/radio0` to select legacy
-   (`BackendKind::kV4l2Qcom`). If the sysfs name node is absent while
-   `/dev/radio0` exists, legacy fallback is retained for older kernels.
-2. A name containing `s610` alongside `/dev/radio0` selects Samsung Exynos S610
-   (`BackendKind::kV4l2Exynos`, protocol token `v4l2_exynos`).
-3. Other names (`si4709`, etc.) or empty names do not select a V4L2 backend and
-   fall through. Existence of `libfm-hci.so` in known system_ext, vendor,
-   system vendor, system, or ODM 32/64-bit locations selects Qualcomm FM HCI
-   (`BackendKind::kHciQcom`).
-4. Otherwise no backend is available (`BackendKind::kNone` / `ERR_UNSUPPORTED`).
+1. `/sys/class/video4linux/radio0/device/driver` symlink or `radio0/name`
+   containing `rtc6226` alongside `/dev/radio0` selects Richwave RTC6226
+   (`BackendKind::V4l2Rtc6226`, protocol token `v4l2_rtc6226`).
+2. `/sys/class/video4linux/radio0/name` containing `iris` or `tavarua`
+   (case-insensitive) alongside `/dev/radio0` selects Qualcomm V4L2
+   (`BackendKind::V4l2Qcom`, protocol token `v4l2_qcom`). If the sysfs name node
+   is absent while `/dev/radio0` exists, Qualcomm V4L2 fallback is retained for
+   older kernels.
+3. A name containing `s610` alongside `/dev/radio0` selects Samsung Exynos S610
+   (`BackendKind::V4l2Exynos`, protocol token `v4l2_exynos`).
+4. Other names (`si4709`, etc.) or empty names do not select a V4L2 backend and
+   fall through. Existence of `libfm-hci.so` in known `system_ext`, `vendor`,
+   `system/vendor`, `system`, or `odm` 32/64-bit locations selects Qualcomm FM HCI
+   (`BackendKind::HciQcom`, protocol token `hci_qcom`).
+5. Otherwise no backend is available (`BackendKind::None` / `ERR_UNSUPPORTED`).
 
 Detection tests file existence and the sysfs driver name string only. It does not prove that `/dev/radio0` can
 be opened or that `libfm-hci.so` can bind to the HAL service.
@@ -440,29 +423,29 @@ attempts `dlopen()` across those paths before falling back to `"libfm-hci.so"`.
 
 ## Region Model
 
-| Region | Range kHz | Emphasis | RDS mode | Legacy band | HAL region |
+| Region | Range kHz | Emphasis | RDS mode | V4L2 band | HCI region |
 | --- | ---: | --- | --- | ---: | ---: |
 | `eu` | 87500-108000 | 50 us | RDS | 1 | 1 |
 | `us` | 87500-108000 | 75 us | RBDS | 1 | 0 |
 | `jp` | 76000-95000 | 50 us | RDS | 2 | 2 |
 | `jp_wide` | 76000-108000 | 50 us | RDS | 3 | 3 |
 
-Changing region at runtime also updates emphasis and RDS standard. Both
-adapters clamp the current frequency to the new limits when necessary.
+Changing region at runtime also updates emphasis and RDS standard. All
+backends clamp the current frequency to the new limits when necessary.
 
-Reverse-engineering notes in `native/.ideas/region.md` report that a stock FM2
-application was observed writing vendor region `4` while controlling actual
-limits through explicit lower/upper controls. Current code intentionally uses
-the table above. Treat changes to this mapping as hardware-sensitive.
+Earlier reverse-engineering notes reported that a stock FM2 application was
+observed writing vendor region `4` while controlling actual limits through
+explicit lower/upper controls. Current code intentionally uses the table above.
+Treat changes to this mapping as hardware-sensitive.
 
 ## Qualcomm FM HCI Backend (`hci_qcom`)
 
 ### ABI and Initialization
 
-`native/backend/hci_qcom/hci_qcom_protocol.h` defines the 3-symbol `libfm-hci.so`
-C ABI (`fm_hci_init`, `fm_hci_transmit`, `fm_hci_close`) and Qualcomm's Helium
-FM HCI command/event packet layouts (opcodes, event codes, unpacked request
-structs, packed `hci_ev_tune_status`).
+`fmbin-rs/src/backend/hci_qcom/protocol.rs` defines the 3-symbol `libfm-hci.so`
+C ABI (`fm_hci_init`, `fm_hci_transmit`, `fm_hci_close`) and Qualcomm's Cherokee/Helium
+FM HCI command/event packet layouts (opcodes, event codes, request structs, and
+`hci_ev_tune_status`).
 
 Initialization in `HciQcomBackend::init()` performs:
 
@@ -640,9 +623,9 @@ or V4L2 control failure). Busy, scan-active, or settle-window skipped requests
 do not change capability or emit metric clears. Whenever the active metric
 changes in either direction (SINR to RMSSI fallback, including synchronous HAL
 rejection, or RMSSI to SINR recovery), the inactive metric is explicitly cleared
-via `RADIO_PATCH_CLEAR_METRIC` (`"sinr": null` / `"rmssi": null`). Repeated or
+via `MetricPatch::Clear` (`"sinr": null` / `"rmssi": null`). Repeated or
 already-absent metric clears are deduplicated at JSON serialization time in
-`ctl_json.cpp`, where cleared fields normalize back to `RADIO_PATCH_ABSENT_METRIC`.
+`protocol/json.rs`, where cleared fields normalize back to `MetricPatch::Absent`.
 
 ### HAL RDS and Audio
 
@@ -705,12 +688,11 @@ Parsers use count/length fields inside payloads and must trust vendor memory.
 ABI or payload incompatibility can therefore cause out-of-bounds reads.
 
 Audio-related native behavior includes mono/stereo mode, soft mute during
-configuration, and Slimbus control. `QualcommNative.refreshAudioRoute()` toggles
-Slimbus off then on for HAL devices. Native code does not configure the wider
-Android AudioPolicy/AudioManager route. `kV4l2CtrlAudioPath` exists but is not
-currently used.
+configuration, and Slimbus control. `NativeTunerController.refreshAudioRoute()`
+toggles Slimbus off then on for `hci_qcom` devices. Native code does not
+configure the wider Android AudioPolicy/AudioManager route.
 
-## Legacy V4L2 Backend
+## Qualcomm V4L2 & Richwave RTC6226 Backend (`v4l2_qcom` / `v4l2_rtc6226`)
 
 ### Initialization and Open
 
@@ -741,7 +723,7 @@ Bootstrap mode selection is pure (`select_v4l2_bootstrap_mode()`):
   (`direct_v4l2_transport_ = true`) within the same `V4l2QcomBackend` instance,
   and continues via the direct no-firmware sequence (`hw.fm.init=1`, 200 ms
   settle, event thread before `STATE=RX`, and bounded `RADIO_READY` wait). This
-  is an intra-backend transport fallback and does not cross into `HalHeliumBackend`.
+  is an intra-backend transport fallback and does not cross into `HciQcomBackend`.
 
 On the legacy firmware path (`direct_v4l2_transport_ == false`), after
 `STATE=RX`, `command_setup_receiver()` issues two non-fatal vendor steps
@@ -952,11 +934,11 @@ non-positive frequency and negative PTY/array entries.
 must remain a single valid JSON line. Any protocol extension must be
 implemented in all of these places:
 
-1. Native patch structure in `ctl_server.h`.
-2. Native serialization/cache in `ctl_json.*`.
+1. Native patch structure in `fmbin-rs/src/protocol/state.rs`.
+2. Native serialization/cache in `fmbin-rs/src/protocol/json.rs`.
 3. Backend event construction.
 4. Java parsing in `NativeEventParser` and state representation.
-5. Native host tests for JSON and parsers.
+5. Rust host tests for JSON and parsers.
 
 ## Error Handling and Logging
 
@@ -1025,10 +1007,11 @@ returned zero bytes and no raw group event arrived. The standard TP, TA and
 M/S control queries and reads, as well as `read()` on the tuned device,
 returned `EINVAL`.
 
-Shared server logs use `srv/<scope>`. Backend logs use `helium/<scope>`,
-`qcv4l2/<scope>` or `exynos/<scope>` and pad the scope to seven characters.
+Shared server logs use `srv/<scope>`, `drv/<scope>`, and `audio/<scope>`.
+Backend logs use `hci/<scope>`, `qcv4l2/<scope>`, `rtc6226/<scope>`, or
+`exynos/<scope>` and pad the scope to seven characters (`Logger` in `src/log.rs`).
 
-Legacy and HAL backend logs use the same shape:
+All backends share the same log shape:
 
 ```text
 <backend>/<scope>: <operation> key=value...
@@ -1066,38 +1049,24 @@ at a point consistent with callback and failure semantics.
 
 ## Tests and Verification Boundaries
 
-Host-side GoogleTest is enabled with `RFM_NATIVE_TESTS=ON`. Current tests cover:
+Host-side Rust tests and Clippy run via `make test-native`
+(`cd fmbin-rs && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings`,
+plus `cargo fmt --check` enforced in CI). Current host tests cover:
 
-- PS, RT, AF, and station-list parsing
-- JSON serialization and state-cache behavior
-- standard-I/O request-frame parsing
-- command validation before backend lookup, `jump` frequency replies, volume
-  results, `set_force_use` dispatch and both shutdown aliases (`tests/command_router_test.cpp`)
-- strict startup configuration parsing
-- HAL shutdown callback waits, pending OFF/rollback cleanup, timeout, and retry
-  using an injected vendor interface (not device HAL libraries)
-- Legacy V4L2 Qcom lifecycle transitions (repeated `enable` rejection,
-  `disable` -> `enable` recovery, setup/timeout rollback joining the event
-  thread) and bidirectional metric switching using fake fd/ioctl/sleep
-  overrides (`tests/v4l2_qcom_lifecycle_test.cpp`)
-- HAL signal-metric switching, sync/async SINR fallback, recovery clears, and
-  skipped-poll preservation (`tests/hal_metric_test.cpp`)
-- Backend detection allowlist/fallback matrix (`tests/backend_factory_test.cpp`)
-- region profiles and frequency clamping
-- frequency-list formatting
-- shared sequential-scan result collection
-- legacy sequential-scan state transitions
-- signed-low-byte RMSSI decoding (`tests/rmssi_test.cpp`)
-- RMSSI polling deadline arithmetic with an injected clock
-  (`tests/periodic_deadline_test.cpp`)
+- PS, RT, AF, ECC, RT+, and station-list parsing (`tests/rds_and_rt_plus.rs`)
+- shared 4-block raw RDS group decoding (CT 4A, PTYN 10A, TP/TA/MS, EBU Latin)
+- JSON serialization and state-cache deduplication (`tests/core_and_protocol.rs`)
+- standard-I/O request-frame parsing, command router, and subprocess protocol tests (`tests/stdio_subprocess.rs`)
+- strict startup configuration parsing, region profiles, frequency clamping, RMSSI decoding, and periodic deadline math
+- `hci_qcom` lifecycle, antenna fallback, shutdown timeout, SINR/RMSSI metrics, PS/RT/ECC/RT+, validated raw 4A/10A RDS, rejected tune rollback, single-seek watchdog, and scan wrap (`src/backend/hci_qcom/tests.rs`)
+- `v4l2_qcom` and `v4l2_rtc6226` bootstrap classification, lifecycle transitions, RTC6226 `read()` RDS transport, and scan state (`src/backend/v4l2_qcom/tests.rs`)
+- `v4l2_exynos` controls, S610 raw RDS decoding, and top-of-band scan handling (`src/backend/v4l2_exynos/tests.rs`)
+- backend detection allowlist/fallback matrix (`src/backend/factory.rs`)
 
 Current host tests do not cover:
 
-- standard-I/O process transport and EOF-driven shutdown
-- `dlopen` and vendor ABI compatibility
-- device HAL callback lifecycle or HAL scan state machine
-- legacy ioctl and event-thread behavior
-- synchronization, shutdown, or Android/native end-to-end behavior
+- `dlopen` and real vendor `libfm-hci.so` / kernel ioctl ABI compatibility
+- hardware audio routing, vendor control ordering, or radio RF behavior on real devices
 
 After parser, config, region, or JSON changes, run:
 
@@ -1160,16 +1129,13 @@ Use this list as a pre-change checklist:
 
 Agent-facing documentation layers:
 
-- `native/AGENTS.md` — dense auto-loaded summary for routine work in
-  `native/`.
+- `fmbin-rs/AGENTS.md` — dense auto-loaded summary for routine work in
+  `fmbin-rs/`.
 - this document — full specification for deep protocol or vendor rework.
 - `app/AGENTS.md` and `app/ARCHITECTURE.md` — the Android side,
   including the bridge classes above.
-
-- `native/README.md` is a shorter human-oriented overview; treat the command
+- `fmbin-rs/README.md` is a shorter human-oriented overview; treat the command
   tables here as canonical when they disagree.
-- `native/backend/v4l2_qcom/README.md`, `native/backend/v4l2_exynos/README.md`,
-  and `native/backend/hci_qcom/README.md` summarize each backend directory.
 
 Use source code and this document for current navigation. Update this document
 when architecture, protocol, lifecycle, or known invariants change.

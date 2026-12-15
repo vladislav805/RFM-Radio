@@ -5,7 +5,7 @@
 * Wymagany jest dostęp root.
 * Wymagany jest Android 6.0 lub nowszy.
 * Zgodność zależy od modułu FM, sterowników producenta oraz komponentów fabrycznego lub niestandardowego ROM-u. Sam procesor Qualcomm Snapdragon lub Samsung Exynos nie gwarantuje obsługi.
-* Obsługiwane są Qualcomm V4L2 (Tavarua/Iris), Qualcomm Helium oraz Samsung Exynos S610.
+* Obsługiwane są Qualcomm V4L2 (Tavarua/Iris), Qualcomm FM HCI (libfm-hci), Richwave RTC6226 (V4L2) oraz Samsung Exynos S610.
 * Przewodowe słuchawki nie są wymagane jako antena FM (dostępny jest wybór anteny wewnętrznej, jeśli urządzenie ją obsługuje).
 
 **Funkcje:**
@@ -13,7 +13,7 @@
 * Odbiór radia FM bez połączenia z internetem.
 * Ręczne strojenie, wyszukiwanie sprzętowe i skanowanie całego pasma.
 * Wskaźniki siły sygnału oraz odbioru stereo/mono w czasie rzeczywistym, a także sprzętowy filtr wycinający (notch filter) tłumiący zakłócenia EMI na Qualcomm.
-* Metadane RDS i RBDS, w tym PS, RT, RT+, PTY, TP, PI, ECC/kraj i częstotliwości alternatywne, jeśli są nadawane przez stację i obsługiwane przez sterownik.
+* Metadane RDS i RBDS, w tym PS, RT, RT+, PTY, PTYN, CT, TP, TA, M/S, PI, ECC/kraj i częstotliwości alternatywne, jeśli są nadawane przez stację i obsługiwane przez sterownik.
 * Regiony tunera: Europa, Stany Zjednoczone, standardowa Japonia i rozszerzone pasmo japońskie.
 * Ulubione stacje z własnymi nazwami, wiele list, zmiana kolejności metodą przeciągnij i upuść oraz import i eksport w formatach JSON i ZIP.
 * Nagrywanie do 16-bitowego PCM WAV, MP3 (128/192 kbit/s stereo) lub Ogg Opus (96 kbit/s stereo VBR) z wbudowanymi metadanymi RDS, telemetrią sygnału i przebiegiem fali oraz opcjonalnym dołączeniem 5 sekund audycji przed rozpoczęciem nagrywania.
