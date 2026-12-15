@@ -9,6 +9,7 @@ import androidx.annotation.VisibleForTesting;
 import androidx.preference.PreferenceManager;
 
 import com.vlad805.fmradio.enums.AppTheme;
+import com.vlad805.fmradio.enums.RdsCtDisplayMode;
 import com.vlad805.fmradio.enums.RecordingFormat;
 
 /**
@@ -33,6 +34,7 @@ public final class Storage {
 		public static final String TUNER_SIGNAL_THRESHOLD = "tuner_signal_threshold";
 
 		public static final String RDS_AUTO_AF = "rds_auto_af";
+		public static final String RDS_CT_DISPLAY = "rds_ct_display";
 
 		public static final String RECORDING_DIRECTORY = "recording_directory_template";
 		public static final String RECORDING_FILENAME = "recording_filename_template";
@@ -85,6 +87,7 @@ public final class Storage {
 		static final boolean TUNER_POWER_MODE = false;
 
 		static final boolean RDS_AUTO_AF = false;
+		static final RdsCtDisplayMode RDS_CT_DISPLAY = RdsCtDisplayMode.TIME_ONLY;
 
 		static final String RECORDING_DIRECTORY = "{year}-{month}-{date}";
 		static final String RECORDING_FILENAME = "RFM-{year}{month}{date}-{hour}{minute}{second}-{frequency}";
@@ -197,6 +200,13 @@ public final class Storage {
 
 	public boolean isAutoAfEnabled() {
 		return getPrefBoolean(Key.RDS_AUTO_AF, Default.RDS_AUTO_AF);
+	}
+
+	@NonNull
+	public RdsCtDisplayMode getRdsCtDisplayMode() {
+		return RdsCtDisplayMode.fromPreferenceValue(
+				getPrefString(Key.RDS_CT_DISPLAY, Default.RDS_CT_DISPLAY.getPreferenceValue())
+		);
 	}
 
 	// --- Recording preferences (UI-bound) ---

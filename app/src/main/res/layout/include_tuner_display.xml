@@ -19,7 +19,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <!-- CENTER: LARGE FREQUENCY + MHz + CT (optional) -->
+        <!-- CENTER: LARGE FREQUENCY + MHz (fixed position) + CT pinned to bottom -->
         <TextView
             android:id="@+id/frequency_mhz"
             android:layout_width="wrap_content"
@@ -45,6 +45,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
             android:fontFamily="sans-serif-medium"
             android:maxLines="1"
             android:text="@string/mhz_unit"
@@ -59,20 +60,19 @@
             android:id="@+id/frequency_ct"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
             android:fontFamily="monospace"
             android:fontFeatureSettings="tnum"
             android:gravity="center"
             android:includeFontPadding="false"
             android:maxLines="1"
+            android:minLines="1"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="11sp"
-            android:visibility="gone"
+            android:visibility="invisible"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/frequency_unit"
-            tools:text="13.12.2026 01:58"
+            tools:text="01:58"
             tools:visibility="visible" />
 
         <!-- TOP LEFT: SIGNAL + STEREO/MONO -->

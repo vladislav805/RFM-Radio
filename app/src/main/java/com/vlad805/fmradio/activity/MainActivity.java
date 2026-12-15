@@ -795,6 +795,11 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         if (mFavoritesView != null) {
             mFavoritesView.setColumnCount(mStorage.getFavoritesColumns());
         }
+
+        if (mFrequencyInfo != null) {
+            mFrequencyInfo.setCtDisplayMode(mStorage.getRdsCtDisplayMode());
+        }
+
         updateFavoriteFrequencyMarkers();
     }
 

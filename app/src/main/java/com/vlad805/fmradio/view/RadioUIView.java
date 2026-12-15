@@ -13,6 +13,7 @@ import android.view.View;
 import android.widget.TableLayout;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
@@ -24,6 +25,7 @@ import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.Utils;
 import com.vlad805.fmradio.UtilsLocalization;
 import com.vlad805.fmradio.controller.RadioState;
+import com.vlad805.fmradio.enums.RdsCtDisplayMode;
 import com.vlad805.fmradio.models.RtPlusFields;
 import com.vlad805.fmradio.models.RtPlusInfo;
 import com.vlad805.fmradio.preferences.BandUtils;
@@ -65,7 +67,9 @@ public final class RadioUIView {
 	private String mLastPtyLabel = "";
 	private String mLastPsText = "";
 	private String mLastPiText = "";
+	private String mLastRawCt = "";
 	private String mLastCtText = "";
+	private RdsCtDisplayMode mCtDisplayMode = RdsCtDisplayMode.TIME_ONLY;
 	private String mLastRtText = "";
 	private boolean mShowingEmptyRt = true;
 	private ValueAnimator mRtAppendAnimator;
@@ -73,6 +77,7 @@ public final class RadioUIView {
 	public RadioUIView(final View root) {
 		mContext = root.getContext();
 		mStorage = Storage.get(mContext);
+		mCtDisplayMode = mStorage.getRdsCtDisplayMode();
 
 		mFrequencyView = root.findViewById(R.id.frequency_mhz);
 		mRdsCt = root.findViewById(R.id.frequency_ct);
@@ -201,6 +206,15 @@ public final class RadioUIView {
 		if (!enabled) {
 			cancelRtAppendAnimator();
 		}
+	}
+
+	public void setCtDisplayMode(@NonNull final RdsCtDisplayMode mode) {
+		if (mCtDisplayMode == mode) {
+			return;
+		}
+
+		mCtDisplayMode = mode;
+		updateClockTimeDisplay(mLastRawCt);
 	}
 
 	/**
@@ -367,19 +381,8 @@ public final class RadioUIView {
 			updatePtyDisplay(mLastPtyKindLabel, mLastPtyText);
 		}
 
-		if (mRdsCt != null) {
-			final String ct = formatClockTimeForDisplay(rawCt);
-			if (ct.isEmpty()) {
-				mLastCtText = "";
-				mRdsCt.setVisibility(View.GONE);
-			} else {
-				mRdsCt.setVisibility(View.VISIBLE);
-				if (!ct.equals(mLastCtText)) {
-					mLastCtText = ct;
-					setTextSmooth(mRdsCt, ct);
-				}
-			}
-		}
+		mLastRawCt = rawCt != null ? rawCt : "";
+		updateClockTimeDisplay(mLastRawCt);
 
 		final String pi = rawPi != null ? rawPi.trim() : "";
 		final String country = rawCountry == null
@@ -392,18 +395,51 @@ public final class RadioUIView {
 		}
 	}
 
-	private static String formatClockTimeForDisplay(final String rawCt) {
-		if (rawCt == null) {
+	private void updateClockTimeDisplay(final String rawCt) {
+		if (mRdsCt == null) {
+			return;
+		}
+
+		final String ct = formatClockTimeForDisplay(rawCt, mCtDisplayMode);
+
+		if (ct.isEmpty()) {
+			mLastCtText = "";
+			mRdsCt.setVisibility(View.INVISIBLE);
+		} else {
+			mRdsCt.setVisibility(View.VISIBLE);
+
+			if (!ct.equals(mLastCtText)) {
+				mLastCtText = ct;
+				setTextSmooth(mRdsCt, ct);
+			}
+		}
+	}
+
+	static String formatClockTimeForDisplay(final String rawCt, @NonNull final RdsCtDisplayMode mode) {
+		if (mode == RdsCtDisplayMode.HIDDEN || rawCt == null) {
 			return "";
 		}
+
 		final String trimmed = rawCt.trim();
-		// Wire format from native is "YYYY-MM-DD HH:MM:SS"; display as "DD.MM.YYYY HH:MM".
+
+		if (trimmed.isEmpty()) {
+			return "";
+		}
+
+		// Wire format from native is "YYYY-MM-DD HH:MM:SS".
 		if (trimmed.length() >= 16 && trimmed.charAt(4) == '-' && trimmed.charAt(7) == '-' && trimmed.charAt(10) == ' ') {
+			final String timePart = trimmed.substring(11, 16);
+
+			if (mode == RdsCtDisplayMode.TIME_ONLY) {
+				return timePart;
+			}
+
 			return trimmed.substring(8, 10) + "."
 					+ trimmed.substring(5, 7) + "."
 					+ trimmed.substring(0, 4) + " "
-					+ trimmed.substring(11, 16);
+					+ timePart;
 		}
+
 		return trimmed;
 	}
 
@@ -579,9 +615,10 @@ public final class RadioUIView {
 		if (mRdsMs != null) {
 			mRdsMs.setVisibility(View.GONE);
 		}
+		mLastRawCt = "";
 		mLastCtText = "";
 		if (mRdsCt != null) {
-			mRdsCt.setVisibility(View.GONE);
+			mRdsCt.setVisibility(View.INVISIBLE);
 		}
 		final String placeholder = getContext().getString(R.string.rds_placeholder);
 		cancelRtAppendAnimator();

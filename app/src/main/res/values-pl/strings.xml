@@ -236,6 +236,10 @@
 		stacji radiowej, tuner automatycznie przełączy się na częstotliwość o najlepszej jakości.
 	</string>
 	<string name="pref_tuner_rds_auto_af_disabled">Jeśli sygnał się pogorszy, nic się nie stanie, dane o alternatywnych częstotliwościach ze stacji radiowej zostaną zignorowane.</string>
+	<string name="pref_rds_ct_display_title">Czas stacji (CT)</string>
+	<string name="pref_rds_ct_display_hidden">Ukryj</string>
+	<string name="pref_rds_ct_display_time">Tylko godzina</string>
+	<string name="pref_rds_ct_display_full">Data i godzina</string>
 	<string name="menu_speaker">Graj przez głośnik</string>
 	<string name="menu_output">Wyjście audio</string>
 	<string name="menu_output_headphones">Słuchawki</string>

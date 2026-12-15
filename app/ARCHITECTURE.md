@@ -560,6 +560,7 @@ inside `Storage.java`.
 | `tuner_signal_threshold` | `"weak"` | `very_weak` / `weak` / `strong` / `very_strong` seek sensitivity |
 | `tuner_power_mode` | false | false=normal, true=low |
 | `rds_auto_af` | false | automatic AF jump |
+| `rds_ct_display` | `"time"` | RDS CT display mode: `"hidden"`, `"time"`, `"full"` |
 | `recording_directory_template` | `{year}-{month}-{date}` | directory template |
 | `recording_filename_template` | `RFM-{year}{month}{date}-{hour}{minute}{second}-{frequency}` | filename template (`{year}`, `{month}`, `{date}`, `{hour}`, `{minute}`, `{second}`, `{frequency}`, `{pi}`, `{counter}`) |
 | `recording_format` | `"mp3"` | `"mp3"`, `"opus"`, `"wav"` (`RecordingFormat`) |

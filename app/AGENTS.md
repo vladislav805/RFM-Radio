@@ -269,7 +269,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `PcmRecorderSessionTest`, `RfmMetadataCodecTest`, `WaveformAccumulatorTest`,
   `RecordingMetadataIOTest`, `RecordingStorageTest`, `NativeTunerProbeTest`,
   `ByteRingBufferTest`, `DiagnosticLogCollectorTest`, `RecordSchemaHelperTest`,
-  `FMServiceAutoAfTest`, `RecordingEncodingTest`.
+  `FMServiceAutoAfTest`, `RecordingEncodingTest`, `RadioUIViewCtFormatTest`.
 - Remaining leftovers: `service/streaming/` (empty).
 
 ## Critical Android Bridge Traps

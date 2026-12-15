@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import androidx.annotation.Nullable;
 
 import com.vlad805.fmradio.enums.AppTheme;
+import com.vlad805.fmradio.enums.RdsCtDisplayMode;
 import com.vlad805.fmradio.enums.RecordingFormat;
 import com.vlad805.fmradio.service.fm.implementation.NativeTunerController;
 
@@ -94,6 +95,7 @@ public class StorageTest {
         assertEquals(Storage.Default.TUNER_ANTENNA, storage.getAntenna());
         assertEquals(Storage.Default.TUNER_POWER_MODE, storage.isLowPowerMode());
         assertEquals(Storage.Default.RDS_AUTO_AF, storage.isAutoAfEnabled());
+        assertEquals(Storage.Default.RDS_CT_DISPLAY, storage.getRdsCtDisplayMode());
 
         assertEquals(Storage.Default.RECORDING_DIRECTORY, storage.getRecordingDirectory());
         assertEquals(Storage.Default.RECORDING_FILENAME, storage.getRecordingFilename());
@@ -146,6 +148,7 @@ public class StorageTest {
         storageDefaults.put(Storage.Key.TUNER_ANTENNA, String.valueOf(storage.getAntenna()));
         storageDefaults.put(Storage.Key.TUNER_POWER_MODE, String.valueOf(storage.isLowPowerMode()));
         storageDefaults.put(Storage.Key.RDS_AUTO_AF, String.valueOf(storage.isAutoAfEnabled()));
+        storageDefaults.put(Storage.Key.RDS_CT_DISPLAY, storage.getRdsCtDisplayMode().getPreferenceValue());
         storageDefaults.put(Storage.Key.RECORDING_DIRECTORY, storage.getRecordingDirectory());
         storageDefaults.put(Storage.Key.RECORDING_FILENAME, storage.getRecordingFilename());
         storageDefaults.put(Storage.Key.RECORDING_FORMAT, storage.getRecordingFormat().getPreferenceValue());
@@ -209,6 +212,7 @@ public class StorageTest {
                 .putString(Storage.Key.TUNER_ANTENNA, " 1 ")
                 .putBoolean(Storage.Key.TUNER_POWER_MODE, true)
                 .putBoolean(Storage.Key.RDS_AUTO_AF, true)
+                .putString(Storage.Key.RDS_CT_DISPLAY, RdsCtDisplayMode.FULL.getPreferenceValue())
                 .putString(Storage.Key.RECORDING_DIRECTORY, "custom/{year}")
                 .putString(Storage.Key.RECORDING_FILENAME, "rec-{frequency}")
                 .putString(Storage.Key.RECORDING_FORMAT, RecordingFormat.OPUS.getPreferenceValue())
@@ -234,6 +238,7 @@ public class StorageTest {
         assertEquals(1, storage.getAntenna());
         assertTrue(storage.isLowPowerMode());
         assertTrue(storage.isAutoAfEnabled());
+        assertEquals(RdsCtDisplayMode.FULL, storage.getRdsCtDisplayMode());
 
         assertEquals("custom/{year}", storage.getRecordingDirectory());
         assertEquals("rec-{frequency}", storage.getRecordingFilename());

@@ -120,6 +120,16 @@
             app:summaryOn="@string/pref_tuner_rds_auto_afenabled"
             app:title="@string/pref_tuner_rds_auto_af" />
 
+        <com.vlad805.fmradio.preferences.ExpandableListPreference
+            app:defaultValue="time"
+            app:dialogTitle="@string/pref_rds_ct_display_title"
+            app:entries="@array/pref_rds_ct_display_entries"
+            app:entryValues="@array/pref_rds_ct_display_values"
+            app:icon="@drawable/ic_clock"
+            app:key="rds_ct_display"
+            app:title="@string/pref_rds_ct_display_title"
+            app:useSimpleSummaryProvider="true" />
+
     </PreferenceScreen>
 
     <PreferenceScreen
