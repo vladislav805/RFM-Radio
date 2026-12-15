@@ -143,6 +143,7 @@
 	<string name="pref_diagnostics_logging">Zbieranie logów diagnostycznych</string>
 	<string name="pref_diagnostics_logging_off">Wyłączone. Włącz przed odtworzeniem problemu.</string>
 	<string name="pref_diagnostics_logging_on">Włączone. Logi FM i audio trafiają do pamięci RAM.</string>
+	<string name="pref_diagnostics_logging_on_buffered">Włączone. Logi FM i audio trafiają do pamięci RAM (w buforze %1$s).</string>
 	<string name="pref_diagnostics_save">Zapisz logi diagnostyczne</string>
 	<string name="pref_diagnostics_save_summary">Zapisz archiwum ZIP z logami FM i informacjami o urządzeniu w wybranym folderze.</string>
 	<string name="pref_diagnostics_saved">Logi diagnostyczne zostały zapisane.</string>

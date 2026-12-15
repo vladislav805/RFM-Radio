@@ -122,6 +122,7 @@
 	<string name="pref_diagnostics_logging">Collect diagnostic logs</string>
 	<string name="pref_diagnostics_logging_off">Disabled. Turn on before reproducing an issue.</string>
 	<string name="pref_diagnostics_logging_on">Enabled. Capturing FM and audio logs in RAM.</string>
+	<string name="pref_diagnostics_logging_on_buffered">Enabled. Capturing FM and audio logs in RAM (%1$s buffered).</string>
 	<string name="pref_diagnostics_save">Save diagnostic logs</string>
 	<string name="pref_diagnostics_save_summary">Save collected FM logs and device info as a ZIP file to a chosen folder.</string>
 	<string name="pref_diagnostics_saved">Diagnostic logs saved.</string>

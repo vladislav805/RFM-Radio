@@ -69,6 +69,7 @@
 	<string name="pref_diagnostics_logging">Сбор диагностических логов</string>
 	<string name="pref_diagnostics_logging_off">Выключено. Включите перед воспроизведением проблемы.</string>
 	<string name="pref_diagnostics_logging_on">Включено. FM- и аудиологи пишутся в ОЗУ.</string>
+	<string name="pref_diagnostics_logging_on_buffered">Включено. FM- и аудиологи пишутся в ОЗУ (в буфере %1$s).</string>
 	<string name="pref_diagnostics_save">Сохранить диагностические логи</string>
 	<string name="pref_diagnostics_save_summary">Сохранить ZIP-архив с FM-логами и сведениями об устройстве в выбранную папку.</string>
 	<string name="pref_diagnostics_saved">Диагностические логи сохранены.</string>

@@ -2,6 +2,7 @@ package com.vlad805.fmradio.diagnostics;
 
 import android.content.Context;
 import android.os.Build;
+import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -215,7 +216,7 @@ public final class DiagnosticLogExporter {
             @NonNull final OutputStream output
     ) throws IOException {
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
-            putText(zip, "metadata.txt", buildMetadata(context));
+            putText(zip, "metadata.txt", buildMetadata(context, "ring_buffer"));
             zip.putNextEntry(new ZipEntry("fm-log.txt"));
             collector.writeTo(zip);
             zip.closeEntry();
@@ -228,16 +229,17 @@ public final class DiagnosticLogExporter {
             @NonNull final OutputStream output
     ) throws IOException {
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
-            putText(zip, "metadata.txt", buildMetadata(context));
+            putText(zip, "metadata.txt", buildMetadata(context, "logcat_snapshot"));
             putFile(zip, "fm-log.txt", logFile);
         }
     }
 
-    private static String buildMetadata(final Context context) {
+    private static String buildMetadata(final Context context, final String logSource) {
         final Storage storage = Storage.get(context);
         final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US);
         dateFormat.setTimeZone(TimeZone.getDefault());
         return "created=" + dateFormat.format(new Date()) + '\n'
+                + "log_source=" + logSource + '\n'
                 + "app_version=" + BuildConfig.VERSION_NAME + '\n'
                 + "app_build=" + BuildConfig.VERSION_CODE + '\n'
                 + "build_type=" + BuildConfig.BUILD_TYPE + '\n'
@@ -245,6 +247,8 @@ public final class DiagnosticLogExporter {
                 + "model=" + Build.MODEL + '\n'
                 + "device=" + Build.DEVICE + '\n'
                 + "product=" + Build.PRODUCT + '\n'
+                + "hardware=" + Build.HARDWARE + '\n'
+                + "abi=" + TextUtils.join(",", Build.SUPPORTED_ABIS) + '\n'
                 + "android=" + Build.VERSION.RELEASE + '\n'
                 + "sdk=" + Build.VERSION.SDK_INT + '\n'
                 + "fingerprint=" + Build.FINGERPRINT + '\n'

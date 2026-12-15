@@ -22,7 +22,8 @@ public final class DiagnosticLogCollector {
             + "'radio_helium:V' 'fm_hci:V' "
             + "'vendor.qti.hardware.fm@1.0-FmHci:V' "
             + "'vendor.qti.hardware.fm-service:V' "
-            + "'AndroidRuntime:E' '*:S'";
+            + "'AudioFlinger:W' 'APM_AudioPolicyManager:W' "
+            + "'AndroidRuntime:E' 'DEBUG:F' 'libc:F' '*:S'";
 
     private final ByteRingBuffer buffer = new ByteRingBuffer(BUFFER_CAPACITY);
     private final Object processLock = new Object();
@@ -70,6 +71,10 @@ public final class DiagnosticLogCollector {
 
     public boolean hasData() {
         return buffer.size() > 0;
+    }
+
+    public int getBufferedBytes() {
+        return buffer.size();
     }
 
     public void writeTo(final OutputStream output) throws IOException {

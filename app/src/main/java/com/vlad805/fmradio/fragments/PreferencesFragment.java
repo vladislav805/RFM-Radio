@@ -15,6 +15,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.format.Formatter;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -153,6 +154,8 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		if (language != null) {
 			language.setValue(resolveCurrentLanguageValue(language));
 		}
+
+		updateDiagnosticsBufferSummary();
 	}
 
 	@Override
@@ -518,6 +521,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		}
 
 		if (diagnosticsLogging != null) {
+			updateDiagnosticsBufferSummary(diagnosticsLogging);
 			diagnosticsLogging.setOnPreferenceChangeListener((preference, newValue) -> {
 				final boolean enabled = (boolean) newValue;
 
@@ -529,8 +533,38 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 					diagnosticsShare.setVisible(enabled);
 				}
 
+				if (!enabled) {
+					diagnosticsLogging.setSummaryOn(R.string.pref_diagnostics_logging_on);
+				}
+
 				return true;
 			});
+		}
+	}
+
+	private void updateDiagnosticsBufferSummary() {
+		final SwitchPreferenceCompat diagnosticsLogging = findPreference(Storage.Key.DIAGNOSTICS_LOGGING);
+
+		if (diagnosticsLogging != null) {
+			updateDiagnosticsBufferSummary(diagnosticsLogging);
+		}
+	}
+
+	private void updateDiagnosticsBufferSummary(@NonNull final SwitchPreferenceCompat preference) {
+		final Context context = getContext();
+
+		if (context == null) {
+			return;
+		}
+
+		final DiagnosticLogCollector collector = FMService.getActiveDiagnosticCollector();
+		final int bufferedBytes = collector != null ? collector.getBufferedBytes() : 0;
+
+		if (bufferedBytes > 0) {
+			final String size = Formatter.formatShortFileSize(context, bufferedBytes);
+			preference.setSummaryOn(getString(R.string.pref_diagnostics_logging_on_buffered, size));
+		} else {
+			preference.setSummaryOn(R.string.pref_diagnostics_logging_on);
 		}
 	}
 

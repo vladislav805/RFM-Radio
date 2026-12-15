@@ -191,6 +191,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
         @Override
         public void onRecordingInterrupted(@NonNull final RecordingResult partialResult, @NonNull final Throwable error) {
+            Log.e(TAG, "Recording interrupted", error);
             runOnMainThread(() -> {
                 if (mDestroyed) {
                     return;
@@ -207,6 +208,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
         @Override
         public void onRecordingFailed(@NonNull final Throwable error) {
+            Log.e(TAG, "Recording failed", error);
             runOnMainThread(() -> {
                 if (mDestroyed) {
                     return;
@@ -339,12 +341,14 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
 
         if (mTunerDriver == null) {
+            Log.e(TAG, "Cannot start radio session: no tuner driver available");
             mSessionActive = false;
             onInternalStateChanged(mState.applyStatus(TunerStatus.FATAL_ERROR));
             stopSelf();
             return;
         }
 
+        Log.i(TAG, "Starting radio session: driver=" + mTunerDriverKind);
         RecordingAudioPlayer.pauseActivePlayback();
         mSessionActive = true;
         ContextCompat.startForegroundService(this, new Intent(this, FMService.class).setAction(ACTION_START));
@@ -481,6 +485,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 || mAudioService != null
                 || mAudioLifecycle != null;
 
+        if (wasActive) {
+            Log.i(TAG, "Stopping radio session: status=" + previousStatus + " graceful=" + gracefulTunerDisable);
+        }
+
         mSessionActive = false;
 
         if (mState.isRecording() && mAudioService instanceof IAudioRecordable) {
@@ -602,6 +610,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 return;
             }
 
+            Log.d(TAG, "Status changed: " + status);
+
             switch (status) {
                 case INSTALLING:
                 case LAUNCHING:
@@ -649,6 +659,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
                 case ROOT_ACCESS_DENIED:
                 case FATAL_ERROR: {
+                    Log.e(TAG, "Session aborted with status=" + status);
                     mSessionActive = false;
 
                     if (mDiagnosticLogCollector != null) {
@@ -853,6 +864,12 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
 
         final AudioSelection selection = AudioSelection.resolve(resolvedDriver);
+        Log.i(
+                TAG,
+                "Attaching audio path=" + selection.path()
+                        + " driver=" + resolvedDriver
+                        + " preRoll=" + mStorage.isRecordingPreRollEnabled()
+        );
         final boolean isHciQcom = resolvedDriver == TunerDriver.HCI_QCOM;
         final Runnable refreshAudioRoute = isHciQcom && mTunerDriver != null
                 ? mTunerDriver::refreshAudioRoute
