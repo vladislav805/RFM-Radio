@@ -23,7 +23,6 @@ import androidx.appcompat.widget.TooltipCompat;
 import androidx.fragment.app.FragmentManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -162,12 +161,7 @@ public final class FavoriteListsBottomSheet extends BottomSheetDialogFragment {
 	@Override
 	public Dialog onCreateDialog(@Nullable final Bundle savedInstanceState) {
 		final BottomSheetDialog dialog = (BottomSheetDialog) super.onCreateDialog(savedInstanceState);
-		dialog.setDismissWithAnimation(true);
-		dialog.setOnShowListener(d -> {
-			final BottomSheetBehavior<?> behavior = dialog.getBehavior();
-			behavior.setSkipCollapsed(true);
-			behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-		});
+		BottomSheetUtils.configureModalSheet(dialog);
 		return dialog;
 	}
 

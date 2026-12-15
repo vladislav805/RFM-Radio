@@ -35,6 +35,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.DynamicColors;
@@ -60,6 +61,7 @@ import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.models.FavoriteStation;
 import com.vlad805.fmradio.preferences.BandUtils;
 import com.vlad805.fmradio.service.recording.RecordingStorage;
+import com.vlad805.fmradio.view.BottomSheetUtils;
 import com.vlad805.fmradio.view.FavoriteListsBottomSheet;
 import com.vlad805.fmradio.view.FavoritesRecyclerView;
 import com.vlad805.fmradio.view.FavoritesView;
@@ -108,9 +110,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
     private static final int MENU_SETTINGS = 1;
     private static final int MENU_RECORDINGS = 3;
-    private static final int MENU_OUTPUT_GROUP = 10;
-    private static final int MENU_OUTPUT_HEADPHONES = 11;
-    private static final int MENU_OUTPUT_SPEAKER = 12;
 
     private static final int REQUEST_CODE_SETTINGS_CHANGED = 1050;
     private static final int REQUEST_CODE_RECORD_PERMISSIONS = 1051;
@@ -388,6 +387,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         for (final int id : ids) {
             final View view = findViewById(id);
+
             if (view != null) {
                 view.setOnClickListener(this);
             }
@@ -433,7 +433,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         } else if (id == R.id.btn_record) {
             toggleRecording();
         } else if (id == R.id.btn_audio_output) {
-            showAudioOutputPopupMenu(view);
+            showAudioOutputBottomSheet();
         } else if (id == R.id.btn_settings_menu) {
             showSettingsPopupMenu(view);
         } else if (id == R.id.af_badge_card) {
@@ -494,37 +494,88 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         popup.show();
     }
 
-    private void showAudioOutputPopupMenu(final View anchor) {
+    private void showAudioOutputBottomSheet() {
         if (mLastState == null || mLastState.getStatus() != TunerStatus.ENABLED) {
             return;
         }
-        final PopupMenu popup = new PopupMenu(this, anchor);
-        final Menu menu = popup.getMenu();
+
         final boolean isSpeaker = mLastState.isForceSpeaker();
+        final BottomSheetDialog sheet = new BottomSheetDialog(this);
+        BottomSheetUtils.configureModalSheet(sheet);
+        final View content = getLayoutInflater().inflate(R.layout.bottom_sheet_audio_output, null);
+        sheet.setContentView(content);
 
-        menu.add(MENU_OUTPUT_GROUP, MENU_OUTPUT_HEADPHONES, 1, R.string.menu_output_headphones)
-                .setChecked(!isSpeaker);
-        menu.add(MENU_OUTPUT_GROUP, MENU_OUTPUT_SPEAKER, 2, R.string.menu_output_speaker)
-                .setChecked(isSpeaker);
-        menu.setGroupCheckable(MENU_OUTPUT_GROUP, true, true);
+        final MaterialCardView headphonesCard = content.findViewById(R.id.audio_output_option_headphones);
+        final ImageView headphonesIcon = content.findViewById(R.id.audio_output_headphones_icon);
+        final TextView headphonesLabel = content.findViewById(R.id.audio_output_headphones_label);
+        final ImageView headphonesCheck = content.findViewById(R.id.audio_output_headphones_check);
 
-        popup.setOnMenuItemClickListener(item -> {
-            final int itemId = item.getItemId();
-            if (itemId == MENU_OUTPUT_HEADPHONES) {
-                if (isSpeaker) {
-                    mRadioClient.toggleSpeaker();
-                }
-                return true;
-            } else if (itemId == MENU_OUTPUT_SPEAKER) {
-                if (!isSpeaker) {
-                    mRadioClient.toggleSpeaker();
-                }
-                return true;
+        final MaterialCardView speakerCard = content.findViewById(R.id.audio_output_option_speaker);
+        final ImageView speakerIcon = content.findViewById(R.id.audio_output_speaker_icon);
+        final TextView speakerLabel = content.findViewById(R.id.audio_output_speaker_label);
+        final ImageView speakerCheck = content.findViewById(R.id.audio_output_speaker_check);
+
+        styleAudioOutputOption(headphonesCard, headphonesIcon, headphonesLabel, headphonesCheck, !isSpeaker);
+        styleAudioOutputOption(speakerCard, speakerIcon, speakerLabel, speakerCheck, isSpeaker);
+
+        headphonesCard.setOnClickListener(v -> {
+            if (isSpeaker) {
+                styleAudioOutputOption(headphonesCard, headphonesIcon, headphonesLabel, headphonesCheck, true);
+                styleAudioOutputOption(speakerCard, speakerIcon, speakerLabel, speakerCheck, false);
+                mRadioClient.toggleSpeaker();
+                content.postDelayed(sheet::cancel, 90L);
+            } else {
+                sheet.cancel();
             }
-            return false;
+        });
+        speakerCard.setOnClickListener(v -> {
+            if (!isSpeaker) {
+                styleAudioOutputOption(headphonesCard, headphonesIcon, headphonesLabel, headphonesCheck, false);
+                styleAudioOutputOption(speakerCard, speakerIcon, speakerLabel, speakerCheck, true);
+                mRadioClient.toggleSpeaker();
+                content.postDelayed(sheet::cancel, 90L);
+            } else {
+                sheet.cancel();
+            }
         });
 
-        popup.show();
+        sheet.show();
+    }
+
+    private void styleAudioOutputOption(
+            @NonNull final MaterialCardView card,
+            @NonNull final ImageView icon,
+            @NonNull final TextView label,
+            @NonNull final ImageView check,
+            final boolean selected
+    ) {
+        final int bgColor = MaterialColors.getColor(
+                card,
+                selected
+                        ? com.google.android.material.R.attr.colorSecondaryContainer
+                        : com.google.android.material.R.attr.colorSurfaceContainerHigh,
+                ContextCompat.getColor(this, R.color.rfm_md_secondary_container)
+        );
+        final int fgColor = MaterialColors.getColor(
+                label,
+                selected
+                        ? com.google.android.material.R.attr.colorOnSecondaryContainer
+                        : com.google.android.material.R.attr.colorOnSurface,
+                ContextCompat.getColor(this, R.color.text_primary)
+        );
+        final int strokeColor = MaterialColors.getColor(
+                card,
+                com.google.android.material.R.attr.colorOutlineVariant,
+                ContextCompat.getColor(this, R.color.rfm_md_secondary_container)
+        );
+
+        card.setCardBackgroundColor(bgColor);
+        card.setStrokeWidth(selected ? 0 : Math.round(getResources().getDisplayMetrics().density));
+        card.setStrokeColor(strokeColor);
+        icon.setImageTintList(ColorStateList.valueOf(fgColor));
+        label.setTextColor(fgColor);
+        check.setImageTintList(ColorStateList.valueOf(fgColor));
+        check.setVisibility(selected ? View.VISIBLE : View.GONE);
     }
 
     private void showAfFrequenciesDialog() {
@@ -675,6 +726,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         if (!mPowerSeeking) {
             return;
         }
+
         mPowerSeeking = false;
         mUiHandler.removeCallbacks(mClearPowerSeeking);
         updatePowerButtonProgress(mLastState != null ? mLastState.getStatus() : TunerStatus.IDLE);

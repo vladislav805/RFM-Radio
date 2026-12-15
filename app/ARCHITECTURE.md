@@ -519,17 +519,21 @@ Storage: JSON files in `getExternalFilesDir()/favorites/<name>.json`
   with self-contained `EXTRA_*` keys; deletes
   audio via `RecordingStorage.deletePublished`, cancels the
   notification.
-- Views: `RadioUIView` (Material 3 card with frequency, PS/RT/PTY/PI,
-  RT+ toggle and scrollable overlay of populated fields with localized labels, statuses), `FrequencyDialView` (custom Canvas
-  drum-style horizontal frequency dial themed via Material 3 `MaterialColors`
-  with fling physics, haptic ticks, and favorite markers; band/spacing from
-  `BandUtils`), `FavoritesView`/`FavoritesRecyclerView`/`FavoritePanelAdapter`
-  (Material 3 2/3-column preset grid controlled by `app_favorites_columns`,
-  observing `FavoriteController`
-  on attach/detach and delegating station selection and add-current-station
-  requests via `OnStationActionListener` to `MainActivity`),
-  `SignalStrength.levelForRmssi` (thresholds −105/−91/−81/−71/−61 → five
-  bars).
+- Views: `RadioUIView` (Material 3 card with `RollingFrequencyView` odometer digit
+  display, PS/RT/PTY/PI, long-press RT copy, animated TP/TA/MS badges, RT+ toggle
+  and scrollable overlay of click-to-copy fields with localized labels, statuses),
+  `FrequencyDialView` (custom Canvas drum-style horizontal frequency dial themed via
+  Material 3 `MaterialColors` with fling physics, haptic ticks, glowing favorite
+  markers with scrub preview pill; band/spacing from `BandUtils`),
+  `FavoritesView`/`FavoritesRecyclerView`/`FavoritePanelAdapter` (Material 3
+  2/3-column preset grid controlled by `app_favorites_columns`, observing
+  `FavoriteController` on attach/detach, showing filled bookmark state with
+  tap-to-rename when the active frequency is already saved, and delegating station
+  selection and add-current-station requests via `OnStationActionListener` to
+  `MainActivity`), `SignalStrength.levelForRmssi` (thresholds −105/−91/−81/−71/−61 →
+  five bars). `MainActivity` animates `MONO/STEREO`, `AF`, and `REC` Material pills
+  via `applyPillStyle` (`ChangeBounds` + color interpolation) and presents audio
+  output switching via a Material 3 `BottomSheetDialog` (`bottom_sheet_audio_output`).
 
 ## Settings
 
