@@ -20,3 +20,4 @@
 * Wbudowana przeglądarka nagrań, odtwarzacz z podglądem RDS/sygnału na żywo i przewijaniem po przebiegu fali, bezstratne przycinanie oraz eksport do wideo MP4.
 * Widżety ekranu głównego (4×1 i 2×1).
 * Motywy Material 3 (jasny, ciemny i systemowy).
+* Opcjonalne zbieranie logów diagnostycznych (domyślnie wyłączone): odczyt odfiltrowanego logcat (FM i audio) do bufora RAM z podglądem na żywo i ręcznym eksportem do ZIP do debugowania i zgłoszeń błędów — nic nie jest wysyłane automatycznie.

@@ -21,6 +21,7 @@ Real FM hardware radio app for rooted Android devices (Qualcomm Snapdragon and S
 - Built-in recordings browser, player (live RDS/signal replay, waveform scrubbing), lossless trimmer, and MP4 video export.
 - Favorites (presets) with multiple custom lists stored in SQLite, plus JSON/ZIP import & export.
 - Homescreen widgets (`4×1` and `2×1`) and Material 3 Light/Dark/System themes.
+- Optional diagnostic logging (disabled by default): filtered FM/audio `logcat` capture in RAM with live preview and manual ZIP export for bug reports.
 
 </td>
 <td width="280" align="center" valign="middle">
@@ -73,6 +74,11 @@ If enabled, audio from the radio will be immediately turned on after starting th
 #### Show PS in title
 
 If the option is enabled, then with the "Enable RDS" option enabled, the Program Service and Radio Text will be displayed in the notification header.
+
+### Diagnostics
+#### Collect diagnostic logs
+
+Disabled by default. When enabled manually for troubleshooting or bug reports, the app runs a filtered root `logcat` session while the radio is active (capturing only RFM Radio, `fmbin`, FM HAL, audio warning, and crash tags; all other system logs are silenced via `*:S`) and stores up to 16 MB in a RAM ring buffer with a live 50-line preview. Nothing is written to storage or sent over the network — diagnostic ZIP archives (`metadata.txt` + `fm-log.txt`) are created only when you manually tap **Save** or **Share**.
 
 
 ## Screenshots

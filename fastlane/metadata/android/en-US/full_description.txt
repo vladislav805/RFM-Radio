@@ -20,3 +20,4 @@
 * Built-in recordings browser, player with live RDS/signal replay and waveform scrubbing, lossless trimmer, and MP4 video export.
 * Homescreen widgets (4×1 and 2×1).
 * Material 3 Light, Dark, and System themes.
+* Optional diagnostic logging (disabled by default): captures filtered FM/audio logcat output in RAM with a live preview and manual ZIP export for troubleshooting and bug reports — nothing is sent automatically.
