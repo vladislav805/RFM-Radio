@@ -32,7 +32,7 @@ import java.io.IOException;
  * No AudioRecord bridge is needed here.
  */
 public class RoutingAudioService extends AudioService {
-	private static final String TAG = "QFm2Audio";
+	private static final String TAG = "rfm/audio";
 
 	// Values from @hide Android API
 	private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";

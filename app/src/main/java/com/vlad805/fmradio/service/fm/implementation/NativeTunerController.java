@@ -35,7 +35,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 public final class NativeTunerController {
-    private static final String TAG = "RFM-QCOM";
+    private static final String TAG = "rfm/native";
+    private static final String FMBIN_TAG = "fmbin";
     @SuppressLint("SdCardPath")
     private static final String APP_ROOT_PATH = "/data/data/" + BuildConfig.APPLICATION_ID + "/files/";
     private static final long DUPLICATE_TUNE_WINDOW_MS = 1500L;
@@ -896,7 +897,7 @@ public final class NativeTunerController {
                 )) {
                     String line;
                     while ((line = err.readLine()) != null) {
-                        Log.d(TAG, "[probe stderr] " + line);
+                        Log.d(FMBIN_TAG, line);
                     }
                 } catch (final IOException ignored) {
                 }

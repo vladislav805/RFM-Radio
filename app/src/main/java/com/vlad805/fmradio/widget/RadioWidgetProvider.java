@@ -35,7 +35,7 @@ import java.util.Map;
  * 4x1 Material 3 homescreen player widget synced with {@link FMService}.
  */
 public class RadioWidgetProvider extends AppWidgetProvider {
-    private static final String TAG = "RFM-Widget";
+    private static final String TAG = "rfm/app";
     private static final int[] SIGNAL_BAR_IDS = {
             R.id.widget_sig_1,
             R.id.widget_sig_2,

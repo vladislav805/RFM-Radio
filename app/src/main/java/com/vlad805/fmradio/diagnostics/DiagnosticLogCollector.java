@@ -12,16 +12,17 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 public final class DiagnosticLogCollector {
-    private static final String TAG = "RFM-DIAG";
+    private static final String TAG = "rfm/diag";
     private static final String PID_PREFIX = "RFM_DIAGNOSTIC_LOGCAT_PID=";
     private static final int BUFFER_CAPACITY = 16 * 1024 * 1024;
     static final String LOGCAT_ARGS = " -v threadtime "
             + "-b main -b system -b radio -b crash "
-            + "'RFM-QCOM:V' 'radio_helium:V' 'fm_hci:V' "
+            + "'fmbin:V' 'rfm/service:V' 'rfm/native:V' 'rfm/audio:V' "
+            + "'rfm/record:V' 'rfm/diag:V' 'rfm/shell:V' 'rfm/app:V' "
+            + "'radio_helium:V' 'fm_hci:V' "
             + "'vendor.qti.hardware.fm@1.0-FmHci:V' "
             + "'vendor.qti.hardware.fm-service:V' "
-            + "'FMS:V' 'QFm2Audio:V' 'SamsungS610Audio:V' 'LAS:V' "
-            + "'RFM-DIAG:V' 'AndroidRuntime:E' '*:S'";
+            + "'AndroidRuntime:E' '*:S'";
 
     private final ByteRingBuffer buffer = new ByteRingBuffer(BUFFER_CAPACITY);
     private final Object processLock = new Object();

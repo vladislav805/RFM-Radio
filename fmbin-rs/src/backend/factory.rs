@@ -7,7 +7,11 @@ use crate::backend::hci_qcom::HciQcomBackend;
 use crate::backend::v4l2_exynos::V4l2ExynosBackend;
 use crate::backend::v4l2_qcom::V4l2QcomBackend;
 use crate::backend::{Backend, BackendKind};
+use crate::log::Logger;
+use crate::log_msg;
 use crate::protocol::state::EventSink;
+
+const DRV_LOG: Logger = Logger::new("drv");
 
 const SYSFS_RADIO0_NAME_PATH: &str = "/sys/class/video4linux/radio0/name";
 const SYSFS_RADIO0_DRIVER_LINK_PATH: &str = "/sys/class/video4linux/radio0/device/driver";
@@ -115,8 +119,10 @@ pub fn detect_backend_kind() -> BackendKind {
     let kind = classify_backend_kind(detected_name, has_radio0, has_fm_hci_lib);
 
     if !LOGGED.swap(true, Ordering::AcqRel) {
-        eprintln!(
-            "drv/detect : sysfs={} v4l2_name=\"{}\" driver_link=\"{}\" radio0={} fm_hci={} -> kind={}",
+        log_msg!(
+            DRV_LOG,
+            "detect",
+            "sysfs={} v4l2_name=\"{}\" driver_link=\"{}\" radio0={} fm_hci={} -> kind={}",
             i32::from(sysfs_name.is_some()),
             sysfs_name.as_deref().unwrap_or("<absent>"),
             driver_link.as_deref().unwrap_or("<absent>"),

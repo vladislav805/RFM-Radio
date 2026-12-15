@@ -13,8 +13,6 @@ import static android.content.Context.TELEPHONY_SERVICE;
  * Declared as receiver in AndroidManifest.xml and passed to (un)registerMediaButtonEventReceiver
  */
 public class CallReceiver extends BroadcastReceiver {
-	private static final String TAG = "CR";
-
 	/**
 	 * Need empty constructor since system will start via AndroidManifest.xml, before app ever starts
 	 */

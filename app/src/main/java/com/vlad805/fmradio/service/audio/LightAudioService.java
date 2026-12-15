@@ -15,7 +15,7 @@ import com.vlad805.fmradio.service.recording.PcmFormat;
  * vlad805 (c) 2019
  */
 public class LightAudioService extends AudioService {
-	private static final String TAG = "LAS";
+	private static final String TAG = "rfm/audio";
 	private Thread mThread;
 
 	private AudioTrack mAudioTrack;

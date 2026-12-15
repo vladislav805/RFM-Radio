@@ -183,7 +183,7 @@ which has lost its execute bits is repaired in place during preparation. The
 controller then verifies root access, kills an old process, and launches the
 executable through a long-lived `su` session. Java sends an `exec` shell command
 and then retains the resulting process and all three standard streams. Native
-stderr is drained into Android logcat with tag `RFM-QCOM`; stdout is reserved
+stderr is drained into Android logcat with tag `fmbin`; stdout is reserved
 exclusively for protocol JSON.
 
 Normal launch sequence:
@@ -960,11 +960,11 @@ implemented in all of these places:
 
 ## Error Handling and Logging
 
-Native logs go to stderr and are forwarded to logcat under `RFM-QCOM`. Stdout
-must contain protocol JSON only.
+Native logs go to stderr and are forwarded to logcat under `fmbin` (Java bridge
+logs use `rfm/native`). Stdout must contain protocol JSON only.
 
 For live RDS flag diagnostics, tune the same station on each receiver and capture
-`adb logcat -v time -s RFM-QCOM:D`. S610 logs `flags pi=… group=… B=…` after
+`adb logcat -v time -s fmbin:D rfm/native:D`. S610 logs `flags pi=… group=… B=…` after
 PI confirmation, on the first observation and when values change. Bit 10 of
 block B carries TP. Groups 0A, 0B and 15B also log TA (bit 4) and legacy M/S
 (bit 3, 1 for music, 0 for speech). Other groups log TP alone. Qualcomm PS/RT
@@ -1153,7 +1153,7 @@ Use this list as a pre-change checklist:
 - Do not add compatibility behavior without a concrete target-device need.
 - Add host tests for pure parsing, serialization, configuration, and state
   transitions whenever those can be isolated from hardware.
-- For device failures, collect `RFM-QCOM` logs and identify backend kind before
+- For device failures, collect `fmbin` and `rfm/*` logs and identify backend kind before
   changing shared code.
 
 ## Documentation Caveats

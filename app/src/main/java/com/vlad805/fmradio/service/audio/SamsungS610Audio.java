@@ -9,7 +9,7 @@ import androidx.media.VolumeProviderCompat;
 import com.vlad805.fmradio.helper.Audio;
 
 public final class SamsungS610Audio implements RoutedAudioPolicy {
-    private static final String TAG = "SamsungS610Audio";
+    private static final String TAG = "rfm/audio";
     private static final String PARAM_FMRADIO_MUTE = "g_fmradio_mute";
     private static final String PARAM_FMRADIO_ENABLE = "g_fmradio_enable";
     // Intentionally spelled "fmradio_recoding" (without 'r') to match Samsung's audio HAL key.

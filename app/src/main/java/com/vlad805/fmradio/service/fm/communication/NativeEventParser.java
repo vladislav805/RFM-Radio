@@ -17,7 +17,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class NativeEventParser {
-    private static final String TAG = "RFM-QCOM";
+    private static final String TAG = "rfm/native";
 
     interface JsonObjectView {
         boolean has(String key);

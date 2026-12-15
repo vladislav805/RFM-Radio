@@ -28,6 +28,7 @@ import java.util.Locale;
  * vlad805 (c) 2019
  */
 public class Utils {
+	private static final String SHELL_TAG = "rfm/shell";
 	private static final long SHELL_TIMEOUT_MS = 15_000L;
 	private static final String[] ROOT_BINARY_PATHS = {
 			"/system/bin/su",
@@ -91,7 +92,7 @@ public class Utils {
 				) {
 					String line;
 					while ((line = reader.readLine()) != null) {
-						Log.d("Shell", line);
+						Log.d(SHELL_TAG, line);
 					}
 				} catch (final IOException ignored) {
 				}
@@ -110,7 +111,7 @@ public class Utils {
 				}
 			}
 
-			Log.e("Shell", "su -c id timed out");
+			Log.e(SHELL_TAG, "su -c id timed out");
 			process.destroy();
 		} catch (final InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -118,7 +119,7 @@ public class Utils {
 				process.destroy();
 			}
 		} catch (final IOException | SecurityException e) {
-			Log.e("Shell", "Failed to run su -c id", e);
+			Log.e(SHELL_TAG, "Failed to run su -c id", e);
 		}
 
 		return runAsRoot("id") == 0;
@@ -148,10 +149,10 @@ public class Utils {
 					String line;
 
 					while ((line = reader.readLine()) != null) {
-						Log.d("Shell", line);
+						Log.d(SHELL_TAG, line);
 					}
 				} catch (final IOException e) {
-					Log.d("Shell", "Shell output stream closed", e);
+					Log.d(SHELL_TAG, "Shell output stream closed", e);
 				}
 			}, "ShellOutput");
 
@@ -176,16 +177,16 @@ public class Utils {
 				}
 			}
 
-			Log.e("Shell", "Shell command timed out: " + command);
+			Log.e(SHELL_TAG, "Shell command timed out: " + command);
 			process.destroy();
 		} catch (final InterruptedException e) {
 			Thread.currentThread().interrupt();
 			if (process != null) {
 				process.destroy();
 			}
-			Log.e("Shell", "Shell command interrupted: " + command, e);
+			Log.e(SHELL_TAG, "Shell command interrupted: " + command, e);
 		} catch (final IOException | SecurityException e) {
-			Log.e("Shell", "Failed to run shell command: " + command, e);
+			Log.e(SHELL_TAG, "Failed to run shell command: " + command, e);
 		}
 		return -1;
 	}

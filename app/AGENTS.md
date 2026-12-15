@@ -134,7 +134,9 @@ handshake `{"type":"ready","pid":N,"backend":"..."}` (updating
 `NativeTunerController`/`FMService` driver kind when sysfs is hidden by SELinux),
 serial command queue (`<id>\t<command>\n`; `\t`, `\r`, `\n` are forbidden inside
 a command), timeout scheduler, and stop escalation (`shutdown` → stdin close →
-TERM → KILL by handshake PID). Native stderr is drained to logcat tag `RFM-QCOM`;
+TERM → KILL by handshake PID). Native stderr is drained to logcat tag `fmbin`
+(while Java bridge events log under `rfm/native`, and other app subsystems use
+`rfm/service`, `rfm/audio`, `rfm/record`, `rfm/diag`, `rfm/shell`, `rfm/app`);
 stdout is protocol JSON only. `NativeEventParser` validates `state` patches
 (frequency > 0, rmssi in [-128, 127], country `[A-Z]{2}`, pty ≥ 0, AF ≥ 0,
 PS/RT trimmed, newlines → spaces) and dispatches `onStatePatch`,

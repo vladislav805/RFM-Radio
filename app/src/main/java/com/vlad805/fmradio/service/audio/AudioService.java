@@ -217,7 +217,7 @@ public abstract class AudioService implements IAudioRecordable {
 			}
 			mPlaybackKeeperHandler.postDelayed(mStopPlaybackKeeper, durationMs + 50L);
 		} catch (final Throwable t) {
-			Log.w("PlaybackKeeper", "Silent pulse failed; headset media keys may not route", t);
+			Log.w("rfm/audio", "Silent pulse failed; headset media keys may not route", t);
 			if (track != null) {
 				track.release();
 			}

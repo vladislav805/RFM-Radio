@@ -85,7 +85,7 @@ import static com.vlad805.fmradio.Utils.fetch;
  */
 public class PreferencesFragment extends PreferenceFragmentCompat implements Preference.OnPreferenceClickListener {
 	/** Permission request used when enabling continuous FM capture. */
-	private static final String TAG = "PreferencesFragment";
+	private static final String TAG = "rfm/diag";
 	private static final int REQUEST_RECORD_AUDIO_FOR_PRE_ROLL = 1001;
 	private static final String KEY_ABOUT = "pref_about";
 	private static final String KEY_INFO_VERSION = "pref_info_version";

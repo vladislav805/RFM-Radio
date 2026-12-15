@@ -96,7 +96,7 @@ Exynos S610 uses `kHz * 16000`; the JSON protocol always carries kHz.
 Transport:
 - `stdin`: `<request-id>\t<command>\n` (UTF-8, trailing `\r` tolerated, `id > 0`, unterminated input > 4096 bytes terminates the loop).
 - `stdout`: one JSON object per line, serialized with `serde_json` under `io::stdout().lock()`.
-- `stderr`: diagnostics → Android logcat tag `RFM-QCOM`.
+- `stderr`: diagnostics (`{prefix}/{scope:<7}: {msg}` via `Logger`) → Android logcat tag `fmbin`.
 
 Ready handshake:
 `{"type":"ready","pid":N,"backend":"v4l2_qcom"|"v4l2_rtc6226"|"v4l2_exynos"|"hci_qcom"|"none"}`

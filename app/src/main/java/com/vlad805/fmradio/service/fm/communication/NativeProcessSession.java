@@ -27,7 +27,8 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 public final class NativeProcessSession {
-    private static final String TAG = "RFM-QCOM";
+    private static final String TAG = "rfm/native";
+    private static final String FMBIN_TAG = "fmbin";
     private static final long PROCESS_EXIT_POLL_MS = 50L;
 
     public interface LifecycleListener {
@@ -390,7 +391,7 @@ public final class NativeProcessSession {
             ))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    Log.d(TAG, line);
+                    Log.d(FMBIN_TAG, line);
                 }
             } catch (final IOException e) {
                 synchronized (stateLock) {

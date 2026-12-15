@@ -35,7 +35,7 @@ fmbin-rs/
 ├── src/
 │   ├── main.rs              # CLI (--probe), ProcessHost, lifecycle & teardown
 │   ├── lib.rs               # Library root
-│   ├── log.rs               # Stderr logger (logcat tag RFM-QCOM)
+│   ├── log.rs               # Stderr logger (logcat tag `fmbin`)
 │   ├── protocol/            # stdio loop, frame parser, command router, state cache, serde JSON
 │   ├── radio/               # startup config, regions, scan collector, RMSSI, deadline
 │   ├── rds/                 # EBU Latin -> UTF-8, shared group decoder (CT/PTYN/TA/MS), RDS parsers, RT+ slicer
@@ -48,7 +48,7 @@ fmbin-rs/
 
 - **Input (`stdin`)**: `<request-id>\t<command>\n`
 - **Output (`stdout`)**: newline-delimited JSON (`ready`, `response`, `state`, `seek_done`, `search_progress`, `search_done`, `search_failed`, `disabled`)
-- **Diagnostics (`stderr`)**: structured logs captured by Android under tag `RFM-QCOM`
+- **Diagnostics (`stderr`)**: structured logs captured by Android under tag `fmbin`
 
 ### Supported Commands
 

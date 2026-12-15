@@ -269,7 +269,7 @@ public abstract class RecordService implements IFMRecorder {
 
             embedMetadata(target, rfmBytes);
         } catch (final IOException | RuntimeException error) {
-            Log.e("RFM-Recording", "Cannot embed RFM1 metadata", error);
+            Log.e("rfm/record", "Cannot embed RFM1 metadata", error);
         }
     }
 

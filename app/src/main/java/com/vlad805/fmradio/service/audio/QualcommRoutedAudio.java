@@ -9,7 +9,7 @@ import android.util.Log;
 import com.vlad805.fmradio.helper.Audio;
 
 public final class QualcommRoutedAudio implements RoutedAudioPolicy {
-    private static final String TAG = "QFm2Audio";
+    private static final String TAG = "rfm/audio";
 
     static final int DEFAULT_DEVICE_OUT_FM = 0;
     static final int DEFAULT_DEVICE_OUT_SPEAKER = 0x2;

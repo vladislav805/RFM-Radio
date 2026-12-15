@@ -273,7 +273,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   local sysfs fallback detection in `NativeTunerController`/`FMService` when present).
   Protocol mismatch or pid ≤ 0 → launch failure.
 - Threads: `NativeStdout` (parses lines; non-JSON → warn+skip),
-  `NativeStderr` (→ logcat `RFM-QCOM`), `NativeProcessWaiter` (exit
+  `NativeStderr` (→ logcat `fmbin`; Java bridge logs under `rfm/native`), `NativeProcessWaiter` (exit
   monitor, 50 ms liveness poll).
 - Command queue: `ArrayDeque<Request>` + one `activeRequest`; monotonic
   request ids; frame `"<id>\t<command>\n"`; commands containing `\t`,

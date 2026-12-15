@@ -63,7 +63,7 @@ public class FavoriteController {
 		}
 	}
 
-	private static final String TAG = "FavoriteController";
+	private static final String TAG = "rfm/app";
 	private static final String KEY_JSON_ITEMS = "items";
 	private static final String KEY_JSON_FREQUENCY = "frequency";
 	private static final String KEY_JSON_TITLE = "title";

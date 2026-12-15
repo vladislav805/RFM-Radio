@@ -2,6 +2,14 @@ use std::ffi::CString;
 use std::path::Path;
 
 #[cfg(target_os = "android")]
+use crate::log::Logger;
+#[cfg(target_os = "android")]
+use crate::log_msg;
+
+#[cfg(target_os = "android")]
+const AUDIO_LOG: Logger = Logger::new("audio");
+
+#[cfg(target_os = "android")]
 unsafe extern "C" {
     fn __system_property_get(name: *const libc::c_char, value: *mut libc::c_char) -> libc::c_int;
     fn __system_property_set(name: *const libc::c_char, value: *const libc::c_char) -> libc::c_int;
@@ -137,8 +145,10 @@ pub fn set_audio_force_use(usage: i32, config: i32) -> Result<(), &'static str> 
                             CStr::from_ptr(p).to_str().unwrap_or("unknown")
                         }
                     };
-                    eprintln!(
-                        "audio/set_force_use: failed to resolve AudioSystem::setForceUse: {err}"
+                    log_msg!(
+                        AUDIO_LOG,
+                        "set_force_use",
+                        "failed to resolve AudioSystem::setForceUse: {err}"
                     );
                     return Err("ERR_FAILED");
                 };
@@ -149,7 +159,11 @@ pub fn set_audio_force_use(usage: i32, config: i32) -> Result<(), &'static str> 
         };
 
         let ret = unsafe { set_force_use(usage, config) };
-        eprintln!("audio/set_force_use: usage={usage} config={config} ret={ret}");
+        log_msg!(
+            AUDIO_LOG,
+            "set_force_use",
+            "usage={usage} config={config} ret={ret}"
+        );
 
         if ret != 0 {
             return Err("ERR_FAILED");

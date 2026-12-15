@@ -69,7 +69,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 public class FMService extends Service implements RadioServiceController, FMEventCallback {
-    private static final String TAG = "FMS";
+    private static final String TAG = "rfm/service";
     private static final String ACTION_PREFIX = BuildConfig.APPLICATION_ID + ".action.";
 
     public static final String ACTION_START = ACTION_PREFIX + "START";

@@ -1,9 +1,13 @@
 use crate::backend::Backend;
+use crate::log::Logger;
+use crate::log_msg;
 use crate::protocol::state::Response;
 use crate::radio::config::{
     SignalThreshold, StartupRegion, parse_spacing_khz, parse_startup_config,
 };
 use crate::sys::android::set_audio_force_use;
+
+const SRV_LOG: Logger = Logger::new("srv");
 
 const RESPONSE_OK: &str = "ok";
 const ERR_NO_ARG: &str = "ERR_IVD_FRQ";
@@ -48,7 +52,7 @@ pub fn route_command(request: &str, host: &dyn CommandHost) -> Response {
             let config = match parse_startup_config(&args) {
                 Ok(cfg) => cfg,
                 Err(err) => {
-                    eprintln!("srv/enable : invalid config: {err}");
+                    log_msg!(SRV_LOG, "enable", "invalid config: {err}");
                     return Response::err(ERR_INVALID_CONFIG);
                 }
             };
