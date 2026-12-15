@@ -148,8 +148,18 @@ public class FavoritesRecyclerView extends RecyclerView implements RecyclerItemC
 		}
 
 		setActiveFrequency(frequencyKhz);
-		if (hasFrequency(frequencyKhz)) {
-			mToast.text(R.string.favorite_station_already_added).show();
+		final int existingIndex = findStationIndex(frequencyKhz);
+
+		if (existingIndex >= 0) {
+			final FavoriteStation station = mStations.get(existingIndex);
+			final String initialTitle = !normalizeStationTitle(station.getTitle()).isEmpty()
+					? station.getTitle()
+					: normalizeStationTitle(suggestedTitle);
+			new EditTextDialog(getContext(), initialTitle, title -> {
+				station.setTitle(title);
+				mAdapter.notifyItemChanged(existingIndex);
+				onFavoriteListUpdated();
+			}).setTitle(R.string.popup_station_rename).open();
 			return;
 		}
 
@@ -227,18 +237,22 @@ public class FavoritesRecyclerView extends RecyclerView implements RecyclerItemC
 		}
 	}
 
-	private boolean hasFrequency(final int frequency) {
+	public boolean hasFrequency(final int frequency) {
+		return findStationIndex(frequency) >= 0;
+	}
+
+	private int findStationIndex(final int frequency) {
 		if (frequency <= 0 || mStations == null) {
-			return false;
+			return -1;
 		}
 
-		for (final FavoriteStation station : mStations) {
-			if (station.getFrequency() == frequency) {
-				return true;
+		for (int i = 0; i < mStations.size(); i++) {
+			if (mStations.get(i).getFrequency() == frequency) {
+				return i;
 			}
 		}
 
-		return false;
+		return -1;
 	}
 
 	private String normalizeStationTitle(final String title) {

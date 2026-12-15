@@ -3,6 +3,8 @@ package com.vlad805.fmradio.view;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
 import android.text.SpannableStringBuilder;
@@ -31,6 +33,7 @@ import com.vlad805.fmradio.Utils;
 import com.vlad805.fmradio.UtilsLocalization;
 import com.vlad805.fmradio.controller.RadioState;
 import com.vlad805.fmradio.enums.RdsCtDisplayMode;
+import com.vlad805.fmradio.helper.Toast;
 import com.vlad805.fmradio.models.RtPlusFields;
 import com.vlad805.fmradio.models.RtPlusInfo;
 import com.vlad805.fmradio.preferences.BandUtils;
@@ -110,6 +113,15 @@ public final class RadioUIView {
 		if (mBtnCloseRtPlus != null) {
 			mBtnCloseRtPlus.setOnClickListener(v -> setRtPlusMode(false));
 		}
+
+		mRdsRt.setOnLongClickListener(v -> {
+			if (mLastRtText.isEmpty()) {
+				return false;
+			}
+
+			copyToClipboard("RT", mLastRtText);
+			return true;
+		});
 
 		updateRtModeUi();
 		clearMetadata();
@@ -571,9 +583,27 @@ public final class RadioUIView {
 			final View row = inflater.inflate(R.layout.rt_plus_field, mRtPlusFields, false);
 			final TextView label = row.findViewById(R.id.rt_plus_field_label);
 			final TextView value = row.findViewById(R.id.rt_plus_field_value);
-			label.setText(mRtPlusLabels.get(field.getKey()));
-			value.setText(field.getValue());
+			final String labelText = mRtPlusLabels.get(field.getKey());
+			final String valueText = field.getValue();
+			label.setText(labelText);
+			value.setText(valueText);
+			row.setOnClickListener(v -> {
+				if (valueText == null || valueText.trim().isEmpty()) {
+					return;
+				}
+
+				copyToClipboard(labelText != null ? labelText : "RT+", valueText);
+			});
 			mRtPlusFields.addView(row);
+		}
+	}
+
+	private void copyToClipboard(final String label, final String value) {
+		final ClipboardManager clipboard = (ClipboardManager) mContext.getSystemService(Context.CLIPBOARD_SERVICE);
+
+		if (clipboard != null) {
+			clipboard.setPrimaryClip(ClipData.newPlainText(label, value));
+			Toast.create(mContext).text(R.string.copied_to_clipboard).show();
 		}
 	}
 

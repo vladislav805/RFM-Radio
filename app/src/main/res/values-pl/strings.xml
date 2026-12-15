@@ -368,4 +368,5 @@
     <string name="onboarding_action_open_root_manager">Otwórz %1$s</string>
     <string name="onboarding_action_skip">Pomiń</string>
     <string name="onboarding_action_finish">Rozpocznij</string>
+    <string name="copied_to_clipboard">Skopiowano</string>
 </resources>

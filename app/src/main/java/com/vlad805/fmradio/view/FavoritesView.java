@@ -11,6 +11,7 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.content.ContextCompat;
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.vlad805.fmradio.R;
@@ -57,6 +58,8 @@ public class FavoritesView extends FrameLayout {
 	private FavoritesRecyclerView.OnStationActionListener mOnStationActionListener;
 	private boolean mEditMode;
 	private String mCurrentListName;
+	private int mActiveFrequency = -1;
+	private Boolean mLastActiveSaved;
 
 	private final FavoriteController.OnFavoritesChangeListener mControllerListener = (currentListName, stations) -> {
 		if (mCurrentListName != null && !mCurrentListName.equals(currentListName) && mEditMode) {
@@ -66,6 +69,7 @@ public class FavoritesView extends FrameLayout {
 		mRecyclerView.syncFromController();
 		updateListSelector();
 		updateEmptyState();
+		updateBookmarkButtonState(true);
 		if (mOnFavoritesChangedListener != null) {
 			mOnFavoritesChangedListener.onFavoritesChanged();
 		}
@@ -122,6 +126,7 @@ public class FavoritesView extends FrameLayout {
 		setEditMode(false);
 		updateListSelector();
 		updateEmptyState();
+		updateBookmarkButtonState(false);
 	}
 
 	@Override
@@ -145,6 +150,7 @@ public class FavoritesView extends FrameLayout {
 		mRecyclerView.syncFromController();
 		updateListSelector();
 		updateEmptyState();
+		updateBookmarkButtonState(false);
 	}
 
 	@Override
@@ -196,10 +202,13 @@ public class FavoritesView extends FrameLayout {
 		mRecyclerView.reload(force);
 		updateListSelector();
 		updateEmptyState();
+		updateBookmarkButtonState(false);
 	}
 
 	public void setActiveFrequency(final int frequency) {
+		mActiveFrequency = frequency;
 		mRecyclerView.setActiveFrequency(frequency);
+		updateBookmarkButtonState(true);
 	}
 
 	public void setColumnCount(final int columns) {
@@ -212,6 +221,43 @@ public class FavoritesView extends FrameLayout {
 
 	public List<FavoriteStation> getStationsInCurrentList() {
 		return mFavoriteController.getStationsInCurrentList();
+	}
+
+	private void updateBookmarkButtonState(final boolean animate) {
+		if (mAddButton == null || mRecyclerView == null) {
+			return;
+		}
+
+		final boolean isSaved = mActiveFrequency > 0 && mRecyclerView.hasFrequency(mActiveFrequency);
+		final boolean changed = mLastActiveSaved != null && mLastActiveSaved != isSaved;
+		mLastActiveSaved = isSaved;
+
+		mAddButton.setIconResource(isSaved ? R.drawable.ic_rfm_bookmark : R.drawable.ic_rfm_bookmark_add);
+
+		final String label = getContext().getString(
+				isSaved ? R.string.popup_station_rename : R.string.favorites_add_station
+		);
+		mAddButton.setContentDescription(label);
+		TooltipCompat.setTooltipText(mAddButton, label);
+
+		final int iconColor = MaterialColors.getColor(
+				this,
+				isSaved ? androidx.appcompat.R.attr.colorPrimary : com.google.android.material.R.attr.colorOnSurfaceVariant,
+				ContextCompat.getColor(getContext(), isSaved ? R.color.rfm_md_primary : R.color.text_secondary)
+		);
+		mAddButton.setIconTint(ColorStateList.valueOf(iconColor));
+
+		if (animate && changed && mAddButton.isLaidOut()) {
+			mAddButton.animate().cancel();
+			mAddButton.setScaleX(0.82f);
+			mAddButton.setScaleY(0.82f);
+			mAddButton.animate()
+					.scaleX(1f)
+					.scaleY(1f)
+					.setDuration(180L)
+					.setInterpolator(new FastOutSlowInInterpolator())
+					.start();
+		}
 	}
 
 	private void toggleEditMode() {
@@ -239,12 +285,15 @@ public class FavoritesView extends FrameLayout {
 		);
 		mEditToggle.setBackgroundTintList(ColorStateList.valueOf(bgColor));
 		mEditToggle.setIconTint(ColorStateList.valueOf(fgColor));
+
 		if (mScanButton != null) {
 			mScanButton.setAlpha(editMode ? 0.35f : 1f);
 		}
+
 		if (mAddButton != null) {
 			mAddButton.setAlpha(editMode ? 0.35f : 1f);
 		}
+
 		if (mOnEditModeChangeListener != null) {
 			mOnEditModeChangeListener.onEditModeChanged(editMode);
 		}
