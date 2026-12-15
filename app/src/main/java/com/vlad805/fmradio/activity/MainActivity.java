@@ -66,10 +66,10 @@ import com.vlad805.fmradio.view.SignalStrengthView;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 
 import static com.vlad805.fmradio.Utils.alert;
 import static com.vlad805.fmradio.Utils.getTimeStringBySeconds;
@@ -815,11 +815,13 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             return;
         }
 
-        final Set<Integer> frequencies = new HashSet<>();
+        final Map<Integer, String> favoriteMap = new HashMap<>();
+
         for (final FavoriteStation station : stations) {
-            frequencies.add(station.getFrequency());
+            favoriteMap.put(station.getFrequency(), station.getTitle());
         }
-        mSeek.setFavoriteFrequencies(frequencies);
+
+        mSeek.setFavoriteStations(favoriteMap);
     }
 
     private final FrequencyDialView.OnFrequencyChangedListener mOnFrequencyChanged = new FrequencyDialView.OnFrequencyChangedListener() {

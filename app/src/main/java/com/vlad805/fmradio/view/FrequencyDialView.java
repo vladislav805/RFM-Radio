@@ -26,9 +26,9 @@ import com.google.android.material.color.MaterialColors;
 import com.vlad805.fmradio.R;
 
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 
 /**
  * Custom drum-style horizontal FM frequency dial written from scratch on Canvas.
@@ -57,7 +57,7 @@ public final class FrequencyDialView extends View {
     private float mVisualKhz = 87500f;
     private int mLastCommittedKhz = 87500;
 
-    private Set<Integer> mFavoriteFrequencies = Collections.emptySet();
+    private Map<Integer, String> mFavoriteStations = Collections.emptyMap();
     private OnFrequencyChangedListener mListener;
 
     private final Paint mBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -68,9 +68,14 @@ public final class FrequencyDialView extends View {
     private final Paint mNeedlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mNeedleGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mFavoritePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mFavoriteHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mFavPillBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mFavPillStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mFavPillTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mEdgeFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF mBoundsRect = new RectF();
+    private final RectF mFavPillRect = new RectF();
     private final Path mClipPath = new Path();
 
     private final OverScroller mScroller;
@@ -85,6 +90,9 @@ public final class FrequencyDialView extends View {
     private boolean mIsFlinging;
     private boolean mHasInitialFrequency;
     private ValueAnimator mFrequencyAnimator;
+    private float mFavPillVisibility = 0f;
+    private float mFavPillTargetVisibility = 0f;
+    private ValueAnimator mFavPillAnimator;
 
     private LinearGradient mLeftFadeGradient;
     private LinearGradient mRightFadeGradient;
@@ -133,6 +141,13 @@ public final class FrequencyDialView extends View {
         mNeedleGlowPaint.setStrokeCap(Paint.Cap.ROUND);
 
         mFavoritePaint.setStyle(Paint.Style.FILL);
+        mFavoriteHaloPaint.setStyle(Paint.Style.FILL);
+        mFavPillBgPaint.setStyle(Paint.Style.FILL);
+        mFavPillStrokePaint.setStyle(Paint.Style.STROKE);
+        mFavPillStrokePaint.setStrokeWidth(1f * density);
+        mFavPillTextPaint.setTextSize(11f * scaledDensity);
+        mFavPillTextPaint.setTextAlign(Paint.Align.CENTER);
+        mFavPillTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         setClickable(true);
     }
 
@@ -173,6 +188,34 @@ public final class FrequencyDialView extends View {
         mFrequencyAnimator.start();
     }
 
+    private void animateFavPillVisibility(final float target, final long durationMs) {
+        if (Math.abs(mFavPillTargetVisibility - target) < 0.01f) {
+            return;
+        }
+
+        mFavPillTargetVisibility = target;
+
+        if (mFavPillAnimator != null) {
+            mFavPillAnimator.cancel();
+            mFavPillAnimator = null;
+        }
+
+        if (!isLaidOut() || Math.abs(mFavPillVisibility - target) < 0.01f) {
+            mFavPillVisibility = target;
+            invalidate();
+            return;
+        }
+
+        mFavPillAnimator = ValueAnimator.ofFloat(mFavPillVisibility, target);
+        mFavPillAnimator.setDuration(durationMs);
+        mFavPillAnimator.setInterpolator(new DecelerateInterpolator(1.4f));
+        mFavPillAnimator.addUpdateListener(animation -> {
+            mFavPillVisibility = (float) animation.getAnimatedValue();
+            postInvalidateOnAnimation();
+        });
+        mFavPillAnimator.start();
+    }
+
     private void cancelFrequencyAnimator() {
         if (mFrequencyAnimator != null) {
             mFrequencyAnimator.cancel();
@@ -183,6 +226,12 @@ public final class FrequencyDialView extends View {
     @Override
     protected void onDetachedFromWindow() {
         cancelFrequencyAnimator();
+
+        if (mFavPillAnimator != null) {
+            mFavPillAnimator.cancel();
+            mFavPillAnimator = null;
+        }
+
         super.onDetachedFromWindow();
     }
 
@@ -194,12 +243,13 @@ public final class FrequencyDialView extends View {
         return mCurrentKhz;
     }
 
-    public void setFavoriteFrequencies(@Nullable final Set<Integer> favorites) {
+    public void setFavoriteStations(@Nullable final Map<Integer, String> favorites) {
         if (favorites == null || favorites.isEmpty()) {
-            mFavoriteFrequencies = Collections.emptySet();
+            mFavoriteStations = Collections.emptyMap();
         } else {
-            mFavoriteFrequencies = new HashSet<>(favorites);
+            mFavoriteStations = new HashMap<>(favorites);
         }
+
         invalidate();
     }
 
@@ -373,15 +423,37 @@ public final class FrequencyDialView extends View {
         }
 
         // Draw favorite station markers as glowing dots along top edge of ticks
-        if (!mFavoriteFrequencies.isEmpty()) {
+        String activeFavoriteName = null;
+        float activeFavoriteProximity = 0f;
+
+        if (!mFavoriteStations.isEmpty()) {
             final float favY = height * 0.12f;
-            final float favRadius = 2.6f * density;
-            for (final Integer favKhz : mFavoriteFrequencies) {
+            final float baseRadius = 2.6f * density;
+            final float highlightSpanKhz = mSpacingKhz * 1.4f;
+
+            for (final Map.Entry<Integer, String> entry : mFavoriteStations.entrySet()) {
+                final Integer favKhz = entry.getKey();
+
                 if (favKhz == null || favKhz < firstTickKhz || favKhz > lastTickKhz) {
                     continue;
                 }
+
+                final float distKhz = Math.abs(favKhz - mVisualKhz);
+                final float proximity = Math.max(0f, 1f - distKhz / highlightSpanKhz);
                 final float x = centerX + (favKhz - mVisualKhz) * pxPerKhz;
-                canvas.drawCircle(x, favY, favRadius, mFavoritePaint);
+
+                if (proximity > 0.01f) {
+                    mFavoriteHaloPaint.setColor(favColor);
+                    mFavoriteHaloPaint.setAlpha(Math.round(76f * proximity));
+                    canvas.drawCircle(x, favY, (4.0f + 3.2f * proximity) * density, mFavoriteHaloPaint);
+
+                    if (proximity > activeFavoriteProximity) {
+                        activeFavoriteProximity = proximity;
+                        activeFavoriteName = entry.getValue();
+                    }
+                }
+
+                canvas.drawCircle(x, favY, baseRadius + 1.4f * density * proximity, mFavoritePaint);
             }
         }
 
@@ -399,6 +471,13 @@ public final class FrequencyDialView extends View {
         // Draw full-height center needle
         canvas.drawLine(centerX, 0, centerX, height, mNeedleGlowPaint);
         canvas.drawLine(centerX, 0, centerX, height, mNeedlePaint);
+
+        // Draw compact favorite station preview pill while scrubbing across a saved station
+        final float pillStrength = activeFavoriteProximity * mFavPillVisibility;
+
+        if (activeFavoriteName != null && !activeFavoriteName.trim().isEmpty() && pillStrength > 0.02f) {
+            drawFavoritePreviewPill(canvas, centerX, height, density, activeFavoriteName.trim(), pillStrength);
+        }
 
         canvas.restoreToCount(saveCount);
 
@@ -421,6 +500,7 @@ public final class FrequencyDialView extends View {
             final int snapped = clampAndSnap(mVisualKhz);
             mVisualKhz = snapped;
             settleAndCommit(snapped);
+            animateFavPillVisibility(0f, 220L);
             invalidate();
         }
     }
@@ -459,6 +539,7 @@ public final class FrequencyDialView extends View {
                 final float dx = x - mLastTouchX;
                 if (!mIsDragging && Math.abs(x - mDownX) > mTouchSlop) {
                     mIsDragging = true;
+                    animateFavPillVisibility(1f, 140L);
                 }
                 if (mIsDragging) {
                     mLastTouchX = x;
@@ -494,6 +575,7 @@ public final class FrequencyDialView extends View {
                         final int snapped = clampAndSnap(mVisualKhz);
                         mVisualKhz = snapped;
                         settleAndCommit(snapped);
+                        animateFavPillVisibility(0f, 220L);
                         invalidate();
                     }
                 } else {
@@ -527,6 +609,7 @@ public final class FrequencyDialView extends View {
                 final int snapped = clampAndSnap(mVisualKhz);
                 mVisualKhz = snapped;
                 settleAndCommit(snapped);
+                animateFavPillVisibility(0f, 220L);
                 invalidate();
                 recycleVelocityTracker();
                 return true;
@@ -567,7 +650,75 @@ public final class FrequencyDialView extends View {
         }
     }
 
+    private void drawFavoritePreviewPill(
+            final Canvas canvas,
+            final float centerX,
+            final int height,
+            final float density,
+            final String title,
+            final float proximity
+    ) {
+        final float alpha = Math.min(1f, proximity * 1.35f);
+        final int pillBg = MaterialColors.getColor(
+                this,
+                com.google.android.material.R.attr.colorTertiaryContainer,
+                ContextCompat.getColor(getContext(), R.color.rfm_md_secondary_container)
+        );
+        final int pillStroke = MaterialColors.getColor(
+                this,
+                com.google.android.material.R.attr.colorTertiary,
+                ContextCompat.getColor(getContext(), R.color.rfm_md_tertiary)
+        );
+        final int pillFg = MaterialColors.getColor(
+                this,
+                com.google.android.material.R.attr.colorOnTertiaryContainer,
+                ContextCompat.getColor(getContext(), R.color.text_primary)
+        );
+
+        final float maxLabelWidth = getWidth() * 0.48f;
+        String label = title;
+
+        if (mFavPillTextPaint.measureText(label) > maxLabelWidth) {
+            final int count = mFavPillTextPaint.breakText(label, true, maxLabelWidth - 10f * density, null);
+            label = label.substring(0, Math.max(1, count)).trim() + "…";
+        }
+
+        final float textWidth = mFavPillTextPaint.measureText(label);
+        final float padH = 9f * density;
+        final float pillW = textWidth + padH * 2f;
+        final float pillH = 20f * density;
+        final float lift = (1f - alpha) * 4f * density;
+        final float top = height * 0.22f + lift;
+        final float left = centerX - pillW * 0.5f;
+        final float radius = pillH * 0.5f;
+
+        mFavPillRect.set(left, top, left + pillW, top + pillH);
+        mFavPillBgPaint.setColor(pillBg);
+        mFavPillBgPaint.setAlpha(Math.round(240f * alpha));
+        mFavPillStrokePaint.setColor(pillStroke);
+        mFavPillStrokePaint.setAlpha(Math.round(160f * alpha));
+        mFavPillTextPaint.setColor(pillFg);
+        mFavPillTextPaint.setAlpha(Math.round(255f * alpha));
+
+        canvas.drawRoundRect(mFavPillRect, radius, radius, mFavPillBgPaint);
+        canvas.drawRoundRect(mFavPillRect, radius, radius, mFavPillStrokePaint);
+
+        final Paint.FontMetrics fm = mFavPillTextPaint.getFontMetrics();
+        final float baseline = mFavPillRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+        canvas.drawText(label, centerX, baseline, mFavPillTextPaint);
+    }
+
     private void tickHaptic() {
+        final boolean isFavorite = mFavoriteStations.containsKey(mCurrentKhz);
+
+        if (isFavorite) {
+            performHapticFeedback(
+                    HapticFeedbackConstants.CONTEXT_CLICK,
+                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+            );
+            return;
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             performHapticFeedback(
                     HapticFeedbackConstants.CLOCK_TICK,
