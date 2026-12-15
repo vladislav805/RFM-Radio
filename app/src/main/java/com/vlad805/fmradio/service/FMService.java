@@ -26,7 +26,6 @@ import androidx.core.content.ContextCompat;
 import androidx.media.VolumeProviderCompat;
 
 import com.vlad805.fmradio.BuildConfig;
-import com.vlad805.fmradio.C;
 import com.vlad805.fmradio.R;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.controller.EventListener;
@@ -878,7 +877,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 TAG,
                 "Attaching audio path=" + selection.path()
                         + " driver=" + resolvedDriver
-                        + " preRoll=" + mStorage.isRecordingPreRollEnabled()
+                        + " preRollSeconds=" + mStorage.getRecordingPreRollSeconds()
         );
         final boolean isHciQcom = resolvedDriver == TunerDriver.HCI_QCOM;
         final Runnable refreshAudioRoute = isHciQcom && mTunerDriver != null
@@ -938,7 +937,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         mAudioService = audioService;
 
         if (audioService != null) {
-            audioService.setPreRollEnabled(mStorage.isRecordingPreRollEnabled());
+            audioService.setPreRollSeconds(mStorage.getRecordingPreRollSeconds());
 
             if (audioService instanceof IAudioRecordable) {
                 ((IAudioRecordable) audioService).updateRds(createRdsSnapshot(mState));
@@ -1045,10 +1044,11 @@ public class FMService extends Service implements RadioServiceController, FMEven
             return;
         }
 
-        if (Storage.Key.RECORDING_SAVE_PAST.equals(key)) {
+        if (Storage.Key.RECORDING_PRE_ROLL_SECONDS.equals(key)) {
             if (mAudioService != null) {
-                mAudioService.setPreRollEnabled(mStorage.isRecordingPreRollEnabled());
+                mAudioService.setPreRollSeconds(mStorage.getRecordingPreRollSeconds());
             }
+
             return;
         }
 

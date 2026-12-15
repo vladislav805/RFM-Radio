@@ -175,7 +175,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 - `LightAudioService` (API < 26, legacy): `AudioRecord` (source 1998) →
   `AudioTrack` bridge loop at 44.1 kHz, retaining `FOR_MEDIA` speaker routing.
 - Both implement `IAudioRecordable` (start/stop record, `updateRds`) and feed
-  the 5-second pre-roll ring buffer in `PcmRecorderSession`.
+  the configurable pre-roll ring buffer (0/5/10/15/30 s) in `PcmRecorderSession`.
 - `AudioService.requestForFocus` is the only AudioFocus point
   (`GAIN_TRANSIENT_MAY_DUCK` on `STREAM_MUSIC`).
 
@@ -184,7 +184,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 - `FMService.getPreferredRecorder()`: `recording_format` + `recording_bitrate_mp3`/`recording_bitrate_opus` + `recording_channels` prefs →
   `RecordRawService` (WAV, mono/stereo), `RecordLameService` (MP3 96–320 kbps CBR, mono/stereo), or
   `RecordOpusService` (Ogg Opus 48–160 kbps VBR, mono/stereo), passing `FMService`'s `RecordingListener` and initial RDS PI.
-- `PcmRecorderSession`: PCM ring buffer (5 s pre-roll) plus an RDS-change
+- `PcmRecorderSession`: PCM ring buffer (0/5/10/15/30 s pre-roll) plus an RDS-change
   history bound to PCM positions; writer thread with a bounded queue
   (backpressure).
 - `RecordService` (abstract): IDLE/RECORDING/FINISHING/DONE state machine,

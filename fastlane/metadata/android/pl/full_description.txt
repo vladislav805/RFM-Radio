@@ -16,7 +16,7 @@
 * Metadane RDS i RBDS, w tym PS, RT, RT+, PTY, PTYN, CT, TP, TA, M/S, PI, ECC/kraj i częstotliwości alternatywne, jeśli są nadawane przez stację i obsługiwane przez sterownik.
 * Regiony tunera: Europa, Stany Zjednoczone, standardowa Japonia i rozszerzone pasmo japońskie.
 * Ulubione stacje z własnymi nazwami, wiele list, zmiana kolejności metodą przeciągnij i upuść oraz import i eksport w formatach JSON i ZIP.
-* Nagrywanie do 16-bitowego PCM WAV, MP3 (96–320 kbit/s CBR) lub Ogg Opus (48–160 kbit/s VBR) w stereo lub mono z wbudowanymi metadanymi RDS, telemetrią sygnału i przebiegiem fali oraz opcjonalnym dołączeniem 5 sekund audycji przed rozpoczęciem nagrywania.
+* Nagrywanie do 16-bitowego PCM WAV, MP3 (96–320 kbit/s CBR) lub Ogg Opus (48–160 kbit/s VBR) w stereo lub mono z wbudowanymi metadanymi RDS, telemetrią sygnału i przebiegiem fali oraz opcjonalnym buforem przed nagraniem (5–30 sekund).
 * Wbudowana przeglądarka nagrań, odtwarzacz z podglądem RDS/sygnału na żywo i przewijaniem po przebiegu fali, bezstratne przycinanie oraz eksport do wideo MP4.
 * Widżety ekranu głównego (4×1 i 2×1).
 * Motywy Material 3 (jasny, ciemny i systemowy).

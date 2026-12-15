@@ -130,6 +130,9 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	private ProgressDialog mProgress;
 	private ProgressDialog mDiagnosticProgress;
 	private boolean mDiagnosticExportInProgress;
+	@Nullable
+	private String mPendingPreRollValue;
+	private int mEstimatedSampleRateHz = 48000;
 	private final Runnable mDiagnosticPollRunnable = new Runnable() {
 		@Override
 		public void run() {
@@ -660,6 +663,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		final ListPreference recordingChannels = findPreference(Storage.Key.RECORDING_CHANNELS);
 		final DescriptionPreference recordingSizeEstimate = findPreference(KEY_RECORDING_SIZE_ESTIMATE);
 		final int estimatedSampleRateHz = AudioSelection.resolve(driver).pcmFormat().sampleRateHz();
+		mEstimatedSampleRateHz = estimatedSampleRateHz;
 
 		for (final EditTextPreference textPref : new EditTextPreference[]{recordingDirectory, recordingFilename}) {
 			if (textPref != null) {
@@ -781,10 +785,28 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			});
 		}
 
-		final SwitchPreferenceCompat savePast = findPreference(Storage.Key.RECORDING_SAVE_PAST);
-		if (savePast != null) {
-			savePast.setOnPreferenceChangeListener((preference, newValue) -> {
-				if (!(boolean) newValue) {
+		final ListPreference preRoll = findPreference(Storage.Key.RECORDING_PRE_ROLL_SECONDS);
+
+		if (preRoll != null) {
+			configurePreRollEntries(preRoll, estimatedSampleRateHz);
+			updatePreRollSummary(preRoll, null);
+			preRoll.setOnPreferenceChangeListener((preference, newValue) -> {
+				final String value = newValue instanceof String ? (String) newValue : "0";
+				final int seconds = parseNonNegativeInt(value);
+
+				if (seconds <= 0) {
+					updatePreRollSummary(preRoll, value);
+					return true;
+				}
+
+				final boolean alreadyEnabled = Storage.get(requireContext()).getRecordingPreRollSeconds() > 0;
+				final boolean hasMicPermission = ContextCompat.checkSelfPermission(
+						requireContext(),
+						Manifest.permission.RECORD_AUDIO
+				) == PackageManager.PERMISSION_GRANTED;
+
+				if (alreadyEnabled && hasMicPermission) {
+					updatePreRollSummary(preRoll, value);
 					return true;
 				}
 
@@ -792,7 +814,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 						.setTitle(R.string.pref_recording_save_past_warning_title)
 						.setMessage(R.string.pref_recording_save_past_warning_message)
 						.setNegativeButton(android.R.string.cancel, null)
-						.setPositiveButton(android.R.string.ok, (dialog, which) -> enablePreRoll(savePast))
+						.setPositiveButton(android.R.string.ok, (dialog, which) -> enablePreRoll(preRoll, value))
 						.show();
 				return false;
 			});
@@ -1065,19 +1087,77 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		}
 	}
 
+	private static int parseNonNegativeInt(@Nullable final String rawValue) {
+		if (rawValue == null) {
+			return 0;
+		}
+
+		try {
+			return Math.max(0, Integer.parseInt(rawValue.trim()));
+		} catch (final NumberFormatException ignored) {
+			return 0;
+		}
+	}
+
+	private void configurePreRollEntries(@NonNull final ListPreference preference, final int sampleRateHz) {
+		final Context context = getContext();
+
+		if (context == null) {
+			return;
+		}
+
+		final CharSequence[] baseEntries = getResources().getTextArray(R.array.pref_recording_pre_roll_entries);
+		final CharSequence[] values = getResources().getTextArray(R.array.pref_recording_pre_roll_values);
+		final CharSequence[] formattedEntries = new CharSequence[baseEntries.length];
+
+		for (int i = 0; i < baseEntries.length; i++) {
+			final int seconds = i < values.length ? parseNonNegativeInt(values[i].toString()) : 0;
+
+			if (seconds > 0) {
+				final long ramBytes = RecordingEncoding.estimatePreRollRamBytes(seconds, sampleRateHz);
+				final String formattedRam = Formatter.formatShortFileSize(context, ramBytes);
+				formattedEntries[i] = getString(
+						R.string.pref_recording_pre_roll_summary_on,
+						baseEntries[i],
+						formattedRam
+				);
+			} else {
+				formattedEntries[i] = baseEntries[i];
+			}
+		}
+
+		preference.setEntries(formattedEntries);
+	}
+
+	private void updatePreRollSummary(@NonNull final ListPreference preference, @Nullable final String overrideValue) {
+		final String value = overrideValue != null ? overrideValue : preference.getValue();
+		final int index = preference.findIndexOfValue(value);
+		final CharSequence[] entries = preference.getEntries();
+
+		if (index >= 0 && entries != null && index < entries.length) {
+			preference.setSummary(entries[index]);
+		} else {
+			preference.setSummary(R.string.pref_recording_pre_roll_off);
+		}
+	}
+
 	/** Requests microphone access before enabling persistent pre-roll capture. */
-	private void enablePreRoll(final SwitchPreferenceCompat preference) {
+	private void enablePreRoll(@NonNull final ListPreference preference, @NonNull final String value) {
+		mPendingPreRollValue = value;
+
 		if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-			setPreRollEnabled(preference);
+			applyPreRollValue(preference, value);
 			return;
 		}
 
 		requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO_FOR_PRE_ROLL);
 	}
 
-	/** Persists the enabled preference and synchronizes the visible switch. */
-	private void setPreRollEnabled(final SwitchPreferenceCompat preference) {
-		preference.setChecked(true);
+	/** Persists the selected pre-roll duration and refreshes its summary. */
+	private void applyPreRollValue(@NonNull final ListPreference preference, @NonNull final String value) {
+		mPendingPreRollValue = null;
+		preference.setValue(value);
+		updatePreRollSummary(preference, value);
 	}
 
 	@Override
@@ -1087,16 +1167,22 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			@NonNull final int[] grantResults
 	) {
 		if (requestCode == REQUEST_RECORD_AUDIO_FOR_PRE_ROLL) {
-			final SwitchPreferenceCompat preference = findPreference(Storage.Key.RECORDING_SAVE_PAST);
+			final ListPreference preference = findPreference(Storage.Key.RECORDING_PRE_ROLL_SECONDS);
+			final String pendingValue = mPendingPreRollValue;
+			mPendingPreRollValue = null;
+
 			if (
 					grantResults.length > 0 &&
 					grantResults[0] == PackageManager.PERMISSION_GRANTED &&
-					preference != null
+					preference != null &&
+					pendingValue != null
 			) {
-				setPreRollEnabled(preference);
+				configurePreRollEntries(preference, mEstimatedSampleRateHz);
+				applyPreRollValue(preference, pendingValue);
 			} else {
 				Toast.makeText(requireContext(), R.string.record_permissions_required, Toast.LENGTH_LONG).show();
 			}
+
 			return;
 		}
 

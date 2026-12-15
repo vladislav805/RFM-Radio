@@ -10,7 +10,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import com.vlad805.fmradio.C;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.service.recording.IAudioRecordable;
 import com.vlad805.fmradio.service.recording.PcmFormat;
@@ -35,11 +34,11 @@ public abstract class AudioService implements IAudioRecordable {
 	protected volatile PcmRecorderSession mPcmSession;
 	protected RdsSnapshot mRdsSnapshot = RdsSnapshot.EMPTY;
 
-	/** Whether recent PCM history should remain active during playback. */
-	protected boolean mPreRollEnabled;
+	/** Duration (seconds) of recent PCM history retained during playback (0 = disabled). */
+	protected int mPreRollSeconds;
 
 	/** Preference value deferred until the active recording is stopped. */
-	private Boolean mPendingPreRollEnabled;
+	private Integer mPendingPreRollSeconds;
 
 	/** Brief silent track that registers the app as the active media-button player on Android 12+. */
 	private AudioTrack mPlaybackActivityTrack;
@@ -49,14 +48,14 @@ public abstract class AudioService implements IAudioRecordable {
 	public AudioService(final Context context) {
 		this(
 				(AudioManager) context.getSystemService(Context.AUDIO_SERVICE),
-				Storage.get(context).isRecordingPreRollEnabled()
+				Storage.get(context).getRecordingPreRollSeconds()
 		);
 	}
 
-	public AudioService(final AudioManager audioManager, final boolean preRollEnabled) {
+	public AudioService(final AudioManager audioManager, final int preRollSeconds) {
 		mAudioManager = audioManager;
-		mPreRollEnabled = preRollEnabled;
-		mPcmSession = createPcmSession(mPreRollEnabled);
+		mPreRollSeconds = Math.max(0, preRollSeconds);
+		mPcmSession = createPcmSession(mPreRollSeconds);
 	}
 
 	/**
@@ -74,12 +73,16 @@ public abstract class AudioService implements IAudioRecordable {
 	 */
 	public abstract PcmFormat getPcmFormat();
 
-	protected final PcmRecorderSession createPcmSession(final boolean enabled) {
+	protected final boolean isPreRollEnabled() {
+		return mPreRollSeconds > 0;
+	}
+
+	protected final PcmRecorderSession createPcmSession(final int preRollSeconds) {
 		final PcmFormat pcmFormat = getPcmFormat();
 		return new PcmRecorderSession(
 				pcmFormat.sampleRateHz(),
 				pcmFormat.channelCount(),
-				enabled ? C.Config.RECORDING_PRE_ROLL_SECONDS : 0
+				Math.max(0, preRollSeconds)
 		);
 	}
 
@@ -90,30 +93,33 @@ public abstract class AudioService implements IAudioRecordable {
 	}
 
 	/**
-	 * Applies the recording pre-roll preference or defers it during active recording.
+	 * Applies the recording pre-roll duration or defers it during active recording.
 	 *
-	 * @param enabled Whether recent PCM history should be retained
+	 * @param preRollSeconds Duration in seconds (0 disables pre-roll)
 	 */
-	public synchronized void setPreRollEnabled(final boolean enabled) {
+	public synchronized void setPreRollSeconds(final int preRollSeconds) {
+		final int clamped = Math.max(0, preRollSeconds);
+
 		if (mPcmSession.isRecording()) {
-			mPendingPreRollEnabled = enabled;
+			mPendingPreRollSeconds = clamped;
 			return;
 		}
-		applyPreRollEnabled(enabled);
+
+		applyPreRollSeconds(clamped);
 	}
 
 	/** Applies any pre-roll preference change that was deferred while recording. */
-	protected synchronized void applyPendingPreRollEnabled() {
-		if (mPendingPreRollEnabled != null) {
-			applyPreRollEnabled(mPendingPreRollEnabled);
-			mPendingPreRollEnabled = null;
+	protected synchronized void applyPendingPreRollSeconds() {
+		if (mPendingPreRollSeconds != null) {
+			applyPreRollSeconds(mPendingPreRollSeconds);
+			mPendingPreRollSeconds = null;
 		}
 	}
 
 	/** Applies the preference by replacing the inactive PCM history buffer. */
-	protected void applyPreRollEnabled(final boolean enabled) {
-		mPreRollEnabled = enabled;
-		mPcmSession = createPcmSession(enabled);
+	protected void applyPreRollSeconds(final int preRollSeconds) {
+		mPreRollSeconds = Math.max(0, preRollSeconds);
+		mPcmSession = createPcmSession(mPreRollSeconds);
 		mPcmSession.updateRds(mRdsSnapshot);
 	}
 

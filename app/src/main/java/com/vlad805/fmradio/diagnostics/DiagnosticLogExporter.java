@@ -267,6 +267,7 @@ public final class DiagnosticLogExporter {
                 + "recording_format=" + storage.getRecordingFormat().getPreferenceValue() + '\n'
                 + "recording_bitrate_kbps=" + storage.getRecordingBitrateKbps(storage.getRecordingFormat()) + '\n'
                 + "recording_channels=" + storage.getRecordingChannels() + '\n'
+                + "recording_pre_roll_seconds=" + storage.getRecordingPreRollSeconds() + '\n'
                 + "note=The beginning of fm-log.txt may be a partial line when the RAM ring buffer has wrapped.\n";
     }
 

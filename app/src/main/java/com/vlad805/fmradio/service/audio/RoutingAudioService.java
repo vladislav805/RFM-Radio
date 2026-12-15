@@ -105,7 +105,7 @@ public class RoutingAudioService extends AudioService {
 		registerVolumeListener();
 		mIsActive = true;
 		mPolicy.applyRoute(true, mOutput, true);
-		if (mPreRollEnabled && hasRecordAudioPermission()) {
+		if (isPreRollEnabled() && hasRecordAudioPermission()) {
 			try {
 				startPcmCapture();
 			} catch (RecordError error) {
@@ -337,21 +337,25 @@ public class RoutingAudioService extends AudioService {
 		mPcmSession.stopAsync();
 		mPcmRecorder = null;
 
-		if (mCaptureStartedForRecording && !mPreRollEnabled) {
+		if (mCaptureStartedForRecording && !isPreRollEnabled()) {
 			stopPcmCapture();
 		}
+
 		mCaptureStartedForRecording = false;
-		applyPendingPreRollEnabled();
+		applyPendingPreRollSeconds();
 	}
 
 	/** Reconfigures PCM history and starts or stops persistent HAL capture. */
 	@Override
-	protected void applyPreRollEnabled(final boolean enabled) {
+	protected void applyPreRollSeconds(final int preRollSeconds) {
+		final boolean enabled = preRollSeconds > 0;
+
 		if (!enabled) {
 			stopPcmCapture();
 		}
 
-		super.applyPreRollEnabled(enabled);
+		super.applyPreRollSeconds(preRollSeconds);
+
 		if (enabled && mIsActive && hasRecordAudioPermission()) {
 			try {
 				startPcmCapture();

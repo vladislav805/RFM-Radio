@@ -138,8 +138,13 @@
 	<string name="pref_recording_channels_stereo">Stereo</string>
 	<string name="pref_recording_channels_mono">Mono</string>
 	<string name="pref_recording_size_estimate">Szacowany rozmiar pliku: ~%1$s/min</string>
-	<string name="pref_recording_save_past">Nagrywaj poprzednie 5 sekund</string>
-	<string name="pref_recording_save_past_summary">Dołącz pięć sekund sprzed naciśnięcia przycisku nagrywania</string>
+	<string name="pref_recording_pre_roll_title">Bufor przed nagraniem</string>
+	<string name="pref_recording_pre_roll_off">Wyłączone</string>
+	<string name="pref_recording_pre_roll_5s">5 sekund</string>
+	<string name="pref_recording_pre_roll_10s">10 sekund</string>
+	<string name="pref_recording_pre_roll_15s">15 sekund</string>
+	<string name="pref_recording_pre_roll_30s">30 sekund</string>
+	<string name="pref_recording_pre_roll_summary_on">%1$s (~%2$s RAM)</string>
 	<string name="pref_recording_disable_auto_af">Wyłącz auto-AF podczas nagrywania</string>
 	<string name="pref_recording_disable_auto_af_summary">Zapobiega automatycznemu przełączaniu na częstotliwość alternatywną w trakcie nagrywania</string>
 	<string name="pref_recording_save_past_warning_title">Włączyć historię nagrywania?</string>

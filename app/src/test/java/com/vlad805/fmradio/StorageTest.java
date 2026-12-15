@@ -101,7 +101,7 @@ public class StorageTest {
         assertEquals(Storage.Default.RECORDING_BITRATE_MP3, storage.getRecordingMp3BitrateKbps());
         assertEquals(Storage.Default.RECORDING_BITRATE_OPUS, storage.getRecordingOpusBitrateKbps());
         assertEquals(Storage.Default.RECORDING_CHANNELS, storage.getRecordingChannels());
-        assertEquals(Storage.Default.RECORDING_SAVE_PAST, storage.isRecordingPreRollEnabled());
+        assertEquals(Storage.Default.RECORDING_PRE_ROLL_SECONDS, storage.getRecordingPreRollSeconds());
         assertEquals(Storage.Default.RECORDING_DISABLE_AUTO_AF, storage.isRecordingDisableAutoAfEnabled());
         assertEquals(Storage.Default.RECORDING_SHOW_NOTIFY, storage.isRecordingShowNotify());
 
@@ -161,7 +161,10 @@ public class StorageTest {
                 Storage.Key.RECORDING_CHANNELS,
                 String.valueOf(storage.getRecordingChannels())
         );
-        storageDefaults.put(Storage.Key.RECORDING_SAVE_PAST, String.valueOf(storage.isRecordingPreRollEnabled()));
+        storageDefaults.put(
+                Storage.Key.RECORDING_PRE_ROLL_SECONDS,
+                String.valueOf(storage.getRecordingPreRollSeconds())
+        );
         storageDefaults.put(
                 Storage.Key.RECORDING_DISABLE_AUTO_AF,
                 String.valueOf(storage.isRecordingDisableAutoAfEnabled())
@@ -212,7 +215,7 @@ public class StorageTest {
                 .putString(Storage.Key.RECORDING_BITRATE_MP3, "320")
                 .putString(Storage.Key.RECORDING_BITRATE_OPUS, "64")
                 .putString(Storage.Key.RECORDING_CHANNELS, "1")
-                .putBoolean(Storage.Key.RECORDING_SAVE_PAST, true)
+                .putString(Storage.Key.RECORDING_PRE_ROLL_SECONDS, "15")
                 .putBoolean(Storage.Key.RECORDING_DISABLE_AUTO_AF, false)
                 .putBoolean(Storage.Key.RECORDING_SHOW_NOTIFY, false)
                 .putBoolean(Storage.Key.APP_AUTO_STARTUP, true)
@@ -238,7 +241,7 @@ public class StorageTest {
         assertEquals(320, storage.getRecordingMp3BitrateKbps());
         assertEquals(64, storage.getRecordingOpusBitrateKbps());
         assertEquals(1, storage.getRecordingChannels());
-        assertTrue(storage.isRecordingPreRollEnabled());
+        assertEquals(15, storage.getRecordingPreRollSeconds());
         assertFalse(storage.isRecordingDisableAutoAfEnabled());
         assertFalse(storage.isRecordingShowNotify());
 
@@ -329,7 +332,7 @@ public class StorageTest {
         assertFalse(NativeTunerController.isTunerPreferenceKey(Storage.KEY_BINARY_VERSION_NATIVE));
         assertFalse(NativeTunerController.isTunerPreferenceKey(Storage.KEY_BINARY_APK_UPDATE_TIME));
         assertFalse(NativeTunerController.isTunerPreferenceKey(Storage.KEY_FAVORITES_LIST_CURRENT));
-        assertFalse(NativeTunerController.isTunerPreferenceKey(Storage.Key.RECORDING_SAVE_PAST));
+        assertFalse(NativeTunerController.isTunerPreferenceKey(Storage.Key.RECORDING_PRE_ROLL_SECONDS));
         assertFalse(NativeTunerController.isTunerPreferenceKey(Storage.Key.RECORDING_FORMAT));
         assertFalse(NativeTunerController.isTunerPreferenceKey(Storage.Key.NOTIFICATION_SHOW_RDS));
         assertFalse(NativeTunerController.isTunerPreferenceKey(Storage.Key.APP_FAVORITES_COLUMNS));

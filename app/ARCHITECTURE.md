@@ -43,7 +43,7 @@ live in `Storage.java`.
 
 | Package | Files | Notes |
 | --- | --- | --- |
-| (root) | 4 | `C` (`RecordFormat`, `Config`), `Storage` (`SharedPreferences` wrapper), `Utils`, `UtilsLocalization` |
+| (root) | 3 | `Storage` (`SharedPreferences` wrapper), `Utils`, `UtilsLocalization` |
 | `activity/` | 6 | see UI section |
 | `controller/` | 7 | `RadioServiceController`, `RadioClient`, `StateListener`, `EventListener`, `FavoriteController`, `RadioState`, `TunerStatus` |
 | `enums/` | 3 | `Direction`, `PowerMode`, `TunerDriver` (with backend capability flags) |
@@ -566,7 +566,7 @@ inside `Storage.java`.
 | `recording_bitrate_mp3` | `"192"` (192) | MP3 CBR kbps (`96`/`128`/`160`/`192`/`256`/`320`) |
 | `recording_bitrate_opus` | `"96"` (96) | Opus VBR kbps (`48`/`64`/`80`/`96`/`128`/`160`) |
 | `recording_channels` | `"2"` (2) | 2=Stereo, 1=Mono |
-| `recording_save_past` | false | 5 s pre-roll (confirm + mic permission) |
+| `recording_pre_roll_seconds` | `"0"` (0) | pre-roll PCM RAM buffer: 0/5/10/15/30 s (confirm + mic permission) |
 | `recording_disable_auto_af` | true | temporarily suppress Auto-AF during active recording |
 | `recording_show_notify` | true | recording progress notification |
 | `app_auto_startup` | false | start audio on app launch |

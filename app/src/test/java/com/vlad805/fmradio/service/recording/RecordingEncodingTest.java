@@ -59,4 +59,15 @@ public class RecordingEncodingTest {
         assertEquals(RecordingFormat.MP3, RecordingFormat.fromPreferenceValue("unknown"));
         assertEquals(RecordingFormat.MP3, RecordingFormat.fromPreferenceValue(null));
     }
+
+    @Test
+    public void estimatePreRollRamBytesMatchesStereo16BitPcm() {
+        assertEquals(0L, RecordingEncoding.estimatePreRollRamBytes(0, 48000));
+        assertEquals(0L, RecordingEncoding.estimatePreRollRamBytes(-5, 48000));
+        assertEquals(960_000L, RecordingEncoding.estimatePreRollRamBytes(5, 48000));
+        assertEquals(1_920_000L, RecordingEncoding.estimatePreRollRamBytes(10, 48000));
+        assertEquals(2_880_000L, RecordingEncoding.estimatePreRollRamBytes(15, 48000));
+        assertEquals(5_760_000L, RecordingEncoding.estimatePreRollRamBytes(30, 48000));
+        assertEquals(5_292_000L, RecordingEncoding.estimatePreRollRamBytes(30, 44100));
+    }
 }

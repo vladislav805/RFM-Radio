@@ -177,12 +177,14 @@
 
         </PreferenceCategory>
 
-        <SwitchPreferenceCompat
-            app:defaultValue="false"
+        <com.vlad805.fmradio.preferences.ExpandableListPreference
+            app:defaultValue="0"
+            app:dialogTitle="@string/pref_recording_pre_roll_title"
+            app:entries="@array/pref_recording_pre_roll_entries"
+            app:entryValues="@array/pref_recording_pre_roll_values"
             app:icon="@drawable/ic_pre_roll"
-            app:key="recording_save_past"
-            app:summary="@string/pref_recording_save_past_summary"
-            app:title="@string/pref_recording_save_past" />
+            app:key="recording_pre_roll_seconds"
+            app:title="@string/pref_recording_pre_roll_title" />
 
         <SwitchPreferenceCompat
             app:defaultValue="true"

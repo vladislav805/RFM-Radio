@@ -62,7 +62,7 @@ public class LightAudioService extends AudioService {
 			final Runnable refreshAudioRoute,
 			final QualcommRoutedAudio.ForceUseSink forceUseSink
 	) {
-		super(null, false);
+		super(null, 0);
 		mUseForceUse = useForceUse;
 		mRefreshAudioRoute = refreshAudioRoute != null ? refreshAudioRoute : () -> {};
 		mForceUseSink = forceUseSink;
@@ -219,6 +219,6 @@ public class LightAudioService extends AudioService {
 	@Override
 	public void stopRecord() {
 		mPcmSession.stopAsync();
-		applyPendingPreRollEnabled();
+		applyPendingPreRollSeconds();
 	}
 }

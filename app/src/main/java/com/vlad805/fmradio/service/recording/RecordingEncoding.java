@@ -46,4 +46,17 @@ public final class RecordingEncoding {
         final int safeBitrateKbps = Math.max(8, bitrateKbps);
         return (safeBitrateKbps * 1000L / 8L) * 60L;
     }
+
+    /**
+     * Estimates RAM usage in bytes of the stereo 16-bit PCM pre-roll ring buffer.
+     */
+    public static long estimatePreRollRamBytes(final int preRollSeconds, final int sampleRateHz) {
+        if (preRollSeconds <= 0) {
+            return 0L;
+        }
+
+        final int safeSampleRate = Math.max(8000, sampleRateHz);
+        // Stereo 16-bit PCM = 2 channels * 2 bytes per sample = 4 bytes per frame.
+        return (long) safeSampleRate * 4L * preRollSeconds;
+    }
 }

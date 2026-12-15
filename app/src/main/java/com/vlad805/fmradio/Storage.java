@@ -40,8 +40,8 @@ public final class Storage {
 		public static final String RECORDING_BITRATE_MP3 = "recording_bitrate_mp3";
 		public static final String RECORDING_BITRATE_OPUS = "recording_bitrate_opus";
 		public static final String RECORDING_CHANNELS = "recording_channels";
-		/** Enables retaining recent PCM before the Record command. */
-		public static final String RECORDING_SAVE_PAST = "recording_save_past";
+		/** Duration (seconds) of recent PCM retained before Record is pressed (0 = off). */
+		public static final String RECORDING_PRE_ROLL_SECONDS = "recording_pre_roll_seconds";
 		public static final String RECORDING_DISABLE_AUTO_AF = "recording_disable_auto_af";
 		public static final String RECORDING_SHOW_NOTIFY = "recording_show_notify";
 
@@ -92,8 +92,8 @@ public final class Storage {
 		static final int RECORDING_BITRATE_MP3 = 192;
 		static final int RECORDING_BITRATE_OPUS = 96;
 		static final int RECORDING_CHANNELS = 2;
-		/** Pre-roll capture is opt-in because it keeps audio capture active. */
-		static final boolean RECORDING_SAVE_PAST = false;
+		/** Pre-roll capture is opt-in (0 = off) because it keeps audio capture active. */
+		static final int RECORDING_PRE_ROLL_SECONDS = 0;
 		static final boolean RECORDING_DISABLE_AUTO_AF = true;
 		static final boolean RECORDING_SHOW_NOTIFY = true;
 
@@ -245,8 +245,8 @@ public final class Storage {
 		return raw == 1 ? 1 : 2;
 	}
 
-	public boolean isRecordingPreRollEnabled() {
-		return getPrefBoolean(Key.RECORDING_SAVE_PAST, Default.RECORDING_SAVE_PAST);
+	public int getRecordingPreRollSeconds() {
+		return Math.max(0, getPrefInt(Key.RECORDING_PRE_ROLL_SECONDS, Default.RECORDING_PRE_ROLL_SECONDS));
 	}
 
 	public boolean isRecordingDisableAutoAfEnabled() {
