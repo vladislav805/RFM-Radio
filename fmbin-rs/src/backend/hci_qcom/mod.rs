@@ -877,10 +877,12 @@ impl Backend for HciQcomBackend {
             s.reset_scan();
             s.tune_pending = true;
             s.tune_started_at = Some(Instant::now());
-            s.scan_start_tune_freq_khz = Some(s.lower_band_khz);
+            // Start from upper_band_khz so upward SCAN wraps immediately to lower_band_khz
+            // and checks the lower band edge (e.g. 87.5 MHz) before monotonicity stops on wrap.
+            s.scan_start_tune_freq_khz = Some(s.upper_band_khz);
             s.scan_start_tune_failed = false;
             s.reset_rds();
-            s.lower_band_khz
+            s.upper_band_khz
         };
 
         if self
@@ -901,7 +903,7 @@ impl Backend for HciQcomBackend {
         }
 
         // Wait for the controller to confirm tuning to `start_freq` before entering scan mode.
-        // Failing closed on timeout or rejection prevents a late EV_TUNE_STATUS(lower_band_khz)
+        // Failing closed on timeout or rejection prevents a late EV_TUNE_STATUS(upper_band_khz)
         // from being recorded as a discovered station.
         {
             let guard = self.core.state.lock().unwrap();

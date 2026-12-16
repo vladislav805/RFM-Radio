@@ -740,7 +740,40 @@ impl ExynosCore {
             } else {
                 self.apply_mute(true);
 
-                if !self.tune_frequency_khz(lower_khz) {
+                // Samsung S610 kernel workaround for the lower band edge (e.g. 87.5 MHz):
+                // `fm_rx_seek()` in `radio-s610.c` hardcodes `FM_TUNER_AUTONOMOUS_SEARCH_MODE_NEXT`,
+                // which always steps `freq += spacing` *before* checking the channel. As a result,
+                // both an upward scan from `lower_khz` and an upward wrap from `upper_khz` jump
+                // straight to `lower_khz + spacing` and skip `lower_khz` (even Samsung's stock app
+                // misses 87.5 MHz).
+                //
+                // To check `lower_khz` with the exact hardware RSSI/IF_COUNT detector, tune one
+                // spacing step above it (`lower_khz + spacing`) and run a single non-wrapping
+                // downward seek (`upward=false, wrap_around=false`):
+                // - `fm_tuner_push_freq(down=true)` lands on `lower_khz`, where `fm_band_trim()`
+                //   (`<= band_limit_lo`) immediately flags `hit_band_limit = true`.
+                // - If a station is present at `lower_khz`, `hw_freq_seek` returns `Ok(())` at
+                //   `lower_khz` and we record it.
+                // - If no station is present, `wrap_around=false` stops immediately at `lower_khz`
+                //   with `FLAG_BD_LMT` (`EINVAL` / errno 22) without scanning further down; that
+                //   error is expected and ignored, and the normal upward scan proceeds from
+                //   `lower_khz` to `upper_khz`.
+                let probe_khz = lower_khz + self.spacing_khz.load(Ordering::Acquire).max(50);
+
+                if probe_khz <= upper_khz
+                    && self.tune_frequency_khz(probe_khz)
+                    && self.perform_hw_seek(false, false).is_ok()
+                    && self.read_frequency_khz() == Some(lower_khz)
+                    && collector.add(lower_khz as i32) == ScanAddResult::Added
+                {
+                    self.sink.send_search_progress(collector.count());
+                }
+
+                if self.search_cancel.load(Ordering::Acquire)
+                    || !self.enabled.load(Ordering::Acquire)
+                {
+                    cancelled = true;
+                } else if !self.tune_frequency_khz(lower_khz) {
                     log_msg!(
                         self.log,
                         "search",

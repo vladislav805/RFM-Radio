@@ -567,6 +567,9 @@ impl QcomCore {
             tuner: 0,
             seek_type: v4l2::V4L2_TUNER_RADIO,
             seek_upward: search_dir as u32,
+            // Ignored by Qualcomm radio-iris/tavarua (which control wrap via SRCHMODE),
+            // but required by Richwave RTC6226 so an upward scan from upper_frequency_khz wraps.
+            wrap_around: u32::from(mode == types::SearchMode::Scan),
             ..v4l2::V4l2HwFreqSeek::default()
         };
 
@@ -1506,16 +1509,18 @@ impl Backend for V4l2QcomBackend {
 
         let region = *self.core.current_region.lock().unwrap();
         let profile = get_region_profile(region);
+        // Start from upper_frequency_khz so an upward hardware scan wraps immediately
+        // to lower_frequency_khz and checks the lower band edge (e.g. 87.5 MHz) first.
         log_msg!(
             self.core.log,
             "search",
             "scan start frequency_khz={}",
-            profile.lower_frequency_khz
+            profile.upper_frequency_khz
         );
 
         if !self
             .core
-            .command_tune_frequency(profile.lower_frequency_khz)
+            .command_tune_frequency(profile.upper_frequency_khz)
         {
             self.core.scan_state.lock().unwrap().start_failed();
             return Err(ERR_FAILED);

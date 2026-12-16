@@ -571,9 +571,9 @@ HAL full search currently uses a sequential scan state machine rather than the
 defined strong-list search mode:
 
 ```text
-tune to lower band
+tune to upper band edge (region high limit)
 set scan search mode and dwell
-seek upward
+seek upward (wraps immediately to lower band edge)
 collect unique frequencies from scan_next_cb
 finish when seek_complete_cb reports the vendor's terminal SEARCH_COMPLETE
 retain wrap detection as a fallback for vendor variants
@@ -842,8 +842,9 @@ authoritative state patch.
 
 Legacy full search uses ordinary `SCAN` mode so it is not limited to the 20
 stations available from Qualcomm's `SCAN_FOR_STRONG` list payload. Native first
-tunes to the current region's lower bound, then the driver traverses the band
-after one hardware-seek request. `TUNE_SUCC` records a
+tunes to the current region's upper bound and starts an upward wrapping hardware
+scan so the lower band edge (e.g. 87.5 MHz) is checked first, then the driver
+traverses the band after one hardware-seek request. `TUNE_SUCC` records a
 pending frequency, `SCAN_NEXT` confirms and collects it, and `SEEK_COMPLETE`
 sorts and emits the result as `search_done`. At most 64 unique stations are
 retained to keep the event bounded and compact. Normal completion emits an

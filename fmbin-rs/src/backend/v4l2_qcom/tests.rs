@@ -81,6 +81,8 @@ impl QcomSysOps for FakeQcomSysOps {
 
 struct FakeV4l2 {
     ctrls_written: Mutex<Vec<(u32, i32)>>,
+    freq_writes_khz: Mutex<Vec<u32>>,
+    seeks: Mutex<Vec<v4l2::V4l2HwFreqSeek>>,
     events: Mutex<(VecDeque<io::Result<Vec<u8>>>, bool)>,
     events_cv: std::sync::Condvar,
     sinr_value: Mutex<Option<i32>>,
@@ -94,6 +96,8 @@ impl FakeV4l2 {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             ctrls_written: Mutex::new(Vec::new()),
+            freq_writes_khz: Mutex::new(Vec::new()),
+            seeks: Mutex::new(Vec::new()),
             events: Mutex::new((VecDeque::new(), false)),
             events_cv: std::sync::Condvar::new(),
             sinr_value: Mutex::new(Some(14)),
@@ -170,11 +174,16 @@ impl V4l2Device for FakeV4l2 {
         Ok(())
     }
 
-    fn set_frequency(&self, _fd: i32, _freq: &v4l2::V4l2Frequency) -> io::Result<()> {
+    fn set_frequency(&self, _fd: i32, freq: &v4l2::V4l2Frequency) -> io::Result<()> {
+        self.freq_writes_khz
+            .lock()
+            .unwrap()
+            .push(freq_to_khz(freq.frequency));
         Ok(())
     }
 
-    fn hw_freq_seek(&self, _fd: i32, _seek: &v4l2::V4l2HwFreqSeek) -> io::Result<()> {
+    fn hw_freq_seek(&self, _fd: i32, seek: &v4l2::V4l2HwFreqSeek) -> io::Result<()> {
+        self.seeks.lock().unwrap().push(*seek);
         Ok(())
     }
 
@@ -422,6 +431,47 @@ fn rtc6226_rejects_unsupported_fifo_indices_before_syscall() {
 
     let err_huge = backend.core.read_buffer(&mut buf, 999).unwrap_err();
     assert_eq!(err_huge.raw_os_error(), Some(libc::EOPNOTSUPP));
+
+    backend.shutdown();
+}
+
+#[test]
+fn search_starts_from_region_upper_edge_with_wrap_around() {
+    let dev = FakeV4l2::new();
+    dev.push_event(Ok(vec![0])); // RADIO_READY
+    let sink = RecordingEventSink::new();
+    let sys = FakeQcomSysOps::direct(dev.clone());
+    let backend = V4l2QcomBackend::with_deps(QcomVariant::Iris, dev.clone(), sink, sys);
+
+    let cfg = StartupConfig {
+        frequency_khz: 98_500,
+        region: StartupRegion::Europe,
+        spacing_khz: 100,
+        stereo: true,
+        soft_mute: true,
+        antenna: 0,
+        auto_af: false,
+    };
+    backend.enable(&cfg).unwrap();
+    dev.freq_writes_khz.lock().unwrap().clear();
+    dev.seeks.lock().unwrap().clear();
+
+    backend.search().unwrap();
+    assert_eq!(*dev.freq_writes_khz.lock().unwrap(), vec![108_000]);
+    let seeks = dev.seeks.lock().unwrap();
+    assert_eq!(seeks.len(), 1);
+    assert_eq!(seeks[0].seek_upward, 1);
+    assert_eq!(seeks[0].wrap_around, 1);
+    drop(seeks);
+
+    // Finish scan and switch to Japan region (upper edge 95000 kHz).
+    backend.core.scan_state.lock().unwrap().reset();
+    backend.set_region(StartupRegion::Japan).unwrap();
+    dev.freq_writes_khz.lock().unwrap().clear();
+    dev.seeks.lock().unwrap().clear();
+
+    backend.search().unwrap();
+    assert_eq!(*dev.freq_writes_khz.lock().unwrap(), vec![95_000]);
 
     backend.shutdown();
 }

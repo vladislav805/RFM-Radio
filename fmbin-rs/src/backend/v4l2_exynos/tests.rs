@@ -14,6 +14,8 @@ struct FakeS610Device {
     snr_raw: AtomicI32,
     audmode: AtomicU32,
     seek_steps: Mutex<VecDeque<Result<u32, i32>>>,
+    seek_requests: Mutex<Vec<(u32, u32)>>,
+    freq_writes: Mutex<Vec<u32>>,
     hw_seek_calls: AtomicUsize,
     close_calls: AtomicUsize,
     fail_get_flags: AtomicBool,
@@ -33,6 +35,8 @@ impl FakeS610Device {
             snr_raw: AtomicI32::new(200),  // clamped to 127
             audmode: AtomicU32::new(v4l2::V4L2_TUNER_MODE_STEREO),
             seek_steps: Mutex::new(VecDeque::new()),
+            seek_requests: Mutex::new(Vec::new()),
+            freq_writes: Mutex::new(Vec::new()),
             hw_seek_calls: AtomicUsize::new(0),
             close_calls: AtomicUsize::new(0),
             fail_get_flags: AtomicBool::new(false),
@@ -93,15 +97,18 @@ impl V4l2Device for FakeS610Device {
     }
 
     fn set_frequency(&self, _fd: i32, freq: &v4l2::V4l2Frequency) -> io::Result<()> {
-        self.freq_khz.store(
-            freq.frequency / controls::S610_FREQ_MULTIPLIER,
-            Ordering::SeqCst,
-        );
+        let khz = freq.frequency / controls::S610_FREQ_MULTIPLIER;
+        self.freq_writes.lock().unwrap().push(khz);
+        self.freq_khz.store(khz, Ordering::SeqCst);
         Ok(())
     }
 
-    fn hw_freq_seek(&self, _fd: i32, _seek: &v4l2::V4l2HwFreqSeek) -> io::Result<()> {
+    fn hw_freq_seek(&self, _fd: i32, seek: &v4l2::V4l2HwFreqSeek) -> io::Result<()> {
         self.hw_seek_calls.fetch_add(1, Ordering::SeqCst);
+        self.seek_requests
+            .lock()
+            .unwrap()
+            .push((seek.seek_upward, seek.wrap_around));
 
         if let Some(gate) = self.seek_gate.lock().unwrap().clone() {
             let (lock, cv) = &*gate;
@@ -247,9 +254,13 @@ fn bounded_scan_completes_on_einval_at_upper_edge_and_fails_mid_band() {
     backend.enable(&cfg).unwrap();
     sink.take_lines();
 
-    // Case 1: finds 91000, then hits upper edge 108000 -> search_done.
+    // Case 1: downward probe from 87600 finds lower edge 87500,
+    // then bounded upward seeks from 87500 find 91000 and upper edge 108000 -> search_done.
+    dev.freq_writes.lock().unwrap().clear();
+    dev.seek_requests.lock().unwrap().clear();
     {
         let mut steps = dev.seek_steps.lock().unwrap();
+        steps.push_back(Ok(87_500)); // downward probe hit
         steps.push_back(Ok(91_000));
         steps.push_back(Ok(108_000));
     }
@@ -261,13 +272,19 @@ fn bounded_scan_completes_on_einval_at_upper_edge_and_fails_mid_band() {
 
     let lines = sink.take_lines();
     assert!(
-        lines.contains(&r#"{"type":"search_done","stations":[91000,108000]}"#.to_owned()),
+        lines.contains(&r#"{"type":"search_done","stations":[87500,91000,108000]}"#.to_owned()),
         "lines={lines:?}"
     );
+    assert_eq!(&dev.freq_writes.lock().unwrap()[..2], &[87_600, 87_500]);
+    assert_eq!(
+        *dev.seek_requests.lock().unwrap(),
+        vec![(0, 0), (1, 0), (1, 0)]
+    );
 
-    // Case 2: EINVAL mid-band (not at 108000) -> search_failed.
+    // Case 2: downward probe finds nothing at 87500 (ENODATA), then EINVAL mid-band -> search_failed.
     {
         let mut steps = dev.seek_steps.lock().unwrap();
+        steps.push_back(Err(libc::ENODATA)); // no station at 87500
         steps.push_back(Ok(93_000));
         steps.push_back(Err(libc::EINVAL));
     }
@@ -330,9 +347,10 @@ fn bounded_scan_fails_on_persistent_eagain_and_fd_flag_errors_and_restores_nonbl
     let flags = dev.flags_history.lock().unwrap().clone();
     assert!(flags.len() >= 2 && flags[0] == 0 && flags[1] == libc::O_NONBLOCK);
 
-    // Case 2: mid-band persistent EAGAIN after finding 93000 -> search_failed, no search_done.
+    // Case 2: mid-band persistent EAGAIN after lower-edge probe and finding 93000 -> search_failed, no search_done.
     {
         let mut steps = dev.seek_steps.lock().unwrap();
+        steps.push_back(Err(libc::ENODATA)); // no station at 87500
         steps.push_back(Ok(93_000));
         steps.push_back(Err(libc::EAGAIN));
     }

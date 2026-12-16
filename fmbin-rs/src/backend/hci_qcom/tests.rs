@@ -423,14 +423,25 @@ fn scan_collects_unique_stations_and_stops_on_wrap() {
     let (backend, transport, sink) = make_enabled_hci();
 
     backend.search().unwrap();
+    let tune_cmds: Vec<i32> = transport
+        .cmds
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.opcode == protocol::HCI_OP_TUNE_STATION)
+        .map(|c| i32::from_le_bytes(c.params[..4].try_into().unwrap()))
+        .collect();
+    assert_eq!(tune_cmds.last().copied(), Some(108_000));
+
+    transport.emit_tune_status(87_500, -68, 1, 16);
     transport.emit_tune_status(88_000, -70, 1, 15);
     transport.emit_tune_status(102_800, -75, 1, 12);
-    transport.emit_tune_status(88_000, -70, 1, 15); // wrap triggers cancel
+    transport.emit_tune_status(87_500, -68, 1, 16); // wrap triggers cancel
     transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[]);
 
     let output = sink.take_lines().join("\n");
     assert!(
-        output.contains(r#"{"type":"search_done","stations":[88000,102800]}"#),
+        output.contains(r#"{"type":"search_done","stations":[87500,88000,102800]}"#),
         "output={output}"
     );
 }
@@ -483,21 +494,21 @@ fn search_fails_closed_on_start_tune_timeout_and_ignores_stale_or_late_tune() {
         "HCI_OP_SEARCH_STATIONS must not be sent after start tune timeout"
     );
 
-    // Late tune confirmation for lower band edge must NOT emit scan progress or search_done.
-    transport.emit_tune_status(87_500, -70, 1, 15);
+    // Late tune confirmation for upper band edge must NOT emit scan progress or search_done.
+    transport.emit_tune_status(108_000, -70, 1, 15);
     transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[]);
     let output = sink.take_lines().join("\n");
     assert!(!output.contains("search_progress"), "output={output}");
     assert!(!output.contains("search_done"), "output={output}");
 
     // Retry: a stale EV_TUNE_STATUS from a previous frequency (102800) must NOT satisfy
-    // the 87500 band-edge wait; only 87500 unlocks scan mode.
+    // the 108000 band-edge wait; only 108000 unlocks scan mode.
     let t_transport = Arc::clone(&transport);
     let driver = thread::spawn(move || {
         thread::sleep(Duration::from_millis(10));
         t_transport.emit_tune_status(102_800, -70, 1, 15); // stale prior tune
         thread::sleep(Duration::from_millis(10));
-        t_transport.emit_tune_status(87_500, -70, 1, 15); // expected band-edge tune
+        t_transport.emit_tune_status(108_000, -70, 1, 15); // expected band-edge tune
     });
 
     backend.search().unwrap();
