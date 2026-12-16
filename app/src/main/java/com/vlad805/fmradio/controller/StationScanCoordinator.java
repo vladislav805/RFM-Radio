@@ -27,6 +27,7 @@ public final class StationScanCoordinator implements EventListener {
     @Nullable
     private ProgressDialog mSearchProgress;
     private boolean mSearchActive = false;
+    private int mFrequencyBeforeScanKhz = 0;
 
     public StationScanCoordinator(
             @NonNull final Context context,
@@ -65,6 +66,7 @@ public final class StationScanCoordinator implements EventListener {
     }
 
     private void startSearch() {
+        mFrequencyBeforeScanKhz = mRadioClient.getState().getFrequency();
         mSearchActive = true;
         mRadioClient.hwSearch();
 
@@ -115,7 +117,11 @@ public final class StationScanCoordinator implements EventListener {
 
         if (frequencies.length > 0) {
             mRadioClient.setFrequency(frequencies[0]);
+        } else if (mFrequencyBeforeScanKhz > 0) {
+            mRadioClient.setFrequency(mFrequencyBeforeScanKhz);
         }
+
+        mFrequencyBeforeScanKhz = 0;
     }
 
     @Override
