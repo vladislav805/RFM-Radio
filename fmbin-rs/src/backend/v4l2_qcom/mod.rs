@@ -1641,25 +1641,22 @@ impl Backend for V4l2QcomBackend {
                 log_msg!(
                     self.core.log,
                     "search",
-                    "set signal_threshold={} level={} sinr={}",
+                    "set signal_threshold={} sinr={} fallback_level={}",
                     threshold.as_str(),
-                    preset.qcom_signal_level,
-                    preset.sinr_threshold_db
+                    preset.sinr_threshold_db,
+                    preset.qcom_signal_level
                 );
+                // Prefer Iris SINR_THRESHOLD (dB); fall back to legacy Tavarua SIGNAL_TH (0..3)
+                // only when the driver rejects SINR_THRESHOLD.
                 let ok = self.core.v4l2.set_ctrl(
+                    qcom_controls::V4L2_CTRL_SINR_THRESHOLD,
+                    preset.sinr_threshold_db,
+                ) || self.core.v4l2.set_ctrl(
                     qcom_controls::V4L2_CTRL_SIGNAL_THRESHOLD,
                     preset.qcom_signal_level,
                 );
 
-                if !ok {
-                    return Err(ERR_FAILED);
-                }
-
-                let _ = self.core.v4l2.set_ctrl(
-                    qcom_controls::V4L2_CTRL_SINR_THRESHOLD,
-                    preset.sinr_threshold_db,
-                );
-                Ok(())
+                if ok { Ok(()) } else { Err(ERR_FAILED) }
             }
             QcomVariant::Rtc6226 => {
                 // RTC6226 SIGNAL_TH writes SEEKCFG1[11:8] = rssi / 4 (4 dBuV step, range 0..60 dBuV).

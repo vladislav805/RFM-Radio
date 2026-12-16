@@ -91,6 +91,7 @@ struct FakeV4l2 {
     dqbuf_enotty: AtomicBool,
     fail_rds_on: AtomicBool,
     reject_dwell_zero: AtomicBool,
+    reject_sinr_th: AtomicBool,
 }
 
 impl FakeV4l2 {
@@ -107,6 +108,7 @@ impl FakeV4l2 {
             dqbuf_enotty: AtomicBool::new(false),
             fail_rds_on: AtomicBool::new(false),
             reject_dwell_zero: AtomicBool::new(false),
+            reject_sinr_th: AtomicBool::new(false),
         })
     }
 
@@ -161,6 +163,12 @@ impl V4l2Device for FakeV4l2 {
             && self.reject_dwell_zero.load(Ordering::SeqCst)
         {
             return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        }
+
+        if id == qcom_controls::V4L2_CTRL_SINR_THRESHOLD
+            && self.reject_sinr_th.load(Ordering::SeqCst)
+        {
+            return Err(io::Error::from_raw_os_error(libc::EOPNOTSUPP));
         }
 
         Ok(())
@@ -506,6 +514,52 @@ fn search_starts_from_region_upper_edge_with_wrap_around() {
     let ctrls = dev.ctrls_written.lock().unwrap().clone();
     assert!(ctrls.contains(&(qcom_controls::V4L2_CTRL_SCAN_DWELL, 0)));
     assert!(ctrls.contains(&(qcom_controls::V4L2_CTRL_SCAN_DWELL, 1)));
+
+    backend.shutdown();
+}
+
+#[test]
+fn iris_signal_threshold_prefers_sinr_and_falls_back_to_legacy_signal_th() {
+    let dev = FakeV4l2::new();
+    dev.push_event(Ok(vec![0])); // RADIO_READY
+    let sink = RecordingEventSink::new();
+    let sys = FakeQcomSysOps::direct(dev.clone());
+    let backend = V4l2QcomBackend::with_deps(QcomVariant::Iris, dev.clone(), sink, sys);
+
+    let cfg = StartupConfig {
+        frequency_khz: 98_500,
+        region: StartupRegion::Europe,
+        spacing_khz: 100,
+        stereo: true,
+        soft_mute: true,
+        antenna: 0,
+        auto_af: false,
+    };
+    backend.enable(&cfg).unwrap();
+    dev.ctrls_written.lock().unwrap().clear();
+
+    // On Iris, SINR_THRESHOLD succeeds immediately without touching legacy SIGNAL_TH.
+    backend
+        .set_signal_threshold(SignalThreshold::VeryStrong)
+        .unwrap();
+    assert_eq!(
+        *dev.ctrls_written.lock().unwrap(),
+        vec![(qcom_controls::V4L2_CTRL_SINR_THRESHOLD, 16)]
+    );
+
+    // On legacy Tavarua where SINR_THRESHOLD is unsupported, fall back to SIGNAL_TH.
+    dev.reject_sinr_th.store(true, Ordering::SeqCst);
+    dev.ctrls_written.lock().unwrap().clear();
+    backend
+        .set_signal_threshold(SignalThreshold::Strong)
+        .unwrap();
+    assert_eq!(
+        *dev.ctrls_written.lock().unwrap(),
+        vec![
+            (qcom_controls::V4L2_CTRL_SINR_THRESHOLD, 8),
+            (qcom_controls::V4L2_CTRL_SIGNAL_THRESHOLD, 2),
+        ]
+    );
 
     backend.shutdown();
 }

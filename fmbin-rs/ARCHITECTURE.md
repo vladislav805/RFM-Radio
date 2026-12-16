@@ -265,7 +265,7 @@ NUL behavior.
 | `set_stereo <0|1>` | Select mono/stereo mode | `ok` |
 | `set_soft_mute <0|1>` | Enable or disable weak-signal attenuation | `ok` |
 | `set_notch_filter <0|1|2>` | Set hardware notch filter (0=auto, 1=low, 2=high) | `ok` |
-| `set_signal_threshold <very_weak\|weak\|strong\|very_strong>` | Set seek/scan sensitivity preset (Qualcomm writes `SIGNAL_TH` 0..3 and `SINR_THRESHOLD` 0/3/8/16 dB; RTC6226 writes `SIGNAL_TH` 4/8/16/24 dBµV; S610 maps to unsigned RSSI byte 151/156/160/166) | `ok` |
+| `set_signal_threshold <very_weak\|weak\|strong\|very_strong>` | Set seek/scan sensitivity preset (Qualcomm HCI writes `SIGNAL_TH` 0..3 and `SINR` 0/3/8/16 dB; Qualcomm V4L2 writes `SINR_THRESHOLD` 0/3/8/16 dB first and falls back to legacy `SIGNAL_TH` 0..3 if unsupported; RTC6226 writes `SIGNAL_TH` 4/8/16/24 dBµV; S610 maps to unsigned RSSI byte 151/156/160/166) | `ok` |
 | `set_volume <0..15>` | Set hardware FM gain (`V4L2_CID_AUDIO_VOLUME` on Exynos; no-op elsewhere, immediate response without 300 ms delay) | `ok` |
 | `set_force_use <usage> <config>` | Call `android::AudioSystem::setForceUse(usage, config)` as root via `libaudioclient.so`/`libmedia.so` when app lacks `MODIFY_AUDIO_ROUTING` (immediate response) | `ok` |
 | `set_antenna <value>` | Select antenna | `ok` |
