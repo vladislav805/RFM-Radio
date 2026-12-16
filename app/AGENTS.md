@@ -10,10 +10,10 @@ Debug application id: `com.vlad805.fmradio.dev`.
 
 | Package | Role |
 | --- | --- |
-| (root) | `C.java` — `RecordFormat` and `Config` constants; `Storage` — typed `SharedPreferences` wrapper, `Storage.Key`, defaults |
-| `activity/` | `MainActivity` (entry, gates), `OnboardingActivity` (first-launch 3-step wizard: root, `fmbin --probe`, permissions), `SettingsActivity`, `AboutActivity`, `RecordingsActivity`, `RecordingDeleteActivity`, `StartupBlockedActivity` |
+| (root) | `Storage` — typed `SharedPreferences` wrapper, `Storage.Key`, defaults; `Utils`, `UtilsLocalization` |
+| `activity/` | `MainActivity` (entry, gates, lifecycle coordinator), `OnboardingActivity` (first-launch 3-step wizard: root, `fmbin --probe`, permissions), `SettingsActivity`, `AboutActivity`, `RecordingsActivity`, `RecordingDeleteActivity`, `StartupBlockedActivity` |
 | `recordings/` | `RecordingsRepository`, `RecordingItem`, `DirectoryListing`, `RecordingsAdapter`, `RecordingPlayerController`, `RecordingPlaybackService`, `RecordingAudioPlayer`, `OggOpusDecoder` (JNI), `RecordingTunerBinder`, `trim/` (`WavTrimmer`, `Mp3Trimmer`, `OpusTrimmer`, `RecordingTrimmer`), `export/` (`RecordingVideoExporter`, `EglSurfaceRenderer`) |
-| `controller/` | `RadioServiceController` (local binder contract), `RadioClient` (`ServiceConnection` wrapper + command queue), `StateListener`, `EventListener`, `FavoriteController` (in-process singleton), `FavoritesStore`, `FavoritesDatabase` (SQLite), `RadioState` (pure reducers + `SET_*` masks), `TunerStatus` |
+| `controller/` | `RadioServiceController` (local binder contract), `RadioClient` (`ServiceConnection` wrapper + command queue), `StateListener`, `EventListener`, `StationScanCoordinator` (band scan dialogs & persistence), `FavoriteController` (in-process singleton), `FavoritesStore`, `FavoritesDatabase` (SQLite), `RadioState` (pure reducers + `SET_*` masks), `TunerStatus` |
 | `service/` | `FMService` — the orchestrator (`LocalBinder` + external `ACTION_*` entry points); `FMNotificationManager` — notification channels and playback/recording presentation |
 | `service/audio/` | `AudioOutput`, `AudioSelection`, `AudioLifecycle`, `RoutedAudioPolicy`, `QualcommRoutedAudio`, `SamsungS610Audio`, `AudioService` (abstract), `RoutingAudioService` (API ≥ 26), `LightAudioService` |
 | `service/fm/` | Contract: `FMEventCallback` (typed), `RadioStatePatch`, `RecordError` |
@@ -21,8 +21,8 @@ Debug application id: `com.vlad805.fmradio.dev`.
 | `service/fm/implementation/` | `NativeTunerController`, `TunerCommandFormat` |
 | `service/recording/` | `PcmFormat`, `RecordingListener`, `RecordingResult`, WAV/MP3/Opus recording, RDS snapshots, storage |
 | `fragments/` | `PreferencesFragment` — declarative `res/xml/preferences.xml` + backend capability gating |
-| `view/` | `RadioUIView`, `RollingFrequencyView`, `FrequencyDialView`, `SignalGraphView`, `SignalHistoryBuffer`, `WaveformView`, `FavoritesView`, `SignalStrength`, adapters |
-| `models/`, `helper/`, `enums/`, `preferences/` | JSON models, utilities, `TunerDriver` enum (with backend capability flags), `BandUtils` |
+| `view/` | `RadioUIView`, `MainControlsView`, `RollingFrequencyView`, `FrequencyDialView`, `SignalInspectorController`, `SignalGraphView`, `SignalHistoryBuffer`, `AudioOutputBottomSheet`, `BottomSheetUtils`, `WaveformView`, `FavoritesView`, `SignalStrength`, adapters |
+| `models/`, `helper/`, `enums/`, `preferences/` | JSON models, `RadioPermissionHelper`, `TunerDriverDetector`, utilities, `TunerDriver` enum (with backend capability flags), `BandUtils` |
 
 `service/streaming/` is an empty leftover. `app/src/main/cpp/` builds the JNI recording encoders `libmp3encoder.so` (LAME) and `libopusencoder.so` (libopus and libopusenc).
 

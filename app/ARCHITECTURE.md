@@ -531,14 +531,17 @@ Storage: JSON files in `getExternalFilesDir()/favorites/<name>.json`
   tap-to-rename when the active frequency is already saved, and delegating station
   selection and add-current-station requests via `OnStationActionListener` to
   `MainActivity`), `SignalStrength.levelForRmssi` (thresholds −105/−91/−81/−71/−61 →
-  five bars). `MainActivity` animates `MONO/STEREO`, `AF`, and `REC` Material pills
-  via `applyPillStyle` (`ChangeBounds` + color interpolation), presents audio
-  output switching via a Material 3 `BottomSheetDialog` (`bottom_sheet_audio_output`),
-  and records recent per-frequency signal samples in `SignalHistoryBuffer` (80
-  samples) for the live stacked SINR/RMSSI `SignalGraphView` inspector bottom sheet
-  opened by tapping the signal strength bars (`bottom_sheet_signal_inspector`),
-  toggling native `extended_signal_info` (350 ms polling + dual SINR/RMSSI on
-  Qualcomm V4L2) while open and restoring normal 2000 ms polling on dismiss.
+  five bars). `MainControlsView` owns the main screen's transport deck animations,
+  power button progress/color state, and animated `MONO/STEREO`, `AF`, and `REC`
+  Material pills (`applyPillStyle`: `ChangeBounds` + color interpolation).
+  `AudioOutputBottomSheet` presents headphones/speaker switching via a Material 3
+  `BottomSheetDialog` (`bottom_sheet_audio_output`), `SignalInspectorController`
+  owns `SignalHistoryBuffer` (80 samples), the live stacked SINR/RMSSI
+  `SignalGraphView` inspector bottom sheet (`bottom_sheet_signal_inspector`), and
+  `extended_signal_info` polling (350 ms while open, 2000 ms normal),
+  `StationScanCoordinator` manages the band scan dialog/progress flow, and
+  `RadioPermissionHelper` encapsulates recording and legacy playback runtime
+  permission requests.
 
 ## Settings
 
