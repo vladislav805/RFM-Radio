@@ -183,6 +183,99 @@ public final class RecordingsRepository {
         return deleteRecursiveFile(dirFile);
     }
 
+    /**
+     * Returns all MediaStore audio URIs inside {@code relativeDir} (including nested
+     * subdirectories), or an empty list if none exist.
+     */
+    @RequiresApi(api = Build.VERSION_CODES.Q)
+    @NonNull
+    public static List<Uri> listDirectoryMediaUris(
+            @NonNull final Context context,
+            @NonNull final String relativeDir
+    ) {
+        final String target = normalizeRelativeDir(relativeDir);
+
+        if (target.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        final List<RecordingItem> all = queryAllMediaStoreItems(context.getContentResolver());
+        final String prefix = target + "/";
+        final List<Uri> uris = new ArrayList<>();
+
+        for (final RecordingItem item : all) {
+            final String dir = normalizeRelativeDir(item.getRelativeDir());
+
+            if ((dir.equals(target) || dir.startsWith(prefix)) && item.getContentUri() != null) {
+                uris.add(item.getContentUri());
+            }
+        }
+
+        return uris;
+    }
+
+    /**
+     * On Android 11+, checks whether any MediaStore file under {@code relativeDir} is not
+     * owned by this app. If so, returns all URIs in that directory so the caller can issue
+     * a single {@link MediaStore#createDeleteRequest} without partially deleting files first.
+     */
+    @RequiresApi(api = Build.VERSION_CODES.R)
+    @NonNull
+    public static List<Uri> findDirectoryUrisNeedingDeleteConsent(
+            @NonNull final Context context,
+            @NonNull final String relativeDir
+    ) {
+        final String target = normalizeRelativeDir(relativeDir);
+
+        if (target.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        final Uri collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        final String[] projection = new String[]{
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.RELATIVE_PATH,
+                MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+        };
+        final String selection = MediaStore.Audio.Media.RELATIVE_PATH + " LIKE ? AND " + MediaStore.Audio.Media.IS_PENDING + " = 0";
+        final String[] selectionArgs = new String[]{MEDIASTORE_ROOT_PREFIX + "%"};
+        final String prefix = target + "/";
+        final String selfPackage = context.getPackageName();
+
+        final List<Uri> matchingUris = new ArrayList<>();
+        boolean needsConsent = false;
+
+        try (
+                Cursor cursor = context.getContentResolver().query(collection, projection, selection, selectionArgs, null)
+        ) {
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    final long id = cursor.getLong(0);
+                    final String displayName = cursor.getString(1);
+                    final String relPathRaw = cursor.getString(2);
+                    final String ownerPackage = cursor.getString(3);
+
+                    if (displayName == null || !isSupportedAudioExtension(extractExtension(displayName))) {
+                        continue;
+                    }
+
+                    final String itemDir = stripMediaStoreRoot(relPathRaw);
+
+                    if (itemDir.equals(target) || itemDir.startsWith(prefix)) {
+                        matchingUris.add(ContentUris.withAppendedId(collection, id));
+
+                        if (!selfPackage.equals(ownerPackage)) {
+                            needsConsent = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return needsConsent ? matchingUris : Collections.emptyList();
+    }
+
     private static int deleteRecursiveFile(@NonNull final File node) throws IOException {
         int count = 0;
 

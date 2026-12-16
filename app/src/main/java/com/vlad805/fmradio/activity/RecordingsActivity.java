@@ -1,14 +1,17 @@
 package com.vlad805.fmradio.activity;
 
 import android.Manifest;
+import android.app.PendingIntent;
 import android.app.RecoverableSecurityException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.Menu;
 import android.view.View;
@@ -22,6 +25,7 @@ import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.PopupMenu;
@@ -47,6 +51,7 @@ import com.vlad805.fmradio.recordings.trim.RecordingTrimmer;
 import com.vlad805.fmradio.service.recording.RfmMetadata;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
@@ -123,7 +128,11 @@ public final class RecordingsActivity extends AppCompatActivity {
     @Nullable
     private RecordingItem mPendingDeleteItem;
     @Nullable
+    private RecordingItem mPendingDeleteItemRetry;
+    @Nullable
     private String mPendingDeleteDir;
+    @Nullable
+    private String mPendingDeleteDirRetry;
     @Nullable
     private PendingTrimRequest mPendingTrimRetry;
     @Nullable
@@ -135,26 +144,38 @@ public final class RecordingsActivity extends AppCompatActivity {
             registerForActivityResult(
                     new ActivityResultContracts.StartIntentSenderForResult(),
                     result -> {
-                        if (result.getResultCode() == RESULT_OK) {
-                            if (mPendingDeleteItem != null) {
-                                onRecordingDeleted(mPendingDeleteItem);
-                            } else if (mPendingDeleteDir != null) {
-                                deleteDirectoryNow(mPendingDeleteDir);
-                            } else if (mPendingTrimRetry != null) {
-                                final PendingTrimRequest retry = mPendingTrimRetry;
-                                mPendingTrimRetry = null;
-                                executeTrim(retry.item, retry.startMs, retry.endMs, retry.mode);
-                            } else if (mPendingRenameRetry != null) {
-                                final PendingRenameRequest retry = mPendingRenameRetry;
-                                mPendingRenameRetry = null;
-                                executeRename(retry.item, retry.newBaseName);
-                            }
-                        }
+                        final RecordingItem deleteItem = mPendingDeleteItem;
+                        final RecordingItem deleteItemRetry = mPendingDeleteItemRetry;
+                        final String deleteDir = mPendingDeleteDir;
+                        final String deleteDirRetry = mPendingDeleteDirRetry;
+                        final PendingTrimRequest trimRetry = mPendingTrimRetry;
+                        final PendingRenameRequest renameRetry = mPendingRenameRetry;
 
                         mPendingDeleteItem = null;
+                        mPendingDeleteItemRetry = null;
                         mPendingDeleteDir = null;
+                        mPendingDeleteDirRetry = null;
                         mPendingTrimRetry = null;
                         mPendingRenameRetry = null;
+
+                        if (result.getResultCode() == RESULT_OK) {
+                            if (deleteItem != null) {
+                                onRecordingDeleted(deleteItem);
+                            } else if (deleteItemRetry != null) {
+                                deleteRecording(deleteItemRetry);
+                            } else if (deleteDir != null) {
+                                Toast.makeText(this, R.string.recordings_delete_dir_success, Toast.LENGTH_SHORT).show();
+                                loadDirectory(mCurrentDir);
+                            } else if (deleteDirRetry != null) {
+                                deleteDirectoryNow(deleteDirRetry);
+                            } else if (trimRetry != null) {
+                                executeTrim(trimRetry.item, trimRetry.startMs, trimRetry.endMs, trimRetry.mode);
+                            } else if (renameRetry != null) {
+                                executeRename(renameRetry.item, renameRetry.newBaseName);
+                            }
+                        } else if (deleteDir != null || deleteDirRetry != null) {
+                            loadDirectory(mCurrentDir);
+                        }
                     }
             );
 
@@ -731,6 +752,15 @@ public final class RecordingsActivity extends AppCompatActivity {
         mPlayerController.closeIfInDirectory(fullRelDir);
 
         mIoExecutor.execute(() -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                final List<Uri> consentUris = RecordingsRepository.findDirectoryUrisNeedingDeleteConsent(this, fullRelDir);
+
+                if (!consentUris.isEmpty()) {
+                    launchMediaStoreDeleteRequestForDirectory(fullRelDir, consentUris);
+                    return;
+                }
+            }
+
             try {
                 RecordingsRepository.deleteDirectory(this, fullRelDir);
                 mMainHandler.post(() -> {
@@ -739,12 +769,24 @@ public final class RecordingsActivity extends AppCompatActivity {
                 });
             } catch (final SecurityException securityError) {
                 if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        securityError instanceof RecoverableSecurityException
+                ) {
+                    final List<Uri> remainingUris = RecordingsRepository.listDirectoryMediaUris(this, fullRelDir);
+
+                    if (!remainingUris.isEmpty()) {
+                        launchMediaStoreDeleteRequestForDirectory(fullRelDir, remainingUris);
+                        return;
+                    }
+                }
+
+                if (
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
                         securityError instanceof RecoverableSecurityException
                 ) {
                     final RecoverableSecurityException rse = (RecoverableSecurityException) securityError;
                     mMainHandler.post(() -> {
-                        mPendingDeleteDir = fullRelDir;
+                        mPendingDeleteDirRetry = fullRelDir;
                         final IntentSenderRequest request = new IntentSenderRequest.Builder(
                                 rse.getUserAction().getActionIntent().getIntentSender()
                         ).build();
@@ -764,6 +806,21 @@ public final class RecordingsActivity extends AppCompatActivity {
                         Toast.LENGTH_LONG
                 ).show());
             }
+        });
+    }
+
+    @RequiresApi(api = Build.VERSION_CODES.R)
+    private void launchMediaStoreDeleteRequestForDirectory(
+            @NonNull final String fullRelDir,
+            @NonNull final List<Uri> uris
+    ) {
+        final PendingIntent pendingIntent = MediaStore.createDeleteRequest(getContentResolver(), uris);
+        mMainHandler.post(() -> {
+            mPendingDeleteDir = fullRelDir;
+            final IntentSenderRequest request = new IntentSenderRequest.Builder(
+                    pendingIntent.getIntentSender()
+            ).build();
+            mDeleteConsentLauncher.launch(request);
         });
     }
 
@@ -945,10 +1002,24 @@ public final class RecordingsActivity extends AppCompatActivity {
             }
         } catch (final SecurityException securityError) {
             if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    securityError instanceof RecoverableSecurityException &&
+                    target.getContentUri() != null
+            ) {
+                mPendingDeleteItem = target;
+                final PendingIntent pendingIntent = MediaStore.createDeleteRequest(
+                        getContentResolver(),
+                        Collections.singletonList(target.getContentUri())
+                );
+                final IntentSenderRequest request = new IntentSenderRequest.Builder(
+                        pendingIntent.getIntentSender()
+                ).build();
+                mDeleteConsentLauncher.launch(request);
+            } else if (
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
                     securityError instanceof RecoverableSecurityException
             ) {
-                mPendingDeleteItem = target;
+                mPendingDeleteItemRetry = target;
                 final RecoverableSecurityException rse = (RecoverableSecurityException) securityError;
                 final IntentSenderRequest request = new IntentSenderRequest.Builder(
                         rse.getUserAction().getActionIntent().getIntentSender()

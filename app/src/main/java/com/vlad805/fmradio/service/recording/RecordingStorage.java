@@ -1,5 +1,6 @@
 package com.vlad805.fmradio.service.recording;
 
+import android.app.RecoverableSecurityException;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
@@ -273,6 +274,10 @@ public final class RecordingStorage {
 
             return recording.delete();
         } catch (final SecurityException e) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e instanceof RecoverableSecurityException) {
+                throw e;
+            }
+
             throw new IOException("Recording cannot be deleted", e);
         }
     }
