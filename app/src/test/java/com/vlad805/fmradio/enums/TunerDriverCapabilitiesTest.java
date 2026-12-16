@@ -19,8 +19,11 @@ public class TunerDriverCapabilitiesTest {
             assertTrue(driver.supportsAutoAf());
             assertTrue(driver.supportsJapanWide());
             assertTrue(driver.supportsStereoDetection());
+            assertEquals(driver == TunerDriver.HCI_QCOM, driver.supportsClockTime());
             assertEquals(95000, driver.getJapanStandardUpperKhz());
         }
+
+        assertFalse(TunerDriver.V4L2_RTC6226.supportsClockTime());
     }
 
     @Test
@@ -33,6 +36,7 @@ public class TunerDriverCapabilitiesTest {
         assertFalse(driver.supportsAutoAf());
         assertFalse(driver.supportsJapanWide());
         assertFalse(driver.supportsStereoDetection());
+        assertTrue(driver.supportsClockTime());
         assertEquals(90000, driver.getJapanStandardUpperKhz());
     }
 
@@ -46,6 +50,7 @@ public class TunerDriverCapabilitiesTest {
         assertFalse(driver.supportsAutoAf());
         assertFalse(driver.supportsJapanWide());
         assertFalse(driver.supportsStereoDetection());
+        assertFalse(driver.supportsClockTime());
         assertEquals(95000, driver.getJapanStandardUpperKhz());
 
         // Guarded UI predicates must not treat unresolved NONE as unsupported.
@@ -55,6 +60,7 @@ public class TunerDriverCapabilitiesTest {
         assertFalse(driver.hasKnownCapabilities() && !driver.supportsAutoAf());
         assertFalse(driver.hasKnownCapabilities() && !driver.supportsJapanWide());
         assertFalse(driver.hasKnownCapabilities() && !driver.supportsStereoDetection());
+        assertFalse(driver.hasKnownCapabilities() && !driver.supportsClockTime());
     }
 
     @Test

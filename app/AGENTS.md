@@ -246,7 +246,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `notification_show_ps`, `notification_seek_by_favorites`. Feature availability is driven by
   `TunerDriver` capability flags (`hasKnownCapabilities`, `supportsSoftMute`,
   `supportsNotchFilter`, `supportsAntenna`, `supportsAutoAf`,
-  `supportsJapanWide`, `supportsStereoDetection`, `getJapanStandardUpperKhz`);
+  `supportsJapanWide`, `supportsStereoDetection`, `supportsClockTime`, `getJapanStandardUpperKhz`);
   unresolved `NONE` does not disable UI controls.
 - Preference store: standard AndroidX `DefaultSharedPreferences` wrapped by
   typed getters/setters on `Storage.get(context)`; changes reach `FMService`

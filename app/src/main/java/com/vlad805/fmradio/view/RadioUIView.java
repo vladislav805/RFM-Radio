@@ -33,6 +33,8 @@ import com.vlad805.fmradio.Utils;
 import com.vlad805.fmradio.UtilsLocalization;
 import com.vlad805.fmradio.controller.RadioState;
 import com.vlad805.fmradio.enums.RdsCtDisplayMode;
+import com.vlad805.fmradio.enums.TunerDriver;
+import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.helper.Toast;
 import com.vlad805.fmradio.models.RtPlusFields;
 import com.vlad805.fmradio.models.RtPlusInfo;
@@ -88,10 +90,11 @@ public final class RadioUIView {
 	public RadioUIView(final View root) {
 		mContext = root.getContext();
 		mStorage = Storage.get(mContext);
-		mCtDisplayMode = mStorage.getRdsCtDisplayMode();
+		mCtDisplayMode = resolveEffectiveCtDisplayMode();
 
 		mFrequencyView = root.findViewById(R.id.frequency_mhz);
 		mRdsCt = root.findViewById(R.id.frequency_ct);
+		updateClockTimeDisplay("");
 		mRdsPs = root.findViewById(R.id.frequency_ps);
 		mRdsRt = root.findViewById(R.id.frequency_rt);
 		mRdsPty = root.findViewById(R.id.frequency_pty);
@@ -234,6 +237,10 @@ public final class RadioUIView {
 		}
 	}
 
+	public void refreshCtDisplayMode() {
+		setCtDisplayMode(resolveEffectiveCtDisplayMode());
+	}
+
 	public void setCtDisplayMode(@NonNull final RdsCtDisplayMode mode) {
 		if (mCtDisplayMode == mode) {
 			return;
@@ -241,6 +248,17 @@ public final class RadioUIView {
 
 		mCtDisplayMode = mode;
 		updateClockTimeDisplay(mLastRawCt);
+	}
+
+	@NonNull
+	private RdsCtDisplayMode resolveEffectiveCtDisplayMode() {
+		final TunerDriver driver = TunerDriverDetector.getTunerDriver(mContext);
+
+		if (driver.hasKnownCapabilities() && !driver.supportsClockTime()) {
+			return RdsCtDisplayMode.HIDDEN;
+		}
+
+		return mStorage.getRdsCtDisplayMode();
 	}
 
 	/**
@@ -479,6 +497,12 @@ public final class RadioUIView {
 			return;
 		}
 
+		if (mCtDisplayMode == RdsCtDisplayMode.HIDDEN) {
+			mLastCtText = "";
+			mRdsCt.setVisibility(View.GONE);
+			return;
+		}
+
 		final String ct = formatClockTimeForDisplay(rawCt, mCtDisplayMode);
 
 		if (ct.isEmpty()) {
@@ -714,7 +738,7 @@ public final class RadioUIView {
 		mLastRawCt = "";
 		mLastCtText = "";
 		if (mRdsCt != null) {
-			mRdsCt.setVisibility(View.INVISIBLE);
+			mRdsCt.setVisibility(mCtDisplayMode == RdsCtDisplayMode.HIDDEN ? View.GONE : View.INVISIBLE);
 		}
 		final String placeholder = getContext().getString(R.string.rds_placeholder);
 		cancelRtAppendAnimator();

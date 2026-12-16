@@ -201,7 +201,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - `enums/TunerDriver.java` — `V4L2_QCOM` / `V4L2_RTC6226` / `V4L2_EXYNOS` / `HCI_QCOM` / `NONE`,
   carrying backend capability flags (`hasKnownCapabilities`, `supportsSoftMute`,
   `supportsNotchFilter`, `supportsAntenna`, `supportsAutoAf`,
-  `supportsJapanWide`, `supportsStereoDetection`, `getJapanStandardUpperKhz`).
+  `supportsJapanWide`, `supportsStereoDetection`, `supportsClockTime`, `getJapanStandardUpperKhz`).
 
 ## service/fm/ Contract
 

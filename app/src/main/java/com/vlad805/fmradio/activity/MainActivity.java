@@ -440,7 +440,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
 
         if (mFrequencyInfo != null) {
-            mFrequencyInfo.setCtDisplayMode(mStorage.getRdsCtDisplayMode());
+            mFrequencyInfo.refreshCtDisplayMode();
         }
 
         updateFavoriteFrequencyMarkers();

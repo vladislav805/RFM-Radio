@@ -651,6 +651,14 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			disableUnsupportedPreference(findPreference(Storage.Key.RDS_AUTO_AF));
 			disableUnsupportedPreference(findPreference(Storage.Key.RECORDING_DISABLE_AUTO_AF));
 		}
+
+		if (!driver.supportsClockTime()) {
+			final Preference ctDisplay = findPreference(Storage.Key.RDS_CT_DISPLAY);
+
+			if (ctDisplay != null) {
+				ctDisplay.setVisible(false);
+			}
+		}
 	}
 
 	private void configureInteractivePreferences(final TunerDriver driver) {
