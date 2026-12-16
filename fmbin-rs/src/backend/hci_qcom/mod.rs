@@ -77,6 +77,7 @@ pub(crate) struct HciState {
     pub(crate) seek_complete_received: bool,
     pub(crate) seek_tune_received: bool,
     pub(crate) scan_active: bool,
+    pub(crate) scan_muted: bool,
     pub(crate) last_scan_frequency_khz: i32,
     pub(crate) scan_result: ScanResultCollector,
 
@@ -128,6 +129,7 @@ impl HciState {
             seek_complete_received: false,
             seek_tune_received: false,
             scan_active: false,
+            scan_muted: false,
             last_scan_frequency_khz: 0,
             scan_result: ScanResultCollector::new(),
             metric_pending: false,
@@ -466,6 +468,32 @@ impl HciCore {
 
         Ok(())
     }
+
+    pub(crate) fn set_scan_mute(&self, muted: bool) {
+        let soft_mute = {
+            let mut s = self.state.lock().unwrap();
+
+            if muted {
+                s.scan_muted = true;
+            } else if !s.scan_muted {
+                return;
+            } else {
+                s.scan_muted = false;
+            }
+
+            if !s.enabled {
+                return;
+            }
+
+            s.soft_mute
+        };
+
+        let req = protocol::HciFmMuteModeReq {
+            hard_mute: if muted { 3 } else { 0 },
+            soft_mute: u8::from(soft_mute),
+        };
+        let _ = self.send_cmd_raw(protocol::HCI_OP_SET_MUTE_MODE, &req.to_bytes());
+    }
 }
 
 pub struct HciQcomBackend {
@@ -746,6 +774,7 @@ impl Backend for HciQcomBackend {
                 s.enabled = false;
                 s.disable_pending = false;
                 s.receiver_cleanup_needed = false;
+                s.scan_muted = false;
             }
 
             self.core.event_cond.notify_all();
@@ -885,6 +914,8 @@ impl Backend for HciQcomBackend {
             s.upper_band_khz
         };
 
+        self.core.set_scan_mute(true);
+
         if self
             .core
             .send_cmd_raw(protocol::HCI_OP_TUNE_STATION, &start_freq.to_le_bytes())
@@ -894,6 +925,8 @@ impl Backend for HciQcomBackend {
             s.tune_pending = false;
             s.tune_started_at = None;
             s.reset_scan();
+            drop(s);
+            self.core.set_scan_mute(false);
             log_msg!(
                 self.core.log,
                 "error",
@@ -925,6 +958,8 @@ impl Backend for HciQcomBackend {
                 s.tune_pending = false;
                 s.tune_started_at = None;
                 s.reset_scan();
+                drop(s);
+                self.core.set_scan_mute(false);
                 log_msg!(
                     self.core.log,
                     "error",
@@ -940,7 +975,7 @@ impl Backend for HciQcomBackend {
 
         let req = protocol::HciFmSearchStationReq {
             srch_mode: protocol::HCI_SEARCH_MODE_SCAN,
-            scan_time: 1,
+            scan_time: 0,
             srch_dir: protocol::HCI_SEARCH_DIR_UP,
         };
 
@@ -950,6 +985,7 @@ impl Backend for HciQcomBackend {
             .is_err()
         {
             self.core.state.lock().unwrap().reset_scan();
+            self.core.set_scan_mute(false);
             log_msg!(self.core.log, "error", "failed to start scan");
             return Err("failed to start scan");
         }
@@ -969,12 +1005,14 @@ impl Backend for HciQcomBackend {
             s.reset_scan();
         }
 
-        self.core.send_cmd_sync_ok(
+        let result = self.core.send_cmd_sync_ok(
             protocol::HCI_OP_CANCEL_SEARCH,
             &[],
             "failed to cancel search",
             CMD_TIMEOUT_MS,
-        )
+        );
+        self.core.set_scan_mute(false);
+        result
     }
 
     fn set_power_mode(&self, low_power: bool) -> BackendResult {
@@ -1080,10 +1118,10 @@ impl Backend for HciQcomBackend {
     }
 
     fn set_soft_mute(&self, enabled: bool) -> BackendResult {
-        let is_enabled = {
+        let (is_enabled, scan_muted) = {
             let mut s = self.core.state.lock().unwrap();
             s.soft_mute = enabled;
-            s.enabled
+            (s.enabled, s.scan_muted)
         };
 
         if !is_enabled {
@@ -1091,7 +1129,7 @@ impl Backend for HciQcomBackend {
         }
 
         let req = protocol::HciFmMuteModeReq {
-            hard_mute: 0,
+            hard_mute: if scan_muted { 3 } else { 0 },
             soft_mute: u8::from(enabled),
         };
 

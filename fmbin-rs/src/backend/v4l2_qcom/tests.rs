@@ -90,6 +90,7 @@ struct FakeV4l2 {
     tuner_rxsubchans: AtomicI32,
     dqbuf_enotty: AtomicBool,
     fail_rds_on: AtomicBool,
+    reject_dwell_zero: AtomicBool,
 }
 
 impl FakeV4l2 {
@@ -105,6 +106,7 @@ impl FakeV4l2 {
             tuner_rxsubchans: AtomicI32::new(v4l2::V4L2_TUNER_SUB_STEREO as i32),
             dqbuf_enotty: AtomicBool::new(false),
             fail_rds_on: AtomicBool::new(false),
+            reject_dwell_zero: AtomicBool::new(false),
         })
     }
 
@@ -152,6 +154,13 @@ impl V4l2Device for FakeV4l2 {
 
         if id == qcom_controls::V4L2_CTRL_RDS_ON && self.fail_rds_on.load(Ordering::SeqCst) {
             return Err(io::Error::from_raw_os_error(libc::EIO));
+        }
+
+        if id == qcom_controls::V4L2_CTRL_SCAN_DWELL
+            && value == 0
+            && self.reject_dwell_zero.load(Ordering::SeqCst)
+        {
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
         }
 
         Ok(())
@@ -453,25 +462,50 @@ fn search_starts_from_region_upper_edge_with_wrap_around() {
         auto_af: false,
     };
     backend.enable(&cfg).unwrap();
+    dev.ctrls_written.lock().unwrap().clear();
     dev.freq_writes_khz.lock().unwrap().clear();
     dev.seeks.lock().unwrap().clear();
 
     backend.search().unwrap();
     assert_eq!(*dev.freq_writes_khz.lock().unwrap(), vec![108_000]);
+    let ctrls = dev.ctrls_written.lock().unwrap().clone();
+    assert!(ctrls.contains(&(v4l2::V4L2_CID_AUDIO_MUTE, types::MuteMode::MuteBoth as i32)));
+    assert!(ctrls.contains(&(qcom_controls::V4L2_CTRL_SCAN_DWELL, 0)));
     let seeks = dev.seeks.lock().unwrap();
     assert_eq!(seeks.len(), 1);
     assert_eq!(seeks[0].seek_upward, 1);
     assert_eq!(seeks[0].wrap_around, 1);
     drop(seeks);
 
-    // Finish scan and switch to Japan region (upper edge 95000 kHz).
-    backend.core.scan_state.lock().unwrap().reset();
+    // SEEK_COMPLETE unmutes the receiver after scan finishes.
+    dev.ctrls_written.lock().unwrap().clear();
+    dev.push_event(Ok(vec![2])); // TAVARUA_EVT_SEEK_COMPLETE
+    for _ in 0..50 {
+        if !backend.core.scan_muted.load(Ordering::Acquire) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!backend.core.scan_muted.load(Ordering::Acquire));
+    assert!(
+        dev.ctrls_written
+            .lock()
+            .unwrap()
+            .contains(&(v4l2::V4L2_CID_AUDIO_MUTE, types::MuteMode::NoMute as i32))
+    );
+
+    // Switch to Japan region (upper edge 95000 kHz) and verify dwell=0 -> dwell=1 fallback.
     backend.set_region(StartupRegion::Japan).unwrap();
+    dev.reject_dwell_zero.store(true, Ordering::SeqCst);
+    dev.ctrls_written.lock().unwrap().clear();
     dev.freq_writes_khz.lock().unwrap().clear();
     dev.seeks.lock().unwrap().clear();
 
     backend.search().unwrap();
     assert_eq!(*dev.freq_writes_khz.lock().unwrap(), vec![95_000]);
+    let ctrls = dev.ctrls_written.lock().unwrap().clone();
+    assert!(ctrls.contains(&(qcom_controls::V4L2_CTRL_SCAN_DWELL, 0)));
+    assert!(ctrls.contains(&(qcom_controls::V4L2_CTRL_SCAN_DWELL, 1)));
 
     backend.shutdown();
 }

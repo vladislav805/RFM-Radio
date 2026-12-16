@@ -226,6 +226,10 @@ impl V4l2ScanState {
         self.status != Status::Idle
     }
 
+    pub fn is_scan_in_progress(&self) -> bool {
+        matches!(self.status, Status::Scanning | Status::Cancelling)
+    }
+
     pub fn reset(&mut self) {
         self.status = Status::Idle;
         self.tune_pending = false;

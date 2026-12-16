@@ -136,6 +136,7 @@ pub(crate) struct QcomCore {
     pub(crate) metric_resume_at_ms: AtomicU64,
     pub(crate) sinr_supported: AtomicBool,
     pub(crate) extended_signal_info: AtomicBool,
+    pub(crate) scan_muted: AtomicBool,
     pub(crate) firmware_bootstrap_failed: AtomicBool,
     pub(crate) direct_v4l2_transport: AtomicBool,
 
@@ -177,6 +178,7 @@ impl QcomCore {
             metric_resume_at_ms: AtomicU64::new(0),
             sinr_supported: AtomicBool::new(true),
             extended_signal_info: AtomicBool::new(false),
+            scan_muted: AtomicBool::new(false),
             firmware_bootstrap_failed: AtomicBool::new(false),
             direct_v4l2_transport: AtomicBool::new(false),
             rtc6226_reported_stereo: AtomicI32::new(-1),
@@ -481,6 +483,12 @@ impl QcomCore {
         self.v4l2.set_ctrl(v4l2::V4L2_CID_AUDIO_MUTE, mode as i32)
     }
 
+    pub(crate) fn unmute_after_scan(&self) {
+        if self.scan_muted.swap(false, Ordering::AcqRel) {
+            let _ = self.receiver_set_mute_mode(types::MuteMode::NoMute);
+        }
+    }
+
     fn receiver_set_stereo_mode(&self, mode: types::StereoMode) -> bool {
         let Some(fd) = self.v4l2.fd() else {
             return false;
@@ -554,9 +562,18 @@ impl QcomCore {
             return false;
         }
 
-        let dwell_ok = self
+        let mut dwell_ok = self
             .v4l2
             .set_ctrl(qcom_controls::V4L2_CTRL_SCAN_DWELL, dwell_period as i32);
+
+        if !dwell_ok && dwell_period == 0 {
+            log_msg!(
+                self.log,
+                "search",
+                "scan dwell=0 rejected, falling back to dwell=1"
+            );
+            dwell_ok = self.v4l2.set_ctrl(qcom_controls::V4L2_CTRL_SCAN_DWELL, 1);
+        }
 
         if !dwell_ok {
             log_msg!(self.log, "search", "set scan dwell failed");
@@ -1518,29 +1535,35 @@ impl Backend for V4l2QcomBackend {
             profile.upper_frequency_khz
         );
 
+        if self.core.receiver_set_mute_mode(types::MuteMode::MuteBoth) {
+            self.core.scan_muted.store(true, Ordering::Release);
+        }
+
         if !self
             .core
             .command_tune_frequency(profile.upper_frequency_khz)
         {
             self.core.scan_state.lock().unwrap().start_failed();
+            self.core.unmute_after_scan();
             return Err(ERR_FAILED);
         }
 
         log_msg!(
             self.core.log,
             "search",
-            "scan requested mode={} direction=1 dwell=1",
+            "scan requested mode={} direction=1 dwell=0",
             types::SearchMode::Scan as i32
         );
         let scan_ok = self
             .core
-            .receiver_search_station_seek(types::SearchMode::Scan, 1, 1);
+            .receiver_search_station_seek(types::SearchMode::Scan, 1, 0);
 
         if scan_ok {
             return Ok(());
         }
 
         self.core.scan_state.lock().unwrap().start_failed();
+        self.core.unmute_after_scan();
         Err(ERR_FAILED)
     }
 

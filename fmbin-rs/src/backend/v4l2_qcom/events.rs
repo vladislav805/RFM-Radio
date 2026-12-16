@@ -472,6 +472,7 @@ impl QcomCore {
 
                         log_msg!(self.log, "event", "FM disabled");
                         self.scan_state.lock().unwrap().reset();
+                        self.scan_muted.store(false, Ordering::Release);
                         self.enabled.store(false, Ordering::Release);
                         self.storage.lock().unwrap().state = FmTunerState::Off;
                         self.power_on_completed.store(false, Ordering::Release);
@@ -483,13 +484,20 @@ impl QcomCore {
                     }
                     TAVARUA_EVT_TUNE_SUCC => {
                         let freq = self.receiver_get_tuned_frequency();
-                        let seek_completed = self.scan_state.lock().unwrap().on_tune(freq as i32);
+                        let (seek_completed, in_scan) = {
+                            let mut scan = self.scan_state.lock().unwrap();
+                            let completed = scan.on_tune(freq as i32);
+                            (completed, scan.is_scan_in_progress())
+                        };
                         self.rt_plus.lock().unwrap().reset();
 
                         log_msg!(self.log, "event", "tune frequency_khz={freq}");
-                        let mut patch = RadioStatePatch::station_metadata_reset();
-                        patch.frequency_khz = Some(freq as i32);
-                        self.sink.send_radio_state_patch(&patch);
+
+                        if !in_scan {
+                            let mut patch = RadioStatePatch::station_metadata_reset();
+                            patch.frequency_khz = Some(freq as i32);
+                            self.sink.send_radio_state_patch(&patch);
+                        }
 
                         if seek_completed {
                             self.sink.send_native_event("seek_done");
@@ -504,6 +512,7 @@ impl QcomCore {
 
                         match terminal {
                             V4l2ScanTerminal::Completed(freqs) => {
+                                self.unmute_after_scan();
                                 let formatted = format_frequency_list_khz(&freqs);
                                 log_msg!(
                                     self.log,
@@ -514,6 +523,7 @@ impl QcomCore {
                                 self.sink.send_search_done(&freqs);
                             }
                             V4l2ScanTerminal::Cancelled => {
+                                self.unmute_after_scan();
                                 log_msg!(self.log, "search", "scan cancel complete");
                             }
                             V4l2ScanTerminal::None => {
@@ -569,6 +579,7 @@ impl QcomCore {
                     TAVARUA_EVT_ERROR => {
                         log_msg!(self.log, "event", "driver error");
                         self.scan_state.lock().unwrap().reset();
+                        self.unmute_after_scan();
                     }
                     TAVARUA_EVT_BELOW_TH => {
                         log_msg!(self.log, "event", "signal below threshold");

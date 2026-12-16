@@ -423,15 +423,29 @@ fn scan_collects_unique_stations_and_stops_on_wrap() {
     let (backend, transport, sink) = make_enabled_hci();
 
     backend.search().unwrap();
-    let tune_cmds: Vec<i32> = transport
-        .cmds
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|c| c.opcode == protocol::HCI_OP_TUNE_STATION)
-        .map(|c| i32::from_le_bytes(c.params[..4].try_into().unwrap()))
-        .collect();
-    assert_eq!(tune_cmds.last().copied(), Some(108_000));
+    {
+        let cmds = transport.cmds.lock().unwrap();
+        let tune_cmds: Vec<i32> = cmds
+            .iter()
+            .filter(|c| c.opcode == protocol::HCI_OP_TUNE_STATION)
+            .map(|c| i32::from_le_bytes(c.params[..4].try_into().unwrap()))
+            .collect();
+        assert_eq!(tune_cmds.last().copied(), Some(108_000));
+
+        let scan_cmd = cmds
+            .iter()
+            .rev()
+            .find(|c| c.opcode == protocol::HCI_OP_SEARCH_STATIONS)
+            .unwrap();
+        assert_eq!(scan_cmd.params[1], 0, "scan_time should be 0 (0s dwell)");
+
+        let mute_cmd = cmds
+            .iter()
+            .rev()
+            .find(|c| c.opcode == protocol::HCI_OP_SET_MUTE_MODE)
+            .unwrap();
+        assert_eq!(mute_cmd.params[0], 3, "scan should hard-mute audio");
+    }
 
     transport.emit_tune_status(87_500, -68, 1, 16);
     transport.emit_tune_status(88_000, -70, 1, 15);
@@ -439,7 +453,22 @@ fn scan_collects_unique_stations_and_stops_on_wrap() {
     transport.emit_tune_status(87_500, -68, 1, 16); // wrap triggers cancel
     transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[]);
 
+    let unmute_cmd = transport
+        .cmds
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|c| c.opcode == protocol::HCI_OP_SET_MUTE_MODE)
+        .cloned()
+        .unwrap();
+    assert_eq!(unmute_cmd.params[0], 0, "scan completion must unmute audio");
+
     let output = sink.take_lines().join("\n");
+    assert!(
+        !output.contains(r#""frequency":108000"#),
+        "internal scan-start tune must not flash in UI: output={output}"
+    );
     assert!(
         output.contains(r#"{"type":"search_done","stations":[87500,88000,102800]}"#),
         "output={output}"

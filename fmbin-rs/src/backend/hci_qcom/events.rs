@@ -75,6 +75,7 @@ impl HciCore {
                 s.enabled = false;
                 s.disable_pending = false;
                 s.receiver_cleanup_needed = false;
+                s.scan_muted = false;
                 notify_disable = was_cleanup;
             }
 
@@ -173,6 +174,7 @@ impl HciCore {
         }
 
         if emit_search_failed {
+            self.set_scan_mute(false);
             self.sink.send_native_event("search_failed");
         }
 
@@ -196,7 +198,7 @@ impl HciCore {
         let mut emit_seek_done = false;
         let mut stop_scan = false;
         let mut progress_count = 0usize;
-        let mut ignore_stale_tune = false;
+        let mut suppress_ui_tune = false;
 
         {
             let mut s = self.state.lock().unwrap();
@@ -208,18 +210,18 @@ impl HciCore {
                     s.scan_start_tune_freq_khz = None;
                     s.tune_pending = false;
                     s.tune_started_at = None;
-                } else {
-                    // Ignore a late EV_TUNE_STATUS from an earlier tune while waiting for
-                    // the band-edge scan start frequency.
-                    ignore_stale_tune = true;
                 }
+
+                // Neither the internal band-edge scan setup tune nor a stale prior tune
+                // should flash in the UI.
+                suppress_ui_tune = true;
             } else if s.tune_pending && !s.scan_active && freq_khz as u32 != s.current_frequency_khz
             {
                 // Intermediate confirmation from an earlier rapid jump/tune: record it as the
                 // latest confirmed frequency, but keep `current_frequency_khz` and `tune_pending`
                 // targeting the newest user request.
                 s.confirmed_frequency_khz = freq_khz as u32;
-                ignore_stale_tune = true;
+                suppress_ui_tune = true;
             } else {
                 s.confirmed_frequency_khz = freq_khz as u32;
                 s.current_frequency_khz = freq_khz as u32;
@@ -249,7 +251,7 @@ impl HciCore {
                         ScanAddResult::Duplicate | ScanAddResult::Invalid => {}
                     }
                 }
-            } else if !ignore_stale_tune {
+            } else if !suppress_ui_tune {
                 s.reset_rds();
 
                 if s.seek_active {
@@ -265,7 +267,7 @@ impl HciCore {
 
         self.event_cond.notify_all();
 
-        if ignore_stale_tune {
+        if suppress_ui_tune {
             return;
         }
 
@@ -737,6 +739,7 @@ impl HciCore {
         }
 
         if let Some(stations) = scan_result {
+            self.set_scan_mute(false);
             log_msg!(self.log, "search", "scan done count={}", stations.len());
             self.sink.send_search_done(&stations);
             return;
