@@ -48,6 +48,7 @@ import com.vlad805.fmradio.service.audio.AudioOutput;
 import com.vlad805.fmradio.service.audio.AudioSelection;
 import com.vlad805.fmradio.service.audio.AudioService;
 import com.vlad805.fmradio.service.audio.LightAudioService;
+import com.vlad805.fmradio.service.audio.MediaTekAudioService;
 import com.vlad805.fmradio.service.audio.QualcommRoutedAudio;
 import com.vlad805.fmradio.service.audio.RoutingAudioService;
 import com.vlad805.fmradio.service.audio.SamsungS610Audio;
@@ -257,7 +258,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
         mStorage.registerOnChangeListener(mPreferenceChangeListener);
 
-        mTunerDriverKind = TunerDriverDetector.getTunerDriver();
+        mTunerDriverKind = TunerDriverDetector.getTunerDriver(this);
         mTunerDriver = mTunerDriverKind != TunerDriver.NONE
                 ? new NativeTunerController(this, mTunerDriverKind)
                 : null;
@@ -856,6 +857,15 @@ public class FMService extends Service implements RadioServiceController, FMEven
             if (mDestroyed) {
                 return;
             }
+            if (mTunerDriverKind == TunerDriver.MEDIATEK) {
+                if (message.contains("ERR_MTK_IN_USE")) {
+                    Toast.makeText(this, R.string.mediatek_busy, Toast.LENGTH_LONG).show();
+                } else if (message.contains("ERR_MTK_PROBE_GRID") || message.contains("ERR_MTK_SPACING")) {
+                    Toast.makeText(this, R.string.mediatek_spacing, Toast.LENGTH_LONG).show();
+                } else if (mState.getStatus() == TunerStatus.ENABLING || message.contains("ERR_MTK_")) {
+                    Toast.makeText(this, R.string.mediatek_start_failed, Toast.LENGTH_LONG).show();
+                }
+            }
             for (final EventListener listener : mEventListeners) {
                 listener.onTunerError(message);
             }
@@ -1025,6 +1035,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 audioService = routingAudio;
                 break;
             }
+
+            case MEDIATEK_PATCH:
+                audioService = new MediaTekAudioService(this);
+                break;
 
             case PCM_LOOPBACK: {
                 audioService = new LightAudioService(this, !isHciQcom, refreshAudioRoute);
@@ -1344,7 +1358,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                         playing ? 1f : 0f
                 );
 
-        if (playing && !recording) {
+        if (playing && !recording && mAudioService instanceof IAudioRecordable) {
             builder.addCustomAction(
                     new PlaybackStateCompat.CustomAction.Builder(
                             ACTION_RECORD_START,

@@ -17,6 +17,7 @@ public class AudioLifecycleTest {
         for (final TunerDriver driver : new TunerDriver[]{
                 TunerDriver.V4L2_QCOM,
                 TunerDriver.HCI_QCOM,
+                TunerDriver.MEDIATEK,
                 TunerDriver.V4L2_EXYNOS
         }) {
             final List<String> events = new ArrayList<>();

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
+import com.vlad805.fmradio.helper.TunerDriverDetector;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -247,7 +248,8 @@ public class RadioWidgetProvider extends AppWidgetProvider {
 
         // REC pill & seek buttons (present in 4x1 layout)
         if (layoutResId == R.layout.widget_radio_4x1) {
-            views.setViewVisibility(R.id.widget_rec_pill, View.VISIBLE);
+            views.setViewVisibility(R.id.widget_rec_pill,
+                    TunerDriverDetector.getTunerDriver(context).supportsPcmCapture() ? View.VISIBLE : View.GONE);
             if (enabled) {
                 final boolean recording = state.isRecording();
                 final int recColor = ContextCompat.getColor(context, R.color.widget_rec_text);

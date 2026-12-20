@@ -88,6 +88,7 @@ import com.vlad805.fmradio.preferences.DiagnosticLogPreviewPreference;
 import com.vlad805.fmradio.preferences.RecordingPathInfoPreference;
 import com.vlad805.fmradio.service.FMService;
 import com.vlad805.fmradio.service.audio.AudioSelection;
+import com.vlad805.fmradio.service.recording.PcmFormat;
 import com.vlad805.fmradio.service.recording.RecordingEncoding;
 import com.vlad805.fmradio.service.recording.RecordingStorage;
 import com.vlad805.fmradio.view.TemplateEditText;
@@ -635,6 +636,15 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			}
 		}
 
+		if (driver == TunerDriver.MEDIATEK) {
+			disableUnsupportedPreference(findPreference(Storage.Key.TUNER_SIGNAL_THRESHOLD));
+			disableUnsupportedPreference(findPreference(Storage.Key.TUNER_POWER_MODE));
+			final Preference recording = findPreference("screen_recording");
+			if (recording != null) {
+				recording.setVisible(false);
+			}
+		}
+
 		if (!driver.supportsSoftMute()) {
 			disableUnsupportedPreference(findPreference(Storage.Key.TUNER_SOFT_MUTE));
 		}
@@ -661,7 +671,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		}
 	}
 
-	private void configureInteractivePreferences(final TunerDriver driver) {
+	private void configureRecordingPreferences(final int estimatedSampleRateHz) {
 		final RecordingPathInfoPreference recordingPathInfo = findPreference(KEY_RECORDING_PATH_DESCRIPTION);
 		final EditTextPreference recordingDirectory = findPreference(Storage.Key.RECORDING_DIRECTORY);
 		final EditTextPreference recordingFilename = findPreference(Storage.Key.RECORDING_FILENAME);
@@ -670,7 +680,6 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 		final ListPreference recordingBitrateOpus = findPreference(Storage.Key.RECORDING_BITRATE_OPUS);
 		final ListPreference recordingChannels = findPreference(Storage.Key.RECORDING_CHANNELS);
 		final DescriptionPreference recordingSizeEstimate = findPreference(KEY_RECORDING_SIZE_ESTIMATE);
-		final int estimatedSampleRateHz = AudioSelection.resolve(driver).pcmFormat().sampleRateHz();
 		mEstimatedSampleRateHz = estimatedSampleRateHz;
 
 		for (final EditTextPreference textPref : new EditTextPreference[]{recordingDirectory, recordingFilename}) {
@@ -826,6 +835,14 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 						.show();
 				return false;
 			});
+		}
+
+	}
+
+	private void configureInteractivePreferences(final TunerDriver driver) {
+		final PcmFormat format = AudioSelection.resolve(driver).pcmFormat();
+		if (format != null) {
+			configureRecordingPreferences(format.sampleRateHz());
 		}
 
 		final Preference theme = findPreference(Storage.Key.APP_THEME);

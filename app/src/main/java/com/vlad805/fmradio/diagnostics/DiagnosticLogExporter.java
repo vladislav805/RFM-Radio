@@ -10,6 +10,8 @@ import androidx.annotation.Nullable;
 import com.vlad805.fmradio.BuildConfig;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
+import com.vlad805.fmradio.enums.TunerDriver;
+import com.vlad805.fmradio.service.audio.AudioSelection;
 
 import java.io.DataOutputStream;
 import java.io.File;
@@ -236,6 +238,7 @@ public final class DiagnosticLogExporter {
 
     private static String buildMetadata(final Context context, final String logSource) {
         final Storage storage = Storage.get(context);
+        final TunerDriver driver = TunerDriverDetector.getTunerDriver(context);
         final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US);
         dateFormat.setTimeZone(TimeZone.getDefault());
         return "created=" + dateFormat.format(new Date()) + '\n'
@@ -252,7 +255,8 @@ public final class DiagnosticLogExporter {
                 + "android=" + Build.VERSION.RELEASE + '\n'
                 + "sdk=" + Build.VERSION.SDK_INT + '\n'
                 + "fingerprint=" + Build.FINGERPRINT + '\n'
-                + "tuner_driver=" + TunerDriverDetector.getTunerDriver(context) + '\n'
+                + "tuner_driver=" + driver + '\n'
+                + "audio_path=" + AudioSelection.resolve(driver).path() + '\n'
                 + "frequency_khz=" + storage.getLastFrequency() + '\n'
                 + "region=" + storage.getRegion() + '\n'
                 + "spacing=" + storage.getSpacing() + '\n'

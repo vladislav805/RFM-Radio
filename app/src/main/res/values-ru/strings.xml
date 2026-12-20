@@ -236,7 +236,7 @@
 	<string name="scan_stations_error_tuner_not_enabled">Включите тюнер для поиска станций.</string>
 	<string name="scan_stations_failed">Не удалось выполнить сканирование станций.</string>
 	<string name="unsupported_device_title">Устройство не поддерживается</string>
-	<string name="unsupported_device_message">RFM Radio не нашло поддерживаемый FM backend на этом устройстве. Для V4L2-режима нужен /dev/radio0, для HCI-режима нужен libfm-hci.so.</string>
+	<string name="unsupported_device_message">На этом устройстве не найден совместимый FM-приёмник.</string>
 	<string name="root_required_title">Требуется root-доступ</string>
 	<string name="root_required_message">Приложение не может работать без root.\nНа устройстве не обнаружено su.</string>
 	<string name="root_access_denied_message">Root-доступ не предоставлен. Разрешите root-доступ для RFM Radio в приложении управления root-правами и повторите попытку.</string>
@@ -349,7 +349,7 @@
     <string name="onboarding_device_supported_title">Устройство поддерживается</string>
     <string name="onboarding_device_supported_detail">Обнаружен бэкенд: %1$s. Настройки адаптированы под это оборудование.</string>
     <string name="onboarding_device_unsupported_title">Устройство не поддерживается</string>
-    <string name="onboarding_device_unsupported_detail">Совместимый FM-тюнер Qualcomm или Samsung Exynos S610 на этом устройстве не найден.</string>
+    <string name="onboarding_device_unsupported_detail">На этом устройстве не найден совместимый FM-приёмник.</string>
     <string name="onboarding_device_error_title">Ошибка проверки</string>
     <string name="onboarding_backend_v4l2_qcom">Qualcomm V4L2</string>
     <string name="onboarding_backend_v4l2_rtc6226">Richwave RTC6226 (V4L2)</string>
@@ -401,4 +401,10 @@
     <string name="signal_inspector_spectrum_hint_muted">Звук отключён на время сканирования</string>
     <string name="signal_inspector_spectrum_hint_recording">Недоступно во время записи</string>
     <string name="service_record_blocked_spectrum">Остановите сканирование спектра перед записью</string>
+    <string name="onboarding_backend_mediatek">MediaTek FM (экспериментально)</string>
+    <string name="mediatek_audio_failed">Не удалось подключить звук MediaTek FM</string>
+    <string name="mediatek_playback">Звук FM идёт напрямую на динамик или проводные наушники. Запись и Bluetooth недоступны.</string>
+    <string name="mediatek_busy">Приёмник уже включён. Закройте другое FM-приложение и повторите попытку.</string>
+    <string name="mediatek_spacing">Выбранный шаг частот недоступен. Установите в настройках шаг 100 кГц.</string>
+    <string name="mediatek_start_failed">Не удалось включить FM-приёмник MediaTek. Подробности в журнале диагностики.</string>
 </resources>

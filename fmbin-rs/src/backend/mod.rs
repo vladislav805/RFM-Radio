@@ -1,5 +1,6 @@
 pub mod factory;
 pub mod hci_qcom;
+pub mod mediatek;
 pub mod qcom_controls;
 pub mod v4l2_base;
 pub mod v4l2_exynos;
@@ -15,6 +16,7 @@ pub enum BackendKind {
     V4l2Rtc6226 = 2,
     V4l2Exynos = 3,
     HciQcom = 4,
+    MediaTek = 5,
 }
 
 impl BackendKind {
@@ -24,6 +26,7 @@ impl BackendKind {
             Self::V4l2Rtc6226 => "v4l2_rtc6226",
             Self::V4l2Exynos => "v4l2_exynos",
             Self::HciQcom => "hci_qcom",
+            Self::MediaTek => "mediatek",
             Self::None => "none",
         }
     }

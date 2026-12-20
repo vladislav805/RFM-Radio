@@ -130,6 +130,9 @@ public final class MainControlsView {
 
         mSignalStrength = root.findViewById(R.id.signal_strength);
         mBtnRecord = root.findViewById(R.id.btn_record);
+        if (mBtnRecord != null && !driver.supportsPcmCapture()) {
+            mBtnRecord.setVisibility(View.GONE);
+        }
         mRecordDot = root.findViewById(R.id.record_dot);
         mRecordDuration = root.findViewById(R.id.record_duration_text);
         mBtnAudioOutput = root.findViewById(R.id.btn_audio_output);

@@ -188,7 +188,7 @@ public final class RadioPermissionHelper {
     }
 
     private boolean needsPlaybackPermissionForLegacyAudio() {
-        final TunerDriver driver = TunerDriverDetector.getTunerDriver();
+        final TunerDriver driver = TunerDriverDetector.getTunerDriver(mActivity);
 
         return (
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.O &&

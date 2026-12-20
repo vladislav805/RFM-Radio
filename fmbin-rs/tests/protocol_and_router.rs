@@ -32,42 +32,45 @@ fn backend_factory_classification_matches_allowlist() {
     assert!(!is_samsung_s610_driver_name("radio-iris"));
 
     assert_eq!(
-        classify_backend_kind(Some("radio-iris"), true, false),
+        classify_backend_kind(Some("radio-iris"), true, false, false),
         BackendKind::V4l2Qcom
     );
     assert_eq!(
-        classify_backend_kind(Some("rtc6226"), true, true),
+        classify_backend_kind(Some("rtc6226"), true, true, false),
         BackendKind::V4l2Rtc6226
     );
     assert_eq!(
-        classify_backend_kind(Some("rtc6226"), false, true),
+        classify_backend_kind(Some("rtc6226"), false, true, false),
         BackendKind::HciQcom
     );
     assert_eq!(
-        classify_backend_kind(Some("s610-radio"), true, true),
+        classify_backend_kind(Some("s610-radio"), true, true, false),
         BackendKind::V4l2Exynos
     );
     assert_eq!(
-        classify_backend_kind(Some("s610-radio"), false, true),
+        classify_backend_kind(Some("s610-radio"), false, true, false),
         BackendKind::HciQcom
     );
     assert_eq!(
-        classify_backend_kind(Some("si4709"), true, false),
+        classify_backend_kind(Some("si4709"), true, false, false),
         BackendKind::None
     );
     assert_eq!(
-        classify_backend_kind(Some("si4709"), true, true),
+        classify_backend_kind(Some("si4709"), true, true, false),
         BackendKind::HciQcom
     );
     assert_eq!(
-        classify_backend_kind(None, true, false),
+        classify_backend_kind(None, true, false, false),
         BackendKind::V4l2Qcom
     );
     assert_eq!(
-        classify_backend_kind(None, false, true),
+        classify_backend_kind(None, false, true, false),
         BackendKind::HciQcom
     );
-    assert_eq!(classify_backend_kind(None, false, false), BackendKind::None);
+    assert_eq!(
+        classify_backend_kind(None, false, false, false),
+        BackendKind::None
+    );
 
     assert_eq!(BackendKind::V4l2Qcom.as_str(), "v4l2_qcom");
     assert_eq!(BackendKind::V4l2Rtc6226.as_str(), "v4l2_rtc6226");
@@ -490,4 +493,35 @@ fn fmbin_subprocess_probe_and_stdio_protocol() {
 
     let status = child.wait().unwrap();
     assert!(status.success());
+}
+
+#[test]
+fn mediatek_precedes_only_weak_guesses() {
+    for (name, kind) in [
+        ("iris", BackendKind::V4l2Qcom),
+        ("rtc6226", BackendKind::V4l2Rtc6226),
+        ("S610", BackendKind::V4l2Exynos),
+    ] {
+        assert_eq!(classify_backend_kind(Some(name), true, true, true), kind);
+        assert_eq!(
+            classify_backend_kind(Some(name), false, true, true),
+            BackendKind::MediaTek
+        );
+    }
+    assert_eq!(
+        classify_backend_kind(None, true, true, true),
+        BackendKind::MediaTek
+    );
+    assert_eq!(
+        classify_backend_kind(Some("unknown"), true, true, true),
+        BackendKind::MediaTek
+    );
+    assert_eq!(
+        classify_backend_kind(None, false, false, false),
+        BackendKind::None
+    );
+    assert_eq!(
+        classify_backend_kind(None, false, true, false),
+        BackendKind::HciQcom
+    );
 }

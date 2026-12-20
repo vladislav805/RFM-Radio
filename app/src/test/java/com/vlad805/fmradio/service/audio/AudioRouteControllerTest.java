@@ -3,6 +3,7 @@ package com.vlad805.fmradio.service.audio;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.vlad805.fmradio.service.recording.IAudioRecordable;
 import com.vlad805.fmradio.service.recording.IFMRecorder;
 import com.vlad805.fmradio.service.recording.PcmFormat;
 
@@ -366,7 +367,7 @@ public class AudioRouteControllerTest {
         assertEquals(Arrays.asList("HEADPHONES->SPEAKER(ok)"), service.appliedTransitions);
     }
 
-    private static final class FakeAudioService extends AudioService {
+    private static final class FakeAudioService extends AudioService implements IAudioRecordable {
         final AtomicReference<AudioRouteController.ConnectedDevices> devices;
         boolean active = false;
         boolean failNextApply = false;

@@ -17,7 +17,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.vlad805.fmradio.Storage;
-import com.vlad805.fmradio.service.recording.IAudioRecordable;
 import com.vlad805.fmradio.service.recording.PcmFormat;
 import com.vlad805.fmradio.service.recording.PcmRecorderSession;
 import com.vlad805.fmradio.service.recording.RdsSnapshot;
@@ -29,7 +28,7 @@ import static com.vlad805.fmradio.Utils.sleep;
  * to a regular audio output (headphones or speaker).
  * vlad805 (c) 2019
  */
-public abstract class AudioService implements IAudioRecordable {
+public abstract class AudioService {
 	protected static final String TAG = "rfm/audio";
 
 	protected final AudioManager mAudioManager;
@@ -114,7 +113,9 @@ public abstract class AudioService implements IAudioRecordable {
 				: () -> AudioOutputDevices.snapshot(audioManager);
 		mRouteController = new AudioRouteController(mDeviceSnapshotProvider.snapshot(), disconnectBehavior);
 		mPreRollSeconds = Math.max(0, preRollSeconds);
-		mPcmSession = createPcmSession(mPreRollSeconds);
+		if (getPcmFormat() != null) {
+			mPcmSession = createPcmSession(mPreRollSeconds);
+		}
 	}
 
 	/**
@@ -130,7 +131,10 @@ public abstract class AudioService implements IAudioRecordable {
 	/**
 	 * @return PCM format produced by this audio service's capture source.
 	 */
-	public abstract PcmFormat getPcmFormat();
+	@Nullable
+	public PcmFormat getPcmFormat() {
+		return null;
+	}
 
 	protected final boolean isPreRollEnabled() {
 		return mPreRollSeconds > 0;
@@ -145,10 +149,11 @@ public abstract class AudioService implements IAudioRecordable {
 		);
 	}
 
-	@Override
 	public synchronized void updateRds(final RdsSnapshot snapshot) {
 		mRdsSnapshot = snapshot;
-		mPcmSession.updateRds(snapshot);
+		if (mPcmSession != null) {
+			mPcmSession.updateRds(snapshot);
+		}
 	}
 
 	/**
@@ -157,6 +162,9 @@ public abstract class AudioService implements IAudioRecordable {
 	 * @param preRollSeconds Duration in seconds (0 disables pre-roll)
 	 */
 	public synchronized void setPreRollSeconds(final int preRollSeconds) {
+		if (mPcmSession == null) {
+			return;
+		}
 		final int clamped = Math.max(0, preRollSeconds);
 
 		if (mPcmSession.isRecording()) {
@@ -354,7 +362,7 @@ public abstract class AudioService implements IAudioRecordable {
 		}
 	}
 
-	private void notifyDisconnectStopRequested() {
+	protected final void notifyDisconnectStopRequested() {
 		final OnDisconnectStopListener listener = mOnDisconnectStopListener;
 
 		if (listener != null) {

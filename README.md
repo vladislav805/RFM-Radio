@@ -6,6 +6,8 @@
 
 Real FM hardware radio app for rooted Android devices (Qualcomm Snapdragon and Samsung Exynos S610).
 
+[Experimental MediaTek support](fmbin-rs/MEDIATEK.md) awaits device verification. Recording and Bluetooth playback are unavailable on this path.
+
 [<img alt="IzzyRepo" src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" width="176" />](https://apt.izzysoft.de/fdroid/index/apk/com.vlad805.fmradio)
 
 ### Requirements

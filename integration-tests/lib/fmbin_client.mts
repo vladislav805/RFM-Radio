@@ -8,7 +8,7 @@ const execFileAsync = promisify(execFile);
 export interface ReadyEvent {
     type: "ready";
     pid: number;
-    backend?: "v4l2_qcom" | "v4l2_rtc6226" | "v4l2_exynos" | "hci_qcom" | "none";
+    backend?: "v4l2_qcom" | "v4l2_rtc6226" | "v4l2_exynos" | "hci_qcom" | "mediatek" | "none";
 }
 
 export interface ResponseMessage {

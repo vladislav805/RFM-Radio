@@ -1,6 +1,10 @@
 package com.vlad805.fmradio.helper;
 
 import android.content.Context;
+import android.os.Build;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.enums.TunerDriver;
@@ -17,7 +21,38 @@ public final class TunerDriverDetector {
     private TunerDriverDetector() {}
 
     public static TunerDriver getTunerDriver() {
-        return classifyTunerDriver(readV4l2DriverName(), hasDevRadio0(), hasFmHciLibrary());
+        String name = readV4l2DriverName();
+        try {
+            final String link = Os.readlink("/sys/class/video4linux/radio0/device/driver");
+            if (isRtc6226DriverName(link) || isQualcommV4l2DriverName(link) || isSamsungS610DriverName(link)) {
+                name = link;
+            }
+        } catch (ErrnoException | SecurityException ignored) {
+            // The root probe resolves inaccessible sysfs entries.
+        }
+        return classifyTunerDriver(name, hasDevRadio0(), hasFmHciLibrary(), hasMediaTekReceiver());
+    }
+
+    private static boolean hasMediaTekReceiver() {
+        try {
+            if (!OsConstants.S_ISCHR(Os.lstat("/dev/fm").st_mode)) {
+                return false;
+            }
+            if (Build.HARDWARE.toLowerCase(Locale.US).matches("mt[0-9].*")) {
+                return true;
+            }
+            final String[] modules = new File("/sys/module").list();
+            if (modules != null) {
+                for (String module : modules) {
+                    if (module.startsWith("fmradio_drv") || module.equals("mtk_fm")) {
+                        return true;
+                    }
+                }
+            }
+        } catch (ErrnoException | SecurityException ignored) {
+            // Unprivileged detection is provisional.
+        }
+        return false;
     }
 
     public static boolean isDeviceSupported() {
@@ -102,6 +137,8 @@ public final class TunerDriverDetector {
                 return TunerDriver.V4L2_RTC6226;
             case "v4l2_exynos":
                 return TunerDriver.V4L2_EXYNOS;
+            case "mediatek":
+                return TunerDriver.MEDIATEK;
             case "hci_qcom":
             case "hal_helium":
                 return TunerDriver.HCI_QCOM;
@@ -149,6 +186,13 @@ public final class TunerDriverDetector {
             final boolean hasDevRadio0,
             final boolean hasFmHciLibrary
     ) {
+        return classifyTunerDriver(v4l2DriverName, hasDevRadio0, hasFmHciLibrary, false);
+    }
+
+    static TunerDriver classifyTunerDriver(
+            final String v4l2DriverName, final boolean hasDevRadio0,
+            final boolean hasFmHciLibrary, final boolean mediaTek
+    ) {
         if (v4l2DriverName != null) {
             if (hasDevRadio0 && isRtc6226DriverName(v4l2DriverName)) {
                 return TunerDriver.V4L2_RTC6226;
@@ -159,10 +203,12 @@ public final class TunerDriverDetector {
             if (hasDevRadio0 && isSamsungS610DriverName(v4l2DriverName)) {
                 return TunerDriver.V4L2_EXYNOS;
             }
-            return hasFmHciLibrary ? TunerDriver.HCI_QCOM : TunerDriver.NONE;
         }
 
-        if (hasDevRadio0) {
+        if (mediaTek) {
+            return TunerDriver.MEDIATEK;
+        }
+        if (v4l2DriverName == null && hasDevRadio0) {
             return TunerDriver.V4L2_QCOM;
         }
 

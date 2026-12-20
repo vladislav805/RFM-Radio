@@ -195,4 +195,16 @@ public class TunerDriverDetectorTest {
                 TunerDriverDetector.resolveNativeBackend(null, null)
         );
     }
+
+    @Test
+    public void mediaTekRequiresEvidenceAndPreservesKnownRadioDrivers() {
+        assertEquals(TunerDriver.NONE, TunerDriverDetector.classifyTunerDriver(null, false, false, false));
+        assertEquals(TunerDriver.MEDIATEK, TunerDriverDetector.classifyTunerDriver(null, true, true, true));
+        assertEquals(TunerDriver.MEDIATEK, TunerDriverDetector.classifyTunerDriver("unknown", true, true, true));
+        assertEquals(TunerDriver.V4L2_EXYNOS, TunerDriverDetector.classifyTunerDriver("s610", true, true, true));
+        assertEquals(TunerDriver.V4L2_RTC6226, TunerDriverDetector.classifyTunerDriver("rtc6226", true, false, true));
+        assertEquals(TunerDriver.V4L2_QCOM, TunerDriverDetector.classifyTunerDriver("iris", true, true, true));
+        assertEquals(TunerDriver.MEDIATEK, TunerDriverDetector.resolveNativeBackend(TunerDriver.HCI_QCOM, "mediatek"));
+        assertEquals(TunerDriver.NONE, TunerDriverDetector.resolveNativeBackend(TunerDriver.MEDIATEK, "none"));
+    }
 }

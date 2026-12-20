@@ -28,13 +28,14 @@ application copies an ABI-specific executable from assets into its private
 files directory, starts it as root, and owns it through redirected standard
 input, output, and error streams.
 
-Four backend kinds share the `Backend` trait (with `v4l2_qcom` and `v4l2_rtc6226` sharing the `V4l2QcomBackend` implementation).
+Five backend kinds share the `Backend` trait (with `v4l2_qcom` and `v4l2_rtc6226` sharing the `V4l2QcomBackend` implementation).
 
 | Backend | Selection condition | Hardware interface |
 | --- | --- | --- |
 | `v4l2_rtc6226` | `/dev/radio0` exists and `/sys/class/video4linux/radio0/name` or `device/driver` symlink contains `rtc6226` | Direct V4L2 + Richwave RTC6226 `read()` RDS transport |
 | `v4l2_qcom` | `/dev/radio0` exists and `/sys/class/video4linux/radio0/name` contains `iris`/`tavarua` (or the sysfs name node is absent) | Direct V4L2 and Qualcomm private controls |
-| `hci_qcom` | Neither V4L2 driver matches and `libfm-hci.so` exists | Direct Qualcomm FM HCI transport (`libfm-hci.so`) |
+| `mediatek` | Character `/dev/fm` with MediaTek evidence | Private ioctls and decoded RDS |
+| `hci_qcom` | No other backend matches and `libfm-hci.so` exists | Direct Qualcomm FM HCI transport (`libfm-hci.so`) |
 | `v4l2_exynos` | `/dev/radio0` exists and its sysfs name contains `s610` | Direct V4L2 and Samsung private controls |
 
 The process detects the backend kind at startup for the ready message. The first
@@ -57,7 +58,7 @@ Android
   -> request-id + tab + text command on stdin
   -> protocol/stdio.rs request framing -> protocol/command.rs dispatch
   -> Backend trait
-  -> v4l2_qcom, v4l2_rtc6226, v4l2_exynos or hci_qcom
+  -> v4l2_qcom, v4l2_rtc6226, v4l2_exynos, hci_qcom or mediatek
   -> asynchronous hardware event/callback or periodic RMSSI sample
   -> newline-delimited JSON response/event on stdout
   -> Android NativeEventParser
@@ -242,7 +243,7 @@ keeps one request in flight, attaches a monotonically increasing ID, and uses
 that ID to match JSON responses. `shutdown` may be written behind an in-flight
 command so teardown does not wait for Java's regular command queue.
 
-Native announces a successful exec with (where `backend` is `"v4l2_qcom"`, `"v4l2_rtc6226"`, `"v4l2_exynos"`, `"hci_qcom"`, or `"none"`):
+Native announces a successful exec with (where `backend` is `"v4l2_qcom"`, `"v4l2_rtc6226"`, `"v4l2_exynos"`, `"hci_qcom"`, `"mediatek"`, or `"none"`):
 
 ```json
 {"type":"ready","pid":1234,"backend":"v4l2_qcom"}
@@ -421,18 +422,17 @@ driver name once on stderr (`drv/detect`):
    (`BackendKind::V4l2Rtc6226`, protocol token `v4l2_rtc6226`).
 2. `/sys/class/video4linux/radio0/name` containing `iris` or `tavarua`
    (case-insensitive) alongside `/dev/radio0` selects Qualcomm V4L2
-   (`BackendKind::V4l2Qcom`, protocol token `v4l2_qcom`). If the sysfs name node
-   is absent while `/dev/radio0` exists, Qualcomm V4L2 fallback is retained for
-   older kernels.
+   (`BackendKind::V4l2Qcom`, protocol token `v4l2_qcom`).
 3. A name containing `s610` alongside `/dev/radio0` selects Samsung Exynos S610
    (`BackendKind::V4l2Exynos`, protocol token `v4l2_exynos`).
-4. Other names (`si4709`, etc.) or empty names do not select a V4L2 backend and
+4. A character `/dev/fm` and MediaTek platform, chip or module evidence select `mediatek`. Then the legacy unnamed `/dev/radio0` fallback selects Qualcomm V4L2.
+5. Other names (`si4709`, etc.) or empty names do not select a V4L2 backend and
    fall through. Existence of `libfm-hci.so` in known `system_ext`, `vendor`,
    `system/vendor`, `system`, or `odm` 32/64-bit locations selects Qualcomm FM HCI
    (`BackendKind::HciQcom`, protocol token `hci_qcom`).
-5. Otherwise no backend is available (`BackendKind::None` / `ERR_UNSUPPORTED`).
+6. Otherwise no backend is available (`BackendKind::None` / `ERR_UNSUPPORTED`).
 
-Detection tests file existence and the sysfs driver name string only. It does not prove that `/dev/radio0` can
+Detection is passive and checks the bound driver link before the sysfs name. It does not prove that `/dev/radio0` can
 be opened or that `libfm-hci.so` can bind to the HAL service.
 
 The detector checks absolute paths for `libfm-hci.so`, and the HCI backend
@@ -454,6 +454,10 @@ Earlier reverse-engineering notes reported that a stock FM2 application was
 observed writing vendor region `4` while controlling actual limits through
 explicit lower/upper controls. Current code intentionally uses the table above.
 Treat changes to this mapping as hardware-sensitive.
+
+## Experimental MediaTek backend (`mediatek`)
+
+`backend/mediatek/mod.rs` serializes commands, scans and RDS reads on one worker that owns the file from init to shutdown. Only `sys/mediatek_abi.rs` passes pointers to ioctl. `device.rs` negotiates the layout during enable and restores user settings before publishing a station. `scan.rs` controls mute, RDS suspension and the final tune. `rds.rs` parses bounded byte slices. See [MEDIATEK.md](MEDIATEK.md) for wire assumptions, timeouts, failure modes and device tests.
 
 ## Qualcomm FM HCI Backend (`hci_qcom`)
 

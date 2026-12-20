@@ -1,10 +1,10 @@
 # RFM-Radio — Agent Guide
 
-Real FM hardware radio app for rooted Android devices on Qualcomm Snapdragon
-and Samsung Exynos platforms. A single native root executable (`fmbin`) drives
-the receiver through one of four backends — Qualcomm V4L2 (`v4l2_qcom`),
-Richwave RTC6226 (`v4l2_rtc6226`), Samsung Exynos S610 (`v4l2_exynos`), or
-Qualcomm FM HCI (`hci_qcom` / `libfm-hci.so`) — and the Java app owns it
+Real FM hardware radio app for rooted Android devices on Qualcomm Snapdragon,
+Samsung Exynos and experimental MediaTek platforms. A single native root executable (`fmbin`) drives
+the receiver through one of five backends — Qualcomm V4L2 (`v4l2_qcom`),
+Richwave RTC6226 (`v4l2_rtc6226`), Samsung Exynos S610 (`v4l2_exynos`),
+Qualcomm FM HCI (`hci_qcom` / `libfm-hci.so`), or MediaTek (`mediatek`) — and the Java app owns it
 over a stdin/stdout JSON protocol.
 
 ## Directory Map
@@ -12,7 +12,7 @@ over a stdin/stdout JSON protocol.
 | Path | Role |
 | --- | --- |
 | `app/` | Android application: UI, `FMService`, audio, recording, favorites |
-| `fmbin-rs/` | Rust `fmbin` executable: all four FM backends, protocol, host tests |
+| `fmbin-rs/` | Rust `fmbin` executable: all five FM backends, protocol, host tests |
 | `.githooks/` | Git hooks (documentation sync reminder) |
 | `.github/` | CI: native tests, debug APK, unit tests, tagged releases |
 | `fastlane/` | Store metadata and screenshots |

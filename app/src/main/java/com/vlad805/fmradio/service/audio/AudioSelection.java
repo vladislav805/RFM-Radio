@@ -1,6 +1,7 @@
 package com.vlad805.fmradio.service.audio;
 
 import android.os.Build;
+import androidx.annotation.Nullable;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.service.recording.PcmFormat;
 
@@ -10,6 +11,7 @@ public final class AudioSelection {
     public enum Path {
         NONE,
         PCM_LOOPBACK,
+        MEDIATEK_PATCH,
         QUALCOMM_ROUTED,
         SAMSUNG_ROUTED
     }
@@ -30,6 +32,9 @@ public final class AudioSelection {
         }
 
         final Path path;
+        if (driver == TunerDriver.MEDIATEK) {
+            return new AudioSelection(Path.MEDIATEK_PATCH);
+        }
         if (sdkInt >= API_ROUTED_MIN) {
             path = driver == TunerDriver.V4L2_EXYNOS ? Path.SAMSUNG_ROUTED : Path.QUALCOMM_ROUTED;
         } else {
@@ -42,7 +47,11 @@ public final class AudioSelection {
         return mPath;
     }
 
+    @Nullable
     public PcmFormat pcmFormat() {
+        if (mPath == Path.MEDIATEK_PATCH) {
+            return null;
+        }
         return (mPath == Path.QUALCOMM_ROUTED || mPath == Path.SAMSUNG_ROUTED)
                 ? PcmFormat.PCM16_STEREO_48000
                 : PcmFormat.PCM16_STEREO_44100;

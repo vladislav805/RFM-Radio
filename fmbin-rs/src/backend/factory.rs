@@ -50,6 +50,7 @@ pub fn classify_backend_kind(
     v4l2_driver_name: Option<&str>,
     has_dev_radio0: bool,
     has_fm_hci_lib: bool,
+    has_mediatek_receiver: bool,
 ) -> BackendKind {
     if let Some(name) = v4l2_driver_name {
         if has_dev_radio0 && is_rtc6226_driver_name(name) {
@@ -63,19 +64,14 @@ pub fn classify_backend_kind(
         if has_dev_radio0 && is_samsung_s610_driver_name(name) {
             return BackendKind::V4l2Exynos;
         }
-
-        return if has_fm_hci_lib {
-            BackendKind::HciQcom
-        } else {
-            BackendKind::None
-        };
     }
-
-    // Legacy compatibility fallback when the sysfs name node is absent.
-    if has_dev_radio0 {
+    if has_mediatek_receiver {
+        return BackendKind::MediaTek;
+    }
+    // Preserve the legacy fallback only when no confirmed receiver was found.
+    if v4l2_driver_name.is_none() && has_dev_radio0 {
         return BackendKind::V4l2Qcom;
     }
-
     if has_fm_hci_lib {
         BackendKind::HciQcom
     } else {
@@ -100,6 +96,43 @@ fn has_fm_hci() -> bool {
     FM_HCI_PATHS.iter().any(|p| Path::new(p).exists())
 }
 
+fn mediatek_present() -> bool {
+    use crate::sys::android::read_system_property as prop;
+    use std::os::unix::fs::FileTypeExt;
+    if !fs::symlink_metadata("/dev/fm").is_ok_and(|m| m.file_type().is_char_device()) {
+        return false;
+    }
+    let module = fs::read_dir("/sys/module")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .find(|s| s.starts_with("fmradio_drv") || s == "mtk_fm");
+    let board = prop("ro.board.platform");
+    let hardware = prop("ro.hardware");
+    let platform = prop("ro.vendor.fm.platform");
+    let chip = prop("persist.vendor.connsys.fm_chipid");
+    log_msg!(
+        DRV_LOG,
+        "mediatek",
+        "platform={platform} board={board} hardware={hardware} chip={chip} module={module:?} 50khz={} short_antenna={} arch={} kernel={}",
+        prop("persist.vendor.connsys.fm_50khz_support"),
+        prop("persist.vendor.connsys.fm_short_antenna_support"),
+        std::env::consts::ARCH,
+        fs::read_to_string("/proc/sys/kernel/osrelease")
+            .unwrap_or_default()
+            .trim()
+    );
+    module.is_some()
+        || [&board, &hardware, &platform, &chip].iter().any(|s| {
+            s.to_ascii_lowercase()
+                .strip_prefix("mt")
+                .is_some_and(|n| n.as_bytes().first().is_some_and(u8::is_ascii_digit))
+        })
+        || chip.starts_with("66")
+        || chip.starts_with("0x66")
+}
+
 pub fn detect_backend_kind() -> BackendKind {
     static LOGGED: AtomicBool = AtomicBool::new(false);
 
@@ -108,15 +141,22 @@ pub fn detect_backend_kind() -> BackendKind {
     let has_radio0 = Path::new("/dev/radio0").exists();
     let has_fm_hci_lib = has_fm_hci();
 
-    let rtc6226_link = driver_link
-        .as_deref()
-        .filter(|link| is_rtc6226_driver_name(link));
+    let known_link = driver_link.as_deref().filter(|link| {
+        is_rtc6226_driver_name(link)
+            || is_samsung_s610_driver_name(link)
+            || is_qualcomm_v4l2_driver_name(link)
+    });
 
     // Sony production builds may deny reads of radio0/name while exposing the
     // bound-driver symlink. Prefer it when it identifies RTC6226.
-    let detected_name = rtc6226_link.or(sysfs_name.as_deref());
+    let detected_name = known_link.or(sysfs_name.as_deref());
 
-    let kind = classify_backend_kind(detected_name, has_radio0, has_fm_hci_lib);
+    let kind = classify_backend_kind(
+        detected_name,
+        has_radio0,
+        has_fm_hci_lib,
+        mediatek_present(),
+    );
 
     if !LOGGED.swap(true, Ordering::AcqRel) {
         log_msg!(
@@ -137,6 +177,7 @@ pub fn detect_backend_kind() -> BackendKind {
 
 pub fn create_backend(kind: BackendKind, sink: Arc<dyn EventSink>) -> Option<Box<dyn Backend>> {
     match kind {
+        BackendKind::MediaTek => Some(Box::new(super::mediatek::MediaTekBackend::new(sink))),
         BackendKind::V4l2Exynos => Some(Box::new(V4l2ExynosBackend::new(sink))),
         BackendKind::V4l2Qcom => Some(Box::new(V4l2QcomBackend::new(sink))),
         BackendKind::V4l2Rtc6226 => Some(Box::new(V4l2QcomBackend::new_rtc6226(sink))),

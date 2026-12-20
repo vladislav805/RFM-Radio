@@ -1,6 +1,7 @@
 package com.vlad805.fmradio.view;
 
 import android.content.Context;
+import com.vlad805.fmradio.helper.TunerDriverDetector;
 import android.content.res.ColorStateList;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
@@ -181,7 +182,8 @@ public final class AudioOutputBottomSheet {
         final OptionViews bluetooth = mOptions.get(AudioOutput.BLUETOOTH);
 
         if (bluetooth != null) {
-            final boolean visible = btDevice != null || mCurrent == AudioOutput.BLUETOOTH;
+            final boolean visible = TunerDriverDetector.getTunerDriver(mContext).supportsPcmCapture()
+                    && (btDevice != null || mCurrent == AudioOutput.BLUETOOTH);
             bluetooth.card.setVisibility(visible ? View.VISIBLE : View.GONE);
 
             if (btDevice != null) {

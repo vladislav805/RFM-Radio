@@ -6,6 +6,7 @@ import com.vlad805.fmradio.helper.TunerDriverDetector;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 public class AudioSelectionTest {
     @Test
@@ -57,5 +58,13 @@ public class AudioSelectionTest {
 
         assertEquals(TunerDriver.HCI_QCOM, resolved);
         assertEquals(AudioSelection.Path.QUALCOMM_ROUTED, selection.path());
+    }
+
+    @Test
+    public void mediaTekRequiresPatchEvenBeforeOreo() {
+        for (int api : new int[]{23, 26, 35}) {
+            assertNull(AudioSelection.resolve(TunerDriver.MEDIATEK, api).pcmFormat());
+            assertEquals(AudioSelection.Path.MEDIATEK_PATCH, AudioSelection.resolve(TunerDriver.MEDIATEK, api).path());
+        }
     }
 }

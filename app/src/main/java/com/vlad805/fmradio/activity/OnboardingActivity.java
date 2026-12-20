@@ -32,6 +32,7 @@ import com.vlad805.fmradio.R;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.Utils;
 import com.vlad805.fmradio.enums.TunerDriver;
+import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.service.FMNotificationManager;
 import com.vlad805.fmradio.service.audio.AudioSelection;
 import com.vlad805.fmradio.service.fm.implementation.NativeTunerController;
@@ -541,6 +542,8 @@ public class OnboardingActivity extends AppCompatActivity {
                 return getString(R.string.onboarding_backend_v4l2_rtc6226);
             }
 
+            case MEDIATEK:
+                return getString(R.string.onboarding_backend_mediatek);
             case HCI_QCOM: {
                 return getString(R.string.onboarding_backend_hci_qcom);
             }
@@ -612,6 +615,12 @@ public class OnboardingActivity extends AppCompatActivity {
             mPermNotificationsCard.setVisibility(View.GONE);
         }
 
+        final boolean capture = TunerDriverDetector.getTunerDriver(this).supportsPcmCapture();
+        findViewById(R.id.onboarding_perm_mic_card).setVisibility(capture ? View.VISIBLE : View.GONE);
+        mPermStorageCard.setVisibility(capture ? View.VISIBLE : View.GONE);
+        if (!capture) {
+            mDescription.setText(R.string.mediatek_playback);
+        }
         final List<String> missingRuntime = getMissingRuntimePermissions(storagePermission);
         final boolean missingNotifications = needsNotifications && !hasNotifications;
 
@@ -684,7 +693,7 @@ public class OnboardingActivity extends AppCompatActivity {
     }
 
     private boolean isMicRequiredForPlayback() {
-        return Build.VERSION.SDK_INT < AudioSelection.API_ROUTED_MIN;
+        return AudioSelection.resolve(TunerDriverDetector.getTunerDriver(this)).path() == AudioSelection.Path.PCM_LOOPBACK;
     }
 
     private boolean hasPermission(@NonNull final String permission) {
@@ -739,6 +748,9 @@ public class OnboardingActivity extends AppCompatActivity {
     @NonNull
     private List<String> getMissingRuntimePermissions(@NonNull final String storagePermission) {
         final List<String> missing = new ArrayList<>(2);
+        if (!TunerDriverDetector.getTunerDriver(this).supportsPcmCapture()) {
+            return missing;
+        }
 
         if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
             missing.add(Manifest.permission.RECORD_AUDIO);

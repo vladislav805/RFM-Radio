@@ -43,18 +43,20 @@ Release profile uses `opt-level = "z"`, `lto = true`, `codegen-units = 1`,
 | `src/backend/v4l2_base.rs` | `V4l2Handle` (atomic `fd_radio`, `set_ctrl`/`get_ctrl`) and 62.5 Hz ↔ kHz helpers |
 | `src/backend/v4l2_qcom/` | Qualcomm V4L2 (`QcomVariant::Iris`) and Richwave RTC6226 (`QcomVariant::Rtc6226`): `mod.rs`, `protocol.rs`, `state.rs` (`QcomCore`, `V4l2ScanState`), `tuner.rs`, `rds.rs`, `events.rs`, `bootstrap.rs`, `spectrum.rs`, `tests.rs` |
 | `src/backend/v4l2_exynos/` | Samsung Exynos S610 (`s610-radio`): `mod.rs`, `protocol.rs`, `state.rs` (`ExynosCore`, `VolumeState`), `tuner.rs`, `rds.rs` (`S610RdsDecoder` + RDS thread), `search.rs`, `spectrum.rs`, `tests.rs` |
+| `src/backend/mediatek/` | One worker owns the FD, session ABI negotiation, SOFT_MUTE_TUNE search and decoded RDS. See [MEDIATEK.md](MEDIATEK.md). |
 | `src/backend/hci_qcom/` | Qualcomm direct FM HCI (`libfm-hci.so`): `mod.rs`, `protocol.rs`, `state.rs` (`HciCore`, `HciState`), `tuner.rs`, `rds.rs`, `events.rs`, `ffi.rs`, `spectrum.rs`, `tests.rs` |
 | `tests/` | External integration tests (`core_and_protocol.rs`, `protocol_and_router.rs`, `rds_and_rt_plus.rs`) |
 
 ## `unsafe` Boundary
 
-All `unsafe` code is confined to five files:
+All `unsafe` code is confined to six files:
 
 1. `src/sys/v4l2.rs` — V4L2 syscalls (`open`, `close`, `ioctl`, `read`, `fcntl`, `poll`).
 2. `src/sys/signal.rs` — `sigaction`, `pthread_sigmask`, `pthread_self`, `pthread_equal`, `pthread_kill`, `_exit`.
 3. `src/sys/android.rs` — `__system_property_get`/`set`, `access`, `system`, `dlopen`/`dlsym`/`transmute` for `AudioSystem::setForceUse`.
 4. `src/backend/hci_qcom/ffi.rs` — `dlopen`/`dlsym` of `libfm-hci.so` (`fm_hci_init`, `fm_hci_transmit`, `fm_hci_close`), C `calloc`/`free` command packets, and two `extern "C"` trampolines (`process_event`, `fm_hci_close_done`) slicing raw HCI event packets into safe `&[u8]`.
 5. `src/protocol/stdio.rs` — `libc::poll` and `libc::read` on `STDIN_FILENO` in the single-threaded event loop (stdout writes use safe `io::stdout().lock().write_all`).
+6. `src/sys/mediatek_abi.rs` — typed private ioctl calls, native-width scalar stereo and aligned buffers.
 
 All parsers, state machines, and backend logic outside those files are 100% safe Rust.
 
@@ -72,24 +74,25 @@ All parsers, state machines, and backend logic outside those files are 100% safe
 ## Backends & Detection
 
 `main()` detects the backend kind once at startup. Passing `--probe` prints the
-protocol token (`v4l2_qcom`, `v4l2_rtc6226`, `v4l2_exynos`, `hci_qcom`, or
+protocol token (`v4l2_qcom`, `v4l2_rtc6226`, `v4l2_exynos`, `hci_qcom`, `mediatek`, or
 `none`) to stdout and exits immediately without entering the command loop. The
 first command that needs the backend lazily instantiates it via `ProcessHost`
 (`OnceLock`).
 
 Detection priority in `classify_backend_kind()`:
 
-1. Prefer `/sys/class/video4linux/radio0/device/driver` symlink when it contains `rtc6226` (Sony production builds may deny reading `radio0/name`); otherwise read `/sys/class/video4linux/radio0/name`.
+1. Prefer `/sys/class/video4linux/radio0/device/driver` symlink when it identifies a supported driver (Sony production builds may deny reading `radio0/name`); otherwise read `/sys/class/video4linux/radio0/name`.
 2. With `/dev/radio0` present:
    - name contains `rtc6226` → `BackendKind::V4l2Rtc6226` (`v4l2_rtc6226`)
    - name contains `iris` or `tavarua` → `BackendKind::V4l2Qcom` (`v4l2_qcom`)
    - name contains `s610` → `BackendKind::V4l2Exynos` (`v4l2_exynos`)
    - unrecognized/empty name falls through to `libfm-hci.so` probe
-3. When the sysfs name node is absent while `/dev/radio0` exists → `BackendKind::V4l2Qcom` (legacy fallback).
-4. `libfm-hci.so` exists in `/system_ext/lib{64,}`, `/vendor/lib{64,}`, `/system/vendor/lib{64,}`, `/odm/lib{64,}`, or `/system/lib{64,}` → `BackendKind::HciQcom` (`hci_qcom`).
-5. Otherwise → `BackendKind::None` (`none`, commands return `ERR_UNSUPPORTED`).
+3. A character `/dev/fm` plus MediaTek platform, module or chip evidence selects experimental `MediaTek` (5, `mediatek`).
+4. When the sysfs name node is absent while `/dev/radio0` exists → `BackendKind::V4l2Qcom` (legacy fallback).
+5. `libfm-hci.so` exists in `/system_ext/lib{64,}`, `/vendor/lib{64,}`, `/system/vendor/lib{64,}`, `/odm/lib{64,}`, or `/system/lib{64,}` → `BackendKind::HciQcom` (`hci_qcom`).
+6. Otherwise → `BackendKind::None` (`none`, commands return `ERR_UNSUPPORTED`).
 
-Regions: `eu`/`us` 87500–108000 kHz, `jp` 76000–95000 (76000–90000 on Exynos S610),
+Regions: `eu`/`us` 87500–108000 kHz, `jp` 76000–95000 (76000–90000 on Exynos S610 and MediaTek),
 `jp_wide` 76000–108000. Standard V4L2 frequency units are 62.5 Hz (`16000` per MHz);
 Exynos S610 uses `kHz * 16000`; the JSON protocol always carries kHz.
 
@@ -101,7 +104,7 @@ Transport:
 - `stderr`: diagnostics (`{prefix}/{scope:<7}: {msg}` via `Logger`) → Android logcat tag `fmbin`.
 
 Ready handshake:
-`{"type":"ready","pid":N,"backend":"v4l2_qcom"|"v4l2_rtc6226"|"v4l2_exynos"|"hci_qcom"|"none"}`
+`{"type":"ready","pid":N,"backend":"v4l2_qcom"|"v4l2_rtc6226"|"v4l2_exynos"|"hci_qcom"|"mediatek"|"none"}`
 
 Responses:
 `{"type":"response","id":N,"ok":true,"data":"ok"}` (or error string).

@@ -15,7 +15,7 @@ Debug application id: `com.vlad805.fmradio.dev`.
 | `recordings/` | `RecordingsRepository`, `RecordingItem`, `DirectoryListing`, `RecordingsAdapter`, `RecordingPlayerController`, `RecordingPlaybackService`, `RecordingAudioPlayer`, `OggOpusDecoder` (JNI), `RecordingTunerBinder`, `trim/` (`WavTrimmer`, `Mp3Trimmer`, `OpusTrimmer`, `RecordingTrimmer`), `export/` (`RecordingVideoExporter`, `EglSurfaceRenderer`) |
 | `controller/` | `RadioServiceController` (local binder contract), `RadioClient` (`ServiceConnection` wrapper + command queue), `StateListener`, `EventListener`, `StationScanCoordinator` (band scan dialogs & persistence), `FavoriteController` (in-process singleton), `FavoritesStore`, `FavoritesDatabase` (SQLite), `RadioState` (pure reducers + `SET_*` masks), `TunerStatus` |
 | `service/` | `FMService` — the orchestrator (`LocalBinder` + external `ACTION_*` entry points); `FMNotificationManager` — notification channels and playback/recording presentation |
-| `service/audio/` | `AudioOutput`, `AudioSelection`, `AudioLifecycle`, `RoutedAudioPolicy`, `QualcommRoutedAudio`, `SamsungS610Audio`, `AudioService` (abstract), `RoutingAudioService` (API ≥ 26), `LightAudioService` |
+| `service/audio/` | `AudioOutput`, `AudioSelection`, `AudioLifecycle`, `RoutedAudioPolicy`, `QualcommRoutedAudio`, `SamsungS610Audio`, `AudioService` (abstract), `RoutingAudioService` (API ≥ 26), `LightAudioService`, `MediaTekAudioService`, `MediaTekPatch` |
 | `service/fm/` | Contract: `FMEventCallback` (typed), `RadioStatePatch`, `RecordError` |
 | `service/fm/communication/` | `NativeProcessSession`, `NativeEventParser`, `Request` |
 | `service/fm/implementation/` | `NativeTunerController`, `TunerCommandFormat` |
@@ -68,10 +68,10 @@ Key flows:
   when sysfs is absent/SELinux-unreadable) alongside system/vendor paths for
   `libfm-hci.so` (`HCI_QCOM`, also migrating legacy `"HAL_HELIUM"` preference
   values); supported drivers map to `new NativeTunerController(context, kind)`.
+- Experimental `MEDIATEK` uses the persisted root probe when /dev/fm is inaccessible. Confirmed V4L2 drivers win. `MEDIATEK_PATCH` on every API uses a serialized su app_process helper from the installed APK. Release only its own AudioPatch on EOF. No PCM capture, recording, Bluetooth or spectrum. See [device notes](../fmbin-rs/MEDIATEK.md).
 - Audio selection: resolved once per session on `LAUNCHED` via
   `AudioSelection.resolve(resolvedDriver, SDK_INT)` and coordinated by
-  `AudioLifecycle` (`HCI_QCOM` starts audio before `ENABLE` and stops before
-  `DISABLE`; `V4L2_QCOM` starts on `ENABLED` and stops on `DISABLED`/teardown;
+  `AudioLifecycle` (audio starts on `ENABLED` and stops on teardown;
   `NONE` creates no hardware audio). Pre-roll preference and current RDS
   snapshot are applied at attachment.
 - `setAudioOutput(AudioOutput)` switches `AudioOutput` (`HEADPHONES` /

@@ -1,6 +1,7 @@
 package com.vlad805.fmradio.service.audio;
 
 import android.content.Context;
+import com.vlad805.fmradio.service.recording.IAudioRecordable;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -19,7 +20,7 @@ import com.vlad805.fmradio.service.recording.PcmFormat;
 /**
  * vlad805 (c) 2019
  */
-public class LightAudioService extends AudioService {
+public class LightAudioService extends AudioService implements IAudioRecordable {
 	private Thread mThread;
 
 	private AudioTrack mAudioTrack;

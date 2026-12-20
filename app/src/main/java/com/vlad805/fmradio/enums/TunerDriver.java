@@ -5,6 +5,7 @@ public enum TunerDriver {
     V4L2_RTC6226(true, false, false, false, true, true, false, 95000),
     V4L2_EXYNOS(false, false, false, false, false, false, true, 90000),
     HCI_QCOM(true, true, true, true, true, true, true, 95000),
+    MEDIATEK(false, false, false, false, true, false, false, 90000),
     NONE(false, false, false, false, false, false, false, 95000);
 
     private final boolean mSupportsSoftMute;
@@ -44,6 +45,10 @@ public enum TunerDriver {
      */
     public boolean hasKnownCapabilities() {
         return this != NONE;
+    }
+
+    public boolean supportsPcmCapture() {
+        return this != MEDIATEK;
     }
 
     public boolean supportsSoftMute() {

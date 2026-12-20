@@ -16,7 +16,7 @@ rooted Android devices for RFM-Radio.
 
 ## Supported Backends
 
-A single binary auto-detects and supports four hardware backends at runtime
+A single binary auto-detects and supports five hardware backends at runtime
 (pass `--probe` to print the detected backend token and exit):
 
 | Token | Hardware | Transport |
@@ -25,6 +25,7 @@ A single binary auto-detects and supports four hardware backends at runtime
 | `v4l2_rtc6226` | Richwave RTC6226 (e.g. Sony Xperia 5 IV) | `/dev/radio0` V4L2 ioctls + FIFO `read()` fallback |
 | `v4l2_exynos` | Samsung Exynos S610 (`s610-radio`) | `/dev/radio0` V4L2 ioctls + raw 3-byte RDS decoder |
 | `hci_qcom` | Qualcomm Cherokee / Helium (`libfm-hci.so`) | Direct `dlopen("libfm-hci.so")` FM HCI transport |
+| `mediatek` | [Experimental MediaTek receiver](MEDIATEK.md) | `/dev/fm` private ioctls and decoded RDS |
 
 ## Directory Structure
 
@@ -40,7 +41,7 @@ fmbin-rs/
 │   ├── radio/               # startup config, regions, scan collector, RMSSI, deadline
 │   ├── rds/                 # EBU Latin -> UTF-8, shared group decoder (CT/PTYN/TA/MS), RDS parsers, RT+ slicer
 │   ├── sys/                 # Mirrored V4L2 ABI, safe V4l2Device wrapper, signals, Android props/audio
-│   └── backend/             # Backend trait, factory, qcom_controls, v4l2_base, v4l2_qcom, v4l2_exynos, hci_qcom
+│   └── backend/             # Backend trait, factory, qcom_controls, v4l2_base, v4l2_qcom, v4l2_exynos, hci_qcom, mediatek
 └── tests/                   # Host integration tests (protocol, router, RDS/RT+, subprocess)
 ```
 

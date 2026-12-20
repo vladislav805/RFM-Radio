@@ -275,6 +275,10 @@ public final class SignalInspectorController {
         );
 
         final TunerDriver driver = TunerDriverDetector.getTunerDriver(mContext);
+        if (driver == TunerDriver.MEDIATEK) {
+            mSelectedTab = TAB_SIGNAL;
+            tabGroup.setVisibility(View.GONE);
+        }
         final boolean highlightStereo = !driver.hasKnownCapabilities() || driver.supportsStereoDetection();
 
         sinrDot.setBackgroundTintList(ColorStateList.valueOf(primaryColor));
@@ -547,7 +551,9 @@ public final class SignalInspectorController {
 
             if (showRssiCard) {
                 if (rmssi != RadioState.RMSSI_UNKNOWN) {
-                    rssiValue.setText(mContext.getString(R.string.signal_inspector_unit_dbm, rmssi));
+                    rssiValue.setText(driver == TunerDriver.MEDIATEK
+                            ? String.valueOf(rmssi)
+                            : mContext.getString(R.string.signal_inspector_unit_dbm, rmssi));
                 } else {
                     rssiValue.setText(R.string.rds_placeholder);
                 }

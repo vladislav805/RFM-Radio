@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.content.pm.PackageManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import com.vlad805.fmradio.service.recording.IAudioRecordable;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.media.AudioFormat;
@@ -33,7 +34,7 @@ import java.io.IOException;
  * FM2/Helium devices route FM audio directly inside audio HAL.
  * No AudioRecord bridge is needed here.
  */
-public class RoutingAudioService extends AudioService {
+public class RoutingAudioService extends AudioService implements IAudioRecordable {
 	// Values from @hide Android API
 	private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
 	private static final String EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";

@@ -58,6 +58,9 @@ final class TunerCommandFormat {
             return true;
         }
         switch (key) {
+            case Storage.Key.TUNER_SIGNAL_THRESHOLD:
+            case Storage.Key.TUNER_POWER_MODE:
+                return driver != TunerDriver.MEDIATEK;
             case Storage.Key.TUNER_SOFT_MUTE:
                 return driver.supportsSoftMute();
             case Storage.Key.TUNER_NOTCH_FILTER:

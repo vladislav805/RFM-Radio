@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
+import com.vlad805.fmradio.helper.TunerDriverDetector;
 import android.content.Intent;
 import android.os.Build;
 import android.widget.Toast;
@@ -32,7 +33,7 @@ public final class FMNotificationManager {
     private final Context mContext;
     private final NotificationManagerCompat mNotificationManager;
     private NotificationCompat.Builder mPlaybackBuilder;
-    private Boolean mLastRecordingActive;
+    private Boolean mLastHideRecord;
 
     public FMNotificationManager(final Context context) {
         mContext = context;
@@ -94,9 +95,10 @@ public final class FMNotificationManager {
             final boolean showRds,
             final boolean recordingActive
     ) {
-        if (mPlaybackBuilder == null || mLastRecordingActive == null || mLastRecordingActive != recordingActive) {
-            mPlaybackBuilder = createPlaybackBuilder(recordingActive);
-            mLastRecordingActive = recordingActive;
+        final boolean hideRecord = recordingActive || !TunerDriverDetector.getTunerDriver(mContext).supportsPcmCapture();
+        if (mPlaybackBuilder == null || mLastHideRecord == null || mLastHideRecord != hideRecord) {
+            mPlaybackBuilder = createPlaybackBuilder(hideRecord);
+            mLastHideRecord = hideRecord;
         }
 
         final String frequencyLabel = mContext.getString(R.string.notification_mhz, frequencyKhz / 1000d);
@@ -143,7 +145,7 @@ public final class FMNotificationManager {
     }
 
     @SuppressWarnings("deprecation")
-    private NotificationCompat.Builder createPlaybackBuilder(final boolean recordingActive) {
+    private NotificationCompat.Builder createPlaybackBuilder(final boolean hideRecord) {
         final Intent mainIntent = new Intent(mContext, MainActivity.class)
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER);
@@ -207,10 +209,10 @@ public final class FMNotificationManager {
                 .addAction(R.drawable.ic_go_down, mContext.getString(R.string.seek_down), pendingSeekDown) // #0
                 .addAction(R.drawable.ic_stop, mContext.getString(R.string.toggle_play_pause), pendingStop); // #1
 
-        if (!recordingActive) {
+        if (!hideRecord) {
             builder.addAction(R.drawable.ic_record_off, mContext.getString(R.string.menu_record), pendingRec); // #2
         }
-        ms.setShowActionsInCompactView(compactActionIndices(recordingActive));
+        ms.setShowActionsInCompactView(compactActionIndices(hideRecord));
 
         builder.addAction(R.drawable.ic_go_up, mContext.getString(R.string.seek_up), pendingSeekUp) // #3 or #2
                 .setStyle(ms);

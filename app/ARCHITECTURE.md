@@ -53,7 +53,7 @@ live in `Storage.java`.
 | `preferences/` | 4 | `BandUtils`, `DescriptionPreference`, `RecordingPathInfoPreference`, `DiagnosticLogPreviewPreference` |
 | `receivers/` | 1 | `CallReceiver` |
 | `service/` | 2 | `FMService`, `FMNotificationManager` |
-| `service/audio/` | 12 | `AudioOutput`, `AudioOutputDevices`, `AudioRouteController`, `BluetoothPcmBridge`, `AudioSelection`, `AudioLifecycle`, `RoutedAudioPolicy`, `QualcommRoutedAudio`, `SamsungS610Audio`, `AudioService`, `RoutingAudioService`, `LightAudioService` |
+| `service/audio/` | 14 | `MediaTekAudioService`, `MediaTekPatch`, `AudioOutput`, `AudioOutputDevices`, `AudioRouteController`, `BluetoothPcmBridge`, `AudioSelection`, `AudioLifecycle`, `RoutedAudioPolicy`, `QualcommRoutedAudio`, `SamsungS610Audio`, `AudioService`, `RoutingAudioService`, `LightAudioService` |
 | `service/fm/` | 3 | `FMEventCallback`, `RadioStatePatch`, `RecordError` |
 | `service/fm/communication/` | 3 | `NativeProcessSession`, `NativeEventParser`, `Request` |
 | `service/fm/implementation/` | 2 | `NativeTunerController`, `TunerCommandFormat` |
@@ -133,14 +133,15 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `NOTIFICATION_SHOW_RDS`, and forwards tuner preference changes
   (`NativeTunerController.isTunerPreferenceKey`) to `setupTunerByPreferences` only when
   `mState.getStatus() == TunerStatus.ENABLED`.
-- Backend resolution: `TunerDriverDetector.getTunerDriver()` gates launching
+- Backend resolution: `TunerDriverDetector.getTunerDriver(context)` uses the persisted root result first and gates launching
   `fmbin` (`/sys/class/video4linux/radio0/name` allowlist `iris`/`tavarua` or
   `/dev/radio0` fallback → `V4L2_QCOM`; `s610` → `V4L2_EXYNOS`;
+  confirmed V4L2 precedes `/dev/fm` with MTK evidence → `MEDIATEK`, which precedes the unnamed V4L2 fallback and
   `libfm-hci.so` → `HCI_QCOM` (with legacy `"HAL_HELIUM"` alias); else `NONE`). On ready handshake,
   `TunerDriverDetector.resolveNativeBackend()` overrides the guess when a
   recognized backend is reported; explicit `"none"` fails launch without
   creating hardware audio.
-- Audio selection (`AudioSelection` + `AudioLifecycle`): API ≥ 26 →
+- Audio selection (`AudioSelection` + `AudioLifecycle`): MediaTek always selects `MEDIATEK_PATCH`. Other receivers on API ≥ 26 →
   `QUALCOMM_ROUTED` / `SAMSUNG_ROUTED` (`RoutingAudioService`), API 23–25 →
   `PCM_LOOPBACK` (`LightAudioService`), `NONE` → no hardware audio.
 - `getPreferredRecorder()`: `recording_format` + bitrate + `recording_channels` →
@@ -202,7 +203,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `MAX_IMPORT_BYTES`, name sanitizing, `_N` uniquification),
   `exportList`/`exportAllLists` (ZIP), `migrateLegacyFavorites()` from
   `/sdcard/RFM/favorites`.
-- `enums/TunerDriver.java` — `V4L2_QCOM` / `V4L2_RTC6226` / `V4L2_EXYNOS` / `HCI_QCOM` / `NONE`,
+- `enums/TunerDriver.java` — `V4L2_QCOM` / `V4L2_RTC6226` / `V4L2_EXYNOS` / `HCI_QCOM` / `MEDIATEK` / `NONE`,
   carrying backend capability flags (`hasKnownCapabilities`, `supportsSoftMute`,
   `supportsNotchFilter`, `supportsAntenna`, `supportsAutoAf`,
   `supportsJapanWide`, `supportsStereoDetection`, `supportsClockTime`, `getJapanStandardUpperKhz`).
@@ -308,23 +309,26 @@ An omitted key preserves the current value. `RadioState.hasTrafficProgramme()`
 defaults to false and returns to false on idle. The tuner card shows TP beside
 the PS label while the flag is true.
 
-For Qualcomm V4L2, `NativeTunerController.jump()` takes the displayed frequency
+For Qualcomm V4L2 and MediaTek, `NativeTunerController.jump()` takes the displayed frequency
 from the tune event's `state` patch. The numeric command reply acknowledges the
 target and can arrive after the event. `HCI_QCOM` and Exynos also apply the frequency
 returned by `jump`.
 
 `Request.java` — command object: `command` + `timeout` (default 1000 ms),
 fluent `onResponse`/`onError`, `fire`/`fireError`. Per-command timeouts
-used by `NativeTunerController`: `init` 10000, `enable`/`disable` 5000,
+used by `NativeTunerController` (MediaTek overrides enable and set_region to 10000 ms): `init` 10000, `enable`/`disable` 5000,
 `seekhw` 4000, `jump` 1500, `searchhw` 60000, `slimbus` 2000 ms.
 
 ## service/audio/
+
+- `MediaTekAudioService` starts only on ENABLED. It requests music focus, stops on loss and uses AudioRouteController for wired/speaker changes. One executor serializes helper replacement. `MediaTekPatch` runs from the installed APK via privileged app_process, creates an FM_TUNER AudioPatch and releases that handle on stdin EOF. No global route mutation. Patch errors stop playback separately from tuner failures. The helper requires device validation.
+- Only LightAudioService and RoutingAudioService implement IAudioRecordable. The experimental MediaTek path has no PCM format. Recording, pre-roll and Bluetooth capture are unavailable. Diagnostic metadata includes the selected audio path.
 
 - `AudioOutput.java` — output device enum (`HEADPHONES`, `SPEAKER`).
 - `AudioService.java` (abstract) — `AudioManager`, `mSampleRate` 44100,
   `mBufferSize` 16384, `mAudioSource` 1998 (the unofficial FM source);
   `getAudioRecorder()` (stereo PCM16, `STATE_INITIALIZED` check);
-  `requestForFocus(boolean)` — the only AudioFocus point
+  `requestForFocus(boolean)` — the PCM and routed AudioFocus point
   (`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, `STREAM_MUSIC`); `getOutput()` /
   `setOutput(AudioOutput)` and `setPreRollEnabled` hooks.
 - `RoutedAudioPolicy.java` — output-routing contract for `RoutingAudioService`:

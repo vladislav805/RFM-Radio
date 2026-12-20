@@ -317,11 +317,12 @@ public final class NativeTunerController {
                 notifyError("Error while jumping");
                 return;
             }
-            // Qualcomm V4L2 and RTC6226 publish the actual frequency in their TUNE_SUCC state patch.
+            // V4L2 Qualcomm, RTC6226 and MediaTek publish the frequency in a state patch.
             if (
                     result > 0 &&
                     mDriverKind != TunerDriver.V4L2_QCOM &&
-                    mDriverKind != TunerDriver.V4L2_RTC6226
+                    mDriverKind != TunerDriver.V4L2_RTC6226 &&
+                    mDriverKind != TunerDriver.MEDIATEK
             ) {
                 notifyFrequencyChanged(result);
             }
@@ -365,7 +366,9 @@ public final class NativeTunerController {
     }
 
     public void setPowerMode(final String mode) {
-        sendCommand(new Request("power_mode " + mode));
+        if (TunerCommandFormat.shouldApplyPreference(mDriverKind, Storage.Key.TUNER_POWER_MODE)) {
+            sendCommand(new Request("power_mode " + mode));
+        }
     }
 
     public void setExtendedSignalInfo(final boolean enabled) {
@@ -383,10 +386,16 @@ public final class NativeTunerController {
 
         switch (key) {
             case Storage.Key.TUNER_REGION:
-                sendCommand(new Request("set_region " + TunerCommandFormat.regionName(Utils.parseInt(value))));
+                sendCommand(new Request("set_region " + TunerCommandFormat.regionName(Utils.parseInt(value)),
+                        mDriverKind == TunerDriver.MEDIATEK ? 10000 : 1000));
                 break;
             case Storage.Key.TUNER_SPACING:
-                sendCommand(new Request("set_spacing " + TunerCommandFormat.spacingKhz(Utils.parseInt(value))));
+                sendCommand(new Request("set_spacing " + TunerCommandFormat.spacingKhz(Utils.parseInt(value)))
+                        .onResponse(data -> {
+                            if ("ERR_MTK_SPACING".equals(data)) {
+                                notifyError(data);
+                            }
+                        }));
                 break;
             case Storage.Key.TUNER_STEREO:
                 sendCommand(new Request("set_stereo " + value));
@@ -586,7 +595,7 @@ public final class NativeTunerController {
                 antenna,
                 autoAf
         );
-        sendCommand(new Request(command, 5000).onResponse(result -> {
+        sendCommand(new Request(command, mDriverKind == TunerDriver.MEDIATEK ? 10000 : 5000).onResponse(result -> {
             if (!isOkResponse(result)) {
                 callback.onError(new Error("Failed to enable tuner: " + result));
                 return;

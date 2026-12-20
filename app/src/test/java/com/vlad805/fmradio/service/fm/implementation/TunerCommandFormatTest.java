@@ -84,4 +84,21 @@ public class TunerCommandFormatTest {
         assertEquals("weak", TunerCommandFormat.signalThresholdName("1"));
         assertEquals("weak", TunerCommandFormat.signalThresholdName("unknown"));
     }
+
+    @Test
+    public void mediaTekDoesNotRequestUnverifiedHardwareControls() {
+        final TunerDriver driver = TunerDriver.MEDIATEK;
+        for (String key : new String[]{Storage.Key.TUNER_SIGNAL_THRESHOLD, Storage.Key.TUNER_POWER_MODE,
+                Storage.Key.TUNER_ANTENNA, Storage.Key.TUNER_NOTCH_FILTER, Storage.Key.TUNER_SOFT_MUTE,
+                Storage.Key.RDS_AUTO_AF}) {
+            assertFalse(key, TunerCommandFormat.shouldApplyPreference(driver, key));
+        }
+        assertTrue(TunerCommandFormat.shouldApplyPreference(driver, Storage.Key.TUNER_STEREO));
+        assertFalse(driver.supportsPcmCapture());
+        assertFalse(driver.supportsStereoDetection());
+        assertTrue(driver.supportsJapanWide());
+        assertEquals(90000, driver.getJapanStandardUpperKhz());
+        assertEquals("enable freq=98500 region=eu spacing=100 stereo=1 soft_mute=1 antenna=0 af=0",
+                TunerCommandFormat.enable(driver, 98500, 1, 2, true, false, 1, true));
+    }
 }
