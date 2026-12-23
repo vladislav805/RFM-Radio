@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="950" height="535" viewBox="0 0 950 535" role="img"><title>Measured Side to Mid ratio by frequency and mode</title><rect width="950" height="535" fill="#ffffff"/>
+<text x="24" y="38" fill="#183149" font-weight="700" font-size="24" font-family="sans-serif">Side / Mid in dB</text>
+<text x="350" y="38" fill="#255cb2" font-weight="700" font-size="19" font-family="sans-serif">A  automatic</text>
+<text x="550" y="38" fill="#b14213" font-weight="700" font-size="19" font-family="sans-serif">B  signal blend off</text>
+<path d="M275 82 V490" stroke="#d6e0e8"/>
+<text x="265" y="74" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">-50</text>
+<path d="M395 82 V490" stroke="#d6e0e8"/>
+<text x="385" y="74" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">-40</text>
+<path d="M515 82 V490" stroke="#d6e0e8"/>
+<text x="505" y="74" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">-30</text>
+<path d="M635 82 V490" stroke="#d6e0e8"/>
+<text x="625" y="74" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">-20</text>
+<path d="M755 82 V490" stroke="#d6e0e8"/>
+<text x="745" y="74" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">-10</text>
+<path d="M875 82 V490" stroke="#d6e0e8"/>
+<text x="865" y="74" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">0</text>
+<text x="25" y="111" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">90.6 center</text>
+<path d="M768.3552621391298 105 H791.9844460711325" stroke="#a9bacc" stroke-width="4"/><circle cx="768.3552621391298" cy="105" r="6" fill="#255cb2"/><rect x="786.9844460711325" y="100" width="10" height="10" fill="#b14213"/>
+<text x="717.3552621391298" y="110" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-8.9</text>
+<text x="803.9844460711325" y="110" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-6.9</text>
+<text x="25" y="152" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">103.4 center</text>
+<path d="M752.8684004912421 146 H760.7024780370136" stroke="#a9bacc" stroke-width="4"/><circle cx="752.8684004912421" cy="146" r="6" fill="#255cb2"/><rect x="755.7024780370136" y="141" width="10" height="10" fill="#b14213"/>
+<text x="701.8684004912421" y="151" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-10.2</text>
+<text x="772.7024780370136" y="151" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-9.5</text>
+<text x="25" y="193" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">88.9 weaker</text>
+<path d="M647.5965621232931 187 H785.0603596764356" stroke="#a9bacc" stroke-width="4"/><circle cx="647.5965621232931" cy="187" r="6" fill="#255cb2"/><rect x="780.0603596764356" y="182" width="10" height="10" fill="#b14213"/>
+<text x="596.5965621232931" y="192" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-19.0</text>
+<text x="797.0603596764356" y="192" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-7.5</text>
+<text x="25" y="234" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">92.4 weak</text>
+<path d="M397.4374618804519 228 H780.9122574684118" stroke="#a9bacc" stroke-width="4"/><circle cx="397.4374618804519" cy="228" r="6" fill="#255cb2"/><rect x="775.9122574684118" y="223" width="10" height="10" fill="#b14213"/>
+<text x="346.4374618804519" y="233" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-39.8</text>
+<text x="792.9122574684118" y="233" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-7.8</text>
+<text x="25" y="275" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">92.0 effectively mono</text>
+<path d="M279 269 H339.28233977317893" stroke="#a9bacc" stroke-width="4"/><circle cx="279" cy="269" r="6" fill="#255cb2"/><rect x="334.28233977317893" y="264" width="10" height="10" fill="#b14213"/>
+<text x="228" y="274" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">zero</text>
+<text x="351.28233977317893" y="274" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-44.6</text>
+<text x="25" y="316" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">90.5 detuned</text>
+<path d="M393.91928865877054 310 H767.5718953862571" stroke="#a9bacc" stroke-width="4"/><circle cx="393.91928865877054" cy="310" r="6" fill="#255cb2"/><rect x="762.5718953862571" y="305" width="10" height="10" fill="#b14213"/>
+<text x="342.91928865877054" y="315" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-40.1</text>
+<text x="779.5718953862571" y="315" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-9.0</text>
+<text x="25" y="357" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">90.7 detuned</text>
+<path d="M425.79164069264897 351 H749.7767699654528" stroke="#a9bacc" stroke-width="4"/><circle cx="425.79164069264897" cy="351" r="6" fill="#255cb2"/><rect x="744.7767699654528" y="346" width="10" height="10" fill="#b14213"/>
+<text x="374.79164069264897" y="356" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-37.4</text>
+<text x="761.7767699654528" y="356" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-10.4</text>
+<text x="25" y="398" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">103.3 detuned</text>
+<path d="M427.6629593609747 392 H758.3799770362285" stroke="#a9bacc" stroke-width="4"/><circle cx="427.6629593609747" cy="392" r="6" fill="#255cb2"/><rect x="753.3799770362285" y="387" width="10" height="10" fill="#b14213"/>
+<text x="376.6629593609747" y="397" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-37.3</text>
+<text x="770.3799770362285" y="397" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-9.7</text>
+<text x="25" y="439" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">103.5 detuned</text>
+<path d="M465.16236500110807 433 H725.163817274082" stroke="#a9bacc" stroke-width="4"/><circle cx="465.16236500110807" cy="433" r="6" fill="#255cb2"/><rect x="720.163817274082" y="428" width="10" height="10" fill="#b14213"/>
+<text x="414.16236500110807" y="438" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-34.2</text>
+<text x="737.163817274082" y="438" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-12.5</text>
+<text x="25" y="480" fill="#183149" font-weight="400" font-size="17" font-family="sans-serif">103.5 no polling</text>
+<path d="M456.81703644981883 474 H755.845201770057" stroke="#a9bacc" stroke-width="4"/><circle cx="456.81703644981883" cy="474" r="6" fill="#255cb2"/><rect x="750.845201770057" y="469" width="10" height="10" fill="#b14213"/>
+<text x="405.81703644981883" y="479" fill="#255cb2" font-weight="400" font-size="16" font-family="sans-serif">-34.8</text>
+<text x="767.845201770057" y="479" fill="#b14213" font-weight="400" font-size="16" font-family="sans-serif">-9.9</text>
+<text x="25" y="516" fill="#183149" font-weight="400" font-size="16" font-family="sans-serif">Frequencies in MHz. Zero denotes identical channels. Width includes noise and programme content.</text>
+</svg>

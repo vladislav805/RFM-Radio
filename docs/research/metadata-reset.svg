@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="326" viewBox="0 0 1000 326" role="img" aria-labelledby="title desc" font-family="DejaVu Sans,sans-serif">
+<title id="title">Same-frequency tune and native RDS metadata reset</title>
+<desc id="desc">The helper publishes METR and then METRO. At 2729 milliseconds, a second tune notification for 102.4 MHz accompanies an explicit native metadata clear. RDS sync is reported again at 2952 milliseconds.</desc>
+<rect width="1000" height="326" fill="#fff"/>
+<g fill="#182f47">
+<text x="30" y="37" font-size="23" font-weight="bold">102.4 MHz · same frequency, new tune notification</text>
+<text x="30" y="66" font-size="16">Poco X3 Pro · automatic injection · AF off · elapsed time at the HCI callback</text>
+<path d="M66 159 H938" stroke="#51677d" stroke-width="2"/>
+<path d="M66 159 V118 M374 159 V118 M559 159 V118 M132 159 V198 M924 159 V198" fill="none" stroke="#04746c" stroke-width="2"/>
+<path d="M859 159 V118" stroke="#b53f1e" stroke-width="2"/>
+<g fill="#04746c">
+<circle cx="66" cy="159" r="6"/><circle cx="132" cy="159" r="6"/><circle cx="374" cy="159" r="6"/><circle cx="559" cy="159" r="6"/><circle cx="924" cy="159" r="6"/>
+</g>
+<circle cx="859" cy="159" r="7" fill="#b53f1e"/>
+<g font-size="16" text-anchor="middle">
+<text x="66" y="109">Tune 00</text><text x="374" y="109">METR · PI 7895</text><text x="559" y="109">METRO</text>
+<text x="859" y="109" fill="#a6371b" font-weight="bold">Tune 04 · clear</text>
+<text x="132" y="219">RDS sync</text><text x="924" y="219">RDS sync</text>
+<g fill="#52667c" font-size="14">
+<text x="66" y="181">0 ms</text><text x="132" y="143">227 ms</text><text x="374" y="181">1061 ms</text>
+<text x="559" y="181">1697 ms</text><text x="859" y="181">2729 ms</text><text x="924" y="143">2952 ms</text>
+</g></g>
+<rect x="30" y="244" width="940" height="60" rx="8" fill="#fff1e9"/>
+<text x="48" y="269" font-size="16" font-weight="bold" fill="#963515">Native output cleared PS, PI, PTY and music/speech.</text>
+<text x="48" y="291" font-size="15">The later sync event alone cannot establish label recovery or what appeared on screen.</text>
+</g></svg>

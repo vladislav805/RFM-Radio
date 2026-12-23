@@ -30,6 +30,11 @@ Real FM hardware radio app for rooted Android devices (Qualcomm Snapdragon and S
 </tr>
 </table>
 
+## Engineering documentation
+
+The [hardware engineering guide](docs/README.md) explains backend selection,
+FM reception, audio routing and vendor-specific controls.
+
 ## Tested devices
 
 Compatibility depends on the FM hardware, kernel driver, and vendor components in the ROM. Live testing has been performed on:

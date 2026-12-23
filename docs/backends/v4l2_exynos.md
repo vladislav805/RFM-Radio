@@ -1,0 +1,26 @@
+# v4l2_exynos · Samsung S610
+
+[Backend guide](README.md) · [Frequency exceptions](../fm/spur-mitigation.md) · [Signal interpretation](../fm/signal-metrics.md)
+
+## Tuning and state
+
+**Source, RFM.** In [protocol.rs](../../fmbin-rs/src/backend/v4l2_exynos/protocol.rs), multiply kHz by **16000** for the frequency ioctl. 104000 kHz becomes 1664000000. Do not share the Qualcomm conversion. Hardware mute polarity is inverted, 0 mutes and 1 releases. The volume step (0–15) is upstream of recording and must remain fixed in comparisons.
+
+The [enable path](../../fmbin-rs/src/backend/v4l2_exynos/mod.rs) stops prior search and RDS workers, opens the device, mutes, sets RSSI and two IF thresholds, requests the blend coefficient then blend mode, configures band and spacing, sets tuner audio mode and desired volume, resets metadata, requests raw RDS, tunes, drains stale data and unmutes. It starts the RDS worker and publishes requested stereo. The initial blend writes do not gate startup on success. A working receiver alone cannot verify them.
+
+Use `S610_CID_RDS_ON = 1` for raw three-byte blocks. Value 5 selects kernel parsing. Poll before a potentially blocking FIFO read and preserve generation checks across retunes. `G_TUNER` reports configured audio mode here. A stereo indication derived from it cannot establish a live pilot. Soft mute control in RFM is a no-op on this backend. The studied driver [initializes soft mute true](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/fm_low.c#L2409-L2414) and [comments out its update](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/fm_low.c#L840-L850).
+
+## Why 2394 and 3172 both appear
+
+The following sources describe specific revisions. Neither number is a measured separation in dB.
+
+| Layer | Evidence |
+|---|---|
+| Kernel default | [fm_low.c](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/fm_low.c#L2382-L2414) has `blend_coeffs_soft = 0x095A` (2394), `blend_coeffs_switch = 0x7D8C` and `blend_coeffs_dis = 0x00FF`. Switched mode starts false. The [driver](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/radio-s610.c#L605-L619) can repopulate zero coefficients. |
+| Application | RFM's [initial C++ S610 support](https://github.com/vladislav805/RFM-Radio/commit/066a9174df031841d2fb6cc6828b8332388c3d31) introduced 3172 (`0x0C64`). The [Rust port](https://github.com/vladislav805/RFM-Radio/commit/07d4efde087c186f59fed09a1b43d757999d3582) kept it. Reproduce the trace with `git log -S3172 --all-match -- fmbin-rs native`. The Rust comment calls this a stock default. An independent stock-app capture establishing its origin is missing. |
+| Binding | RFM sends `S610_CID_USER_BASE + 4` (`0x00981974`), then base + 3 with value zero. The [kernel coefficient control](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/radio-s610.c#L137-L156) accepts 0–65535 and the [setter](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/radio-s610.c#L1286-L1303) stores a u16 and calls `fm_set_blend_mute`. The [mode handler](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/fm_low.c#L862-L867) has its assignment to `use_switched_blend` commented out. A successful mode call can simply reapply the current selection. |
+| Demodulator | [Coefficient selection](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/fm_low.c#L484-L511) chooses disabled for forced mono, switched if selected, otherwise soft. It writes the selected word to `0xFFF2CC`. A build may also check `force_mono_interf`. Soft mute has a separate coefficient. |
+
+The [reference control at base + 15](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/radio-s610.c#L1363-L1371) changes `rssi_ref_enable`. The [tune branch](https://github.com/UtsavBalar1231/kernel_samsung_universal9611/blob/6e2e86572d2f11786dafec7e485dea21fdb4d2fc/drivers/media/radio/s610/fm_low.c#L434-L441) normally applies the RSSI choice through bit 4, skipping 104 MHz. The periodic branch also references SNR deviation. Neither an exact alternative transfer function nor a formula for the packed word follows from these names. A larger integer might change several bit fields. Do not promise more stereo or transplant the value to another chip.
+
+**Galaxy A51 check.** Verify its running kernel, board options and control readback after open, mode change and retune. Compare startup with no override against the existing RFM request in an isolated build. Use a constant left-only RF test signal and sweep level in both directions. Include 104 MHz, neighboring channels and an unaffected reference, and keep hardware volume fixed. The kernel inspected here cannot prove the path executes on that device.

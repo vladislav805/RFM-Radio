@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="349" viewBox="0 0 900 349" role="img" font-family="DejaVu Sans,sans-serif">
+<title>Poco X3 Pro  /  Detector window by search path</title>
+<rect width="900" height="349" fill="#ffffff"/>
+<text x="26" y="34" text-anchor="start" fill="#182f47" font-size="22">Poco X3 Pro  /  Detector window by search path</text>
+<text x="25" y="68" text-anchor="start" fill="#182f47" font-size="16">Fraction within 109–115 counts    •    All returns, including unlisted frequencies</text>
+<text x="25" y="115" text-anchor="start" fill="#182f47" font-size="16">Full scan · event</text>
+<rect x="235" y="95" width="460" height="28" fill="#cbd8e4"/>
+<rect x="235" y="95" width="451.7365269461078" height="28" fill="#04746c"/>
+<text x="717" y="115" text-anchor="start" fill="#182f47" font-size="16">164/167  (98.2%)</text>
+<text x="25" y="167" text-anchor="start" fill="#182f47" font-size="16">Seek · event</text>
+<rect x="235" y="147" width="460" height="28" fill="#cbd8e4"/>
+<rect x="235" y="147" width="384.2352941176471" height="28" fill="#1755ab"/>
+<text x="717" y="167" text-anchor="start" fill="#182f47" font-size="16">71/85  (83.5%)</text>
+<text x="25" y="219" text-anchor="start" fill="#182f47" font-size="16">Seek · first debug</text>
+<rect x="235" y="199" width="460" height="28" fill="#cbd8e4"/>
+<rect x="235" y="199" width="395.05882352941177" height="28" fill="#1755ab"/>
+<text x="717" y="219" text-anchor="start" fill="#182f47" font-size="16">73/85  (85.9%)</text>
+<text x="25" y="271" text-anchor="start" fill="#182f47" font-size="16">Seek · settled median</text>
+<rect x="235" y="251" width="460" height="28" fill="#cbd8e4"/>
+<rect x="235" y="251" width="400.47058823529414" height="28" fill="#1755ab"/>
+<text x="717" y="271" text-anchor="start" fill="#182f47" font-size="16">74/85  (87.1%)</text>
+<text x="25" y="324" text-anchor="start" fill="#182f47" font-size="16">Color indicates inside the window. Grey indicates outside.</text>
+</svg>
