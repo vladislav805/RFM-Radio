@@ -744,8 +744,7 @@ Bootstrap mode selection is pure (`select_v4l2_bootstrap_mode()`):
   is an intra-backend transport fallback and does not cross into `HciQcomBackend`.
 
 On the legacy firmware path (`direct_v4l2_transport_ == false`), after
-`STATE=RX`, `command_setup_receiver()` issues two non-fatal vendor steps
-(`V4L2_CID_TUNE_POWER_LEVEL = 7` and a `VIDIOC_G_TUNER` probe), configures mute,
+`STATE=RX`, `setup_receiver()` issues a non-fatal `VIDIOC_G_TUNER` probe, configures mute,
 emphasis, spacing, and antenna, starts the event thread, and performs a bounded
 (1 s) non-fatal wait for `TAVARUA_EVT_RADIO_READY` before returning.
 

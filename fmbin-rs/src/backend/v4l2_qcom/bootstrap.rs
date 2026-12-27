@@ -19,7 +19,6 @@ const LEGACY_READY_WAIT_MAX_ATTEMPTS: usize = 100;
 const RTC6226_TUNER_PROBE_MAX_ATTEMPTS: usize = 10;
 const EVENT_THREAD_STOP_MAX_ATTEMPTS: usize = 100;
 const EVENT_THREAD_STOP_POLL_US: u64 = 10_000;
-const DEFAULT_LEGACY_TUNE_POWER_LEVEL: i32 = 7;
 
 /// Classifies the Qualcomm V4L2 bootstrap mode from pure probe inputs.
 pub fn classify_v4l2_bootstrap_mode(
@@ -471,17 +470,6 @@ impl QcomCore {
                 return false;
             }
         } else {
-            let power_level_ok = self.v4l2.set_ctrl(
-                v4l2::V4L2_CID_TUNE_POWER_LEVEL,
-                DEFAULT_LEGACY_TUNE_POWER_LEVEL,
-            );
-            log_msg!(
-                self.log,
-                "setup",
-                "quirk tune_power_level={DEFAULT_LEGACY_TUNE_POWER_LEVEL} ok={}",
-                i32::from(power_level_ok)
-            );
-
             let mut probe_tuner = v4l2::V4l2Tuner {
                 index: 0,
                 tuner_type: v4l2::V4L2_TUNER_RADIO,

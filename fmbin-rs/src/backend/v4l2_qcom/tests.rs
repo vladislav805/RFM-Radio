@@ -62,7 +62,13 @@ impl QcomSysOps for FakeQcomSysOps {
     }
 
     fn write_prop(&self, name: &str, value: &str) -> bool {
-        self.props.lock().unwrap().insert(name.into(), value.into());
+        let mut props = self.props.lock().unwrap();
+
+        if name == "ctl.start" && value == "fm_dl" && self.shell_rc.load(Ordering::SeqCst) == 0 {
+            props.insert("hw.fm.init".into(), "1".into());
+        }
+
+        props.insert(name.into(), value.into());
         true
     }
 
@@ -97,6 +103,7 @@ struct FakeV4l2 {
     events_cv: std::sync::Condvar,
     buffers: Mutex<HashMap<usize, VecDeque<io::Result<Vec<u8>>>>>,
     sinr_value: Mutex<Option<i32>>,
+    calls: Mutex<Vec<&'static str>>,
     tuner_signal: AtomicI32,
     tuner_rxsubchans: AtomicI32,
     fd_flags: AtomicI32,
@@ -122,6 +129,7 @@ impl FakeV4l2 {
             events_cv: std::sync::Condvar::new(),
             buffers: Mutex::new(HashMap::new()),
             sinr_value: Mutex::new(Some(14)),
+            calls: Mutex::new(Vec::new()),
             tuner_signal: AtomicI32::new((-72i8) as u8 as i32),
             tuner_rxsubchans: AtomicI32::new(v4l2::V4L2_TUNER_SUB_STEREO as i32),
             fd_flags: AtomicI32::new(libc::O_RDWR | libc::O_NONBLOCK),
@@ -198,6 +206,19 @@ impl V4l2Device for FakeV4l2 {
     fn set_ctrl(&self, _fd: i32, id: u32, value: i32) -> io::Result<()> {
         self.ctrls_written.lock().unwrap().push((id, value));
 
+        match id {
+            qcom_controls::V4L2_CTRL_STATE => self.calls.lock().unwrap().push("state"),
+            0x009b_0971 => self.calls.lock().unwrap().push("tx"),
+            v4l2::V4L2_CID_AUDIO_MUTE => {
+                self.calls
+                    .lock()
+                    .unwrap()
+                    .push(if value == 0 { "unmute" } else { "mute" });
+            }
+
+            _ => {}
+        }
+
         if id == qcom_controls::V4L2_CTRL_RDS_ON && self.fail_rds_on.load(Ordering::SeqCst) {
             return Err(io::Error::from_raw_os_error(libc::EIO));
         }
@@ -219,6 +240,7 @@ impl V4l2Device for FakeV4l2 {
     }
 
     fn get_tuner(&self, _fd: i32, tuner: &mut v4l2::V4l2Tuner) -> io::Result<()> {
+        self.calls.lock().unwrap().push("probe");
         tuner.signal = self.tuner_signal.load(Ordering::SeqCst);
         tuner.rxsubchans = self.tuner_rxsubchans.load(Ordering::SeqCst) as u32;
         tuner.rangelow = khz_to_freq(87_500);
@@ -298,6 +320,10 @@ impl V4l2Device for FakeV4l2 {
 
         match guard.0.pop_front() {
             Some(Ok(bytes)) => {
+                if bytes.first() == Some(&protocol::TAVARUA_EVT_RADIO_READY) {
+                    self.calls.lock().unwrap().push("ready");
+                }
+
                 if bytes.len() > dst.len() {
                     return Err(io::Error::from_raw_os_error(libc::EMSGSIZE));
                 }
@@ -1408,4 +1434,40 @@ fn search_station_list_uses_offsets_on_rtc6226_and_absolute_on_iris() {
         vec![87_500, 101_100]
     );
     backend_iris.shutdown();
+}
+
+#[test]
+fn legacy_rx_probes_before_mute_and_consumes_ready_without_tx() {
+    for ready in [true, false] {
+        let dev = FakeV4l2::new();
+        let sys = FakeQcomSysOps::firmware(dev.clone(), "1", 0);
+        let backend = V4l2QcomBackend::with_deps(
+            QcomVariant::Iris,
+            dev.clone(),
+            RecordingEventSink::new(),
+            sys.clone(),
+        );
+
+        if ready {
+            dev.push_event(Ok(vec![protocol::TAVARUA_EVT_RADIO_READY]));
+        }
+
+        backend
+            .enable(&StartupConfig {
+                frequency_khz: 102400,
+                region: StartupRegion::Europe,
+                spacing_khz: 100,
+                stereo: true,
+                soft_mute: true,
+                antenna: 0,
+                auto_af: false,
+            })
+            .unwrap();
+        let calls = dev.calls.lock().unwrap().clone();
+        assert!(!calls.contains(&"tx"), "{calls:?}");
+        assert_eq!(&calls[..3], &["state", "probe", "mute"]);
+        assert_eq!(calls.contains(&"ready"), ready);
+        assert_eq!(sys.sleep_calls.load(Ordering::SeqCst) >= 100, !ready);
+        backend.disable().unwrap();
+    }
 }

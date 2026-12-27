@@ -32,9 +32,6 @@ pub const V4L2_CID_AUDIO_VOLUME: u32 = 0x0098_0905;
 /// Standard V4L2 user-class audio mute control (`V4L2_CID_AUDIO_MUTE`).
 pub const V4L2_CID_AUDIO_MUTE: u32 = 0x0098_0909;
 
-/// Standard V4L2 FM TX/RX tune power level control (`V4L2_CID_TUNE_POWER_LEVEL`).
-pub const V4L2_CID_TUNE_POWER_LEVEL: u32 = 0x009b_0971;
-
 /// Standard V4L2 de-emphasis time constant: 50 microseconds (EU/JP, `V4L2_DEEMPHASIS_50_uS`).
 pub const V4L2_DEEMPHASIS_50_US: i32 = 1;
 
