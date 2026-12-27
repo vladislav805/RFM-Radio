@@ -1064,7 +1064,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
     }
 
-    private static RdsSnapshot createRdsSnapshot(final RadioState state) {
+    static RdsSnapshot createRdsSnapshot(final RadioState state) {
         return new RdsSnapshot(
                 state.getFrequency(),
                 state.getPs(),

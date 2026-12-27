@@ -210,7 +210,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   history bound to PCM positions; writer thread with a bounded queue
   (backpressure).
 - `RecordService` (abstract): IDLE/RECORDING/FINISHING/DONE state machine,
-  temp file in `cacheDir/recordings`, publication via `RecordingStorage`
+  independent metadata lock, temp file in `cacheDir/recordings`, publication via `RecordingStorage`
   (MediaStore on API ≥ 29, direct file below), typed `RecordingListener`
   callbacks (`onRecordingStarted`, throttled 750 ms `onRecordingProgress`,
   `onRecordingCompleted(RecordingResult)`, `onRecordingFailed(Throwable)`).

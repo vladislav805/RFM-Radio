@@ -88,7 +88,9 @@ public abstract class RecordService implements IFMRecorder {
     private int mInitialDurationMillis;
     private IOException mWriteError;
     private WaveformAccumulator mWaveform;
-    private final List<RfmMetadataEvent> mMetadataEvents = new ArrayList<>();
+    // Never take the encoder monitor from the capture/session metadata path.
+    private final Object mMetadataLock = new Object();
+    private List<RfmMetadataEvent> mMetadataEvents;
 
     /**
      * Constructor
@@ -116,12 +118,20 @@ public abstract class RecordService implements IFMRecorder {
      */
     @Override
     public final synchronized void startRecord(final int initialDurationMillis) throws RecordError {
+        if (mState != State.IDLE || mRecordingTarget != null) {
+            throw new RecordError("Recorder already used");
+        }
+
         mStarted = System.currentTimeMillis() - Math.max(0, initialDurationMillis);
         mInitialDurationMillis = Math.max(0, initialDurationMillis);
         mRecordedPcmSamples = 0;
         mWaveform = new WaveformAccumulator(mSampleRate, 2);
-        mMetadataEvents.clear();
         createFile();
+
+        synchronized (mMetadataLock) {
+            mMetadataEvents = new ArrayList<>();
+        }
+
         mState = State.RECORDING;
         if (mListener != null) {
             mListener.onRecordingStarted(getDurationSeconds(), mRecordLength, getDisplayPath());
@@ -140,6 +150,7 @@ public abstract class RecordService implements IFMRecorder {
                 }
             } catch (IOException e) {
                 mWriteError = e;
+                detachMetadata();
                 mState = State.IDLE;
                 return;
             }
@@ -155,26 +166,38 @@ public abstract class RecordService implements IFMRecorder {
     }
 
     @Override
-    public final synchronized void recordRds(final long positionMillis, final RdsSnapshot snapshot) {
-        if (mState != State.RECORDING || snapshot == null) {
-            return;
-        }
-
-        final long pos = Math.max(0L, positionMillis);
-        if (!mMetadataEvents.isEmpty()) {
-            final RfmMetadataEvent last = mMetadataEvents.get(mMetadataEvents.size() - 1);
-
-            if (last.getSnapshot().equals(snapshot)) {
+    public final void recordRds(final long positionMillis, final RdsSnapshot snapshot) {
+        synchronized (mMetadataLock) {
+            if (mMetadataEvents == null || snapshot == null) {
                 return;
             }
 
-            if (last.getTimeMs() == pos) {
-                mMetadataEvents.set(mMetadataEvents.size() - 1, new RfmMetadataEvent(pos, snapshot));
-                return;
-            }
-        }
+            final long pos = Math.max(0L, positionMillis);
 
-        mMetadataEvents.add(new RfmMetadataEvent(pos, snapshot));
+            if (!mMetadataEvents.isEmpty()) {
+                final int index = mMetadataEvents.size() - 1;
+                final RfmMetadataEvent last = mMetadataEvents.get(index);
+
+                if (last.getSnapshot().equals(snapshot)) {
+                    return;
+                }
+
+                if (last.getTimeMs() == pos) {
+                    mMetadataEvents.set(index, new RfmMetadataEvent(pos, snapshot));
+                    return;
+                }
+            }
+
+            mMetadataEvents.add(new RfmMetadataEvent(pos, snapshot));
+        }
+    }
+
+    private List<RfmMetadataEvent> detachMetadata() {
+        synchronized (mMetadataLock) {
+            final List<RfmMetadataEvent> events = mMetadataEvents;
+            mMetadataEvents = null;
+            return events;
+        }
     }
 
     /**
@@ -206,6 +229,7 @@ public abstract class RecordService implements IFMRecorder {
         }
 
         // Reject further PCM data before flushing and closing the encoder.
+        final List<RfmMetadataEvent> events = detachMetadata();
         mState = State.FINISHING;
 
         try {
@@ -241,7 +265,7 @@ public abstract class RecordService implements IFMRecorder {
         } else {
             try {
                 target.closeQuietly();
-                embedRecordedMetadata(target);
+                embedRecordedMetadata(target, events);
                 mRecordLength = (int) Math.min(Integer.MAX_VALUE, target.getLength());
                 target.commit();
                 final RecordingResult result = buildResult(target);
@@ -262,17 +286,16 @@ public abstract class RecordService implements IFMRecorder {
         }
         target.closeQuietly();
         mWaveform = null;
-        mMetadataEvents.clear();
         mRecordingTarget = null;
         mState = State.DONE;
     }
 
-    private void embedRecordedMetadata(final RecordingTarget target) {
+    private void embedRecordedMetadata(final RecordingTarget target, final List<RfmMetadataEvent> events) {
         try {
             final byte[] peaks = mWaveform != null
                     ? mWaveform.finish(RfmMetadata.DEFAULT_WAVEFORM_BINS)
                     : new byte[0];
-            final RfmMetadata metadata = new RfmMetadata(peaks, mMetadataEvents);
+            final RfmMetadata metadata = new RfmMetadata(peaks, events);
             final byte[] rfmBytes = RfmMetadataCodec.encode(metadata);
 
             embedMetadata(target, rfmBytes);
@@ -332,7 +355,7 @@ public abstract class RecordService implements IFMRecorder {
         RecordingTarget target = null;
 
         try {
-            target = RecordingStorage.create(mContext, mKHz, mPi, getExtension(), getMimeType());
+            target = createTarget();
             mFileOutStream = target.openOutputStream();
             mBufferOutStream = new BufferedOutputStream(mFileOutStream, 131072);
             mRecordingTarget = target;
@@ -357,6 +380,10 @@ public abstract class RecordService implements IFMRecorder {
             mRecordingTarget = null;
             throw new RecordError("Cannot create recording file");
         }
+    }
+
+    RecordingTarget createTarget() throws RecordError {
+        return RecordingStorage.create(mContext, mKHz, mPi, getExtension(), getMimeType());
     }
 
     protected final int getSampleRate() {

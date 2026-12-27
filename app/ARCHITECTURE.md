@@ -418,6 +418,9 @@ RDS: FMService.onInternalStateChanged -> updateRds(RdsSnapshot)
   to the recording start, then streams PCM through the `FmPcmWriter`
   thread (`ArrayBlockingQueue` of 256 chunks, FINISH marker). `stop()`
   drains the queue before `stopRecord()`. `clearHistory()` only when idle.
+  Snapshot creation and file/encoder startup remain synchronous. A full queue
+  applies backpressure. RDS updates use an independent metadata lock. Finish
+  detaches the list before flushing, serializing or notifying listeners.
 - `RecordService.java` (abstract) — state machine
   IDLE/RECORDING/FINISHING/DONE. `startRecord` creates the file via
   `RecordingStorage.create()` and invokes `RecordingListener.onRecordingStarted(...)`. `record()` passes PCM to the selected writer and throttles
