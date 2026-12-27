@@ -7,6 +7,10 @@ use crate::log_msg;
 use crate::radio::rmssi::format_hex_dump;
 use crate::rds::parser::{RDS_TEXT_HEADER_SIZE, RdsTextPayload};
 
+/// Grace period for an explicit loss of RDS lock without fresh PS or RT.
+/// Checked during normal polling. A single tune status never starts this clock.
+pub(super) const RDS_LOSS_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Base offset for Qualcomm V4L2 private FM controls (`V4L2_CID_PRIVATE_BASE`).
 pub const V4L2_PRIVATE_BASE: u32 = 0x0800_0000;
 

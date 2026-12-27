@@ -331,6 +331,10 @@ Java-side response handling details:
   command atomically.
 - `HCI_QCOM` `setFrequency` suppresses a repeated tune within 1500 ms
   (`DUPLICATE_TUNE_WINDOW_MS`).
+- On Qualcomm Iris (`v4l2_qcom`), `set_region` preserves a legal settled
+  frequency across lower-band changes by refreshing cached station parameters
+  via `VIDIOC_G_TUNER` after `recv_conf` writes and re-anchoring the tuner if
+  the driver shifted its internal frequency offset.
 - The recorder sample rate comes from `AudioService.getPcmFormat()`: 48000 Hz on
   `RoutingAudioService` (API ≥ 26) and 44100 Hz on `LightAudioService` (API < 26).
 
@@ -566,21 +570,16 @@ calling `disabled_cb`. Waiting for that callback does not fix the RX destructor.
 
 ### Tune, Jump, and Seek
 
-Tune writes the IRIS frequency control. The tune callback updates frequency,
-clears station-specific RDS state, and emits a state patch.
+HCI sends TUNE_STATION and keeps the latest request separate from confirmed
+frequency. Jump uses configured spacing and wraps at region limits. Ordinary
+seek pairs SEARCH_COMPLETE and TUNE_STATUS in either order. Explicit tunes
+and real frequency changes reset station-specific fields. Idle refreshes at
+the same confirmed frequency keep RDS and update reception metrics.
 
-HAL `jump` uses configured spacing and wraps at region limits. Direction is
-normalized by sign.
-
-Seek configures search mode and dwell, then writes the IRIS seek control. The
-immediate `seekhw` response only acknowledges command acceptance. Java does not
-parse it as a frequency. `HeliumScanState::seeking` tracks an accepted ordinary
-seek so `seek_complete_cb` updates frequency, clears RDS, emits the
-authoritative state patch, and sends a single `seek_done` only for a live
-`seekhw` request (rejecting overlapping `seekhw` / `searchhw` while active).
-Both callbacks use `make_station_metadata_reset_patch()` for PS, RT, PI,
-country, PTY, TP, AF and all RT+ fields. A standalone seek completion thus
-clears the previous track in the frequency update before emitting `seek_done`.
+On HCI and Iris, a changed nonzero PI invalidates previous fields including
+AF and RT+. An explicit lock loss has a 10 s grace period checked by normal
+polling. Lock recovery or fresh PS/RT cancels expiry. HCI also checks the
+polled sync flag.
 
 ### Full Search
 

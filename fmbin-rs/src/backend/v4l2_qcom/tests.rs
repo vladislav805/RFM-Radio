@@ -96,6 +96,7 @@ impl QcomSysOps for FakeQcomSysOps {
 
 struct FakeV4l2 {
     tuners: Mutex<Vec<v4l2::V4l2Tuner>>,
+    during_tune: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     reject_tuner: AtomicBool,
     reject_region: AtomicBool,
     ctrls_written: Mutex<Vec<(u32, i32)>>,
@@ -122,12 +123,18 @@ struct FakeV4l2 {
     reject_dwell_zero: AtomicBool,
     reject_sinr_th: AtomicBool,
     auto_tune_event: AtomicBool,
+    /// Simulates Qualcomm Iris kernel `radio-iris.c` cached `station_freq` + band-offset shift on `G_TUNER`.
+    iris_band_shift_model: AtomicBool,
+    iris_lower_khz: AtomicI32,
+    iris_offset_khz: AtomicI32,
+    iris_cached_freq_khz: AtomicI32,
 }
 
 impl FakeV4l2 {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             tuners: Mutex::new(Vec::new()),
+            during_tune: Mutex::new(None),
             reject_tuner: AtomicBool::new(false),
             reject_region: AtomicBool::new(false),
             ctrls_written: Mutex::new(Vec::new()),
@@ -154,6 +161,10 @@ impl FakeV4l2 {
             reject_dwell_zero: AtomicBool::new(false),
             reject_sinr_th: AtomicBool::new(false),
             auto_tune_event: AtomicBool::new(false),
+            iris_band_shift_model: AtomicBool::new(false),
+            iris_lower_khz: AtomicI32::new(87_500),
+            iris_offset_khz: AtomicI32::new(0),
+            iris_cached_freq_khz: AtomicI32::new(87_500),
         })
     }
 
@@ -279,6 +290,11 @@ impl V4l2Device for FakeV4l2 {
 
     fn get_tuner(&self, _fd: i32, tuner: &mut v4l2::V4l2Tuner) -> io::Result<()> {
         self.calls.lock().unwrap().push("probe");
+        if self.iris_band_shift_model.load(Ordering::SeqCst) {
+            let shifted = self.iris_lower_khz.load(Ordering::SeqCst)
+                + self.iris_offset_khz.load(Ordering::SeqCst);
+            self.iris_cached_freq_khz.store(shifted, Ordering::SeqCst);
+        }
         tuner.signal = self.tuner_signal.load(Ordering::SeqCst);
         tuner.rxsubchans = self.tuner_rxsubchans.load(Ordering::SeqCst) as u32;
         tuner.rangelow = khz_to_freq(87_500);
@@ -293,10 +309,19 @@ impl V4l2Device for FakeV4l2 {
             return Err(io::Error::from_raw_os_error(libc::EIO));
         }
 
+        if self.iris_band_shift_model.load(Ordering::SeqCst) {
+            self.iris_lower_khz
+                .store(freq_to_khz(_tuner.rangelow) as i32, Ordering::SeqCst);
+        }
+
         Ok(())
     }
 
     fn get_frequency(&self, _fd: i32, freq: &mut v4l2::V4l2Frequency) -> io::Result<()> {
+        if self.iris_band_shift_model.load(Ordering::SeqCst) {
+            freq.frequency = khz_to_freq(self.iris_cached_freq_khz.load(Ordering::SeqCst) as u32);
+            return Ok(());
+        }
         freq.frequency = khz_to_freq(
             self.freq_reads_khz
                 .lock()
@@ -308,10 +333,20 @@ impl V4l2Device for FakeV4l2 {
     }
 
     fn set_frequency(&self, _fd: i32, freq: &v4l2::V4l2Frequency) -> io::Result<()> {
-        self.freq_writes_khz
-            .lock()
-            .unwrap()
-            .push(freq_to_khz(freq.frequency));
+        let khz = freq_to_khz(freq.frequency);
+        self.freq_writes_khz.lock().unwrap().push(khz);
+
+        if self.iris_band_shift_model.load(Ordering::SeqCst) {
+            let lower = self.iris_lower_khz.load(Ordering::SeqCst);
+            self.iris_offset_khz
+                .store(khz as i32 - lower, Ordering::SeqCst);
+            self.iris_cached_freq_khz
+                .store(khz as i32, Ordering::SeqCst);
+        }
+
+        if let Some(callback) = self.during_tune.lock().unwrap().take() {
+            callback();
+        }
 
         if self.auto_tune_event.load(Ordering::SeqCst) {
             self.push_event(Ok(vec![1])); // TAVARUA_EVT_TUNE_SUCC
@@ -1526,6 +1561,40 @@ fn iris_complete_tuner_writes_preserve_policy() {
 }
 
 #[test]
+fn iris_refresh_preserves_identity_but_explicit_tune_resets() {
+    let dev = FakeV4l2::new();
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev),
+    );
+    backend.init().unwrap();
+    let core = &backend.core;
+    core.on_tune_success(102400);
+
+    for (explicit, freq) in [(false, 102400), (true, 102400), (false, 100900), (false, 0)] {
+        let mut patch = core.patch_for_pi(0x7895);
+        patch.ps = Some("  METRO ".into());
+        patch.rt = Some("News".into());
+        patch.pi = Some("7895".into());
+        core.sink.send_radio_state_patch(&patch);
+        sink.take_lines();
+
+        if explicit {
+            backend.set_frequency(freq).unwrap();
+        }
+
+        core.on_tune_success(freq);
+        let lines = sink.take_lines().join("");
+        let reset = explicit || freq != 102400;
+        assert_eq!(lines.contains(r#""ps":"""#), reset, "{lines}");
+        assert_eq!(core.trusted_pi.load(Ordering::Acquire) == 0, reset);
+    }
+}
+
+#[test]
 fn legacy_rx_probes_before_mute_and_consumes_ready_without_tx() {
     for ready in [true, false] {
         let dev = FakeV4l2::new();
@@ -1611,5 +1680,155 @@ fn iris_soft_mute_reconciles_after_unmute_only_when_needed() {
             assert!(backend.set_soft_mute(!desired).is_err());
             backend.disable().unwrap();
         }
+    }
+}
+
+#[test]
+fn iris_inline_confirmation_keeps_new_pi_and_expires_only_persistent_loss() {
+    let dev = FakeV4l2::new();
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+    backend.init().unwrap();
+    let core = backend.core.clone();
+    *dev.during_tune.lock().unwrap() = Some(Box::new(move || {
+        core.on_tune_success(102400);
+        let mut patch = core.patch_for_pi(0x7895);
+        patch.ps = Some("  METRO ".into());
+        core.sink.send_radio_state_patch(&patch);
+    }));
+    backend.set_frequency(102400).unwrap();
+    sink.take_lines();
+    backend.core.on_tune_success(102400);
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x7895);
+    assert!(!sink.take_lines().join("").contains("rds"));
+    *backend.core.sync_lost.lock().unwrap() =
+        Some(std::time::Instant::now() - Duration::from_secs(11));
+    backend.core.expire_lost_sync();
+    assert!(sink.take_lines().join("").contains(r#""ps":"""#));
+}
+
+#[test]
+fn iris_region_round_trip_preserves_legal_station_and_reanchors_shifted_band() {
+    for stereo in [true, false] {
+        let dev = FakeV4l2::new();
+        dev.iris_band_shift_model.store(true, Ordering::SeqCst);
+        dev.auto_tune_event.store(true, Ordering::SeqCst);
+        dev.push_event(Ok(vec![protocol::TAVARUA_EVT_RADIO_READY]));
+        let sink = RecordingEventSink::new();
+        let backend = V4l2QcomBackend::with_deps(
+            QcomVariant::Iris,
+            dev.clone(),
+            sink.clone(),
+            FakeQcomSysOps::direct(dev.clone()),
+        );
+
+        let cfg = StartupConfig {
+            frequency_khz: 88_400,
+            region: StartupRegion::Europe,
+            spacing_khz: 100,
+            stereo,
+            soft_mute: true,
+            antenna: 0,
+            auto_af: false,
+        };
+        backend.enable(&cfg).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+
+        // Establish RDS on 88.4 MHz.
+        dev.push_buffer(
+            protocol::TAVARUA_BUF_PS_RDS,
+            Ok(build_iris_ps_payload(0x7261, 9, b"* ABTO *")),
+        );
+        sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+        sink.take_lines();
+        dev.freq_writes_khz.lock().unwrap().clear();
+
+        // 1. EU 88.4 -> JP (76.0..95.0): legal in both bands. Must stay on 88400 with no RDS wipe,
+        //    and firmware's shifted channel offset (76900) must be re-anchored back to 88400.
+        backend.set_region(StartupRegion::Japan).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+
+        // Simulate metric poll (GET_STATION_PARAM via G_TUNER) while in JP.
+        let _ = backend.core.read_rmssi_raw();
+        assert_eq!(
+            backend.core.read_frequency_khz(),
+            88_400,
+            "stereo={stereo}: G_FREQUENCY in JP must stay anchored at 88400, not 76900"
+        );
+        let jp_lines = sink.take_lines().join("");
+        assert!(
+            !jp_lines.contains(r#""ps":"""#),
+            "stereo={stereo}: {jp_lines}"
+        );
+        assert!(!jp_lines.contains("76900"), "stereo={stereo}: {jp_lines}");
+        assert!(!jp_lines.contains("87500"), "stereo={stereo}: {jp_lines}");
+
+        // 2. JP 88.4 -> EU (87.5..108.0): MUST keep 88400, NEVER clamp to 87500, and keep RDS.
+        backend.set_region(StartupRegion::Europe).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        let _ = backend.core.read_rmssi_raw();
+        assert_eq!(backend.core.read_frequency_khz(), 88_400);
+        let eu_lines = sink.take_lines().join("");
+        assert!(
+            !eu_lines.contains("87500"),
+            "stereo={stereo}: jumped to 87500! {eu_lines}"
+        );
+        assert!(
+            !eu_lines.contains(r#""ps":"""#),
+            "stereo={stereo}: wiped RDS! {eu_lines}"
+        );
+
+        // 3. EU 88.4 -> US (same lower band 87500): ZERO S_FREQUENCY writes!
+        dev.freq_writes_khz.lock().unwrap().clear();
+        backend.set_region(StartupRegion::UnitedStates).unwrap();
+        assert!(
+            dev.freq_writes_khz.lock().unwrap().is_empty(),
+            "stereo={stereo}: same-lower-band EU->US should not issue S_FREQUENCY"
+        );
+        backend.set_region(StartupRegion::Europe).unwrap();
+
+        // 4. Repeat cycle EU -> JP -> EU stays on 88400 and jump +1 goes to 88500.
+        backend.set_region(StartupRegion::Japan).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        let _ = backend.core.read_rmssi_raw();
+        backend.set_region(StartupRegion::Europe).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        assert_eq!(backend.core.read_frequency_khz(), 88_400);
+
+        // 5. Failed REGION control leaves frequency & region untouched.
+        dev.reject_region.store(true, Ordering::SeqCst);
+        assert_eq!(
+            backend.set_region(StartupRegion::Japan),
+            Err(ERR_CANT_SET_REGION)
+        );
+        dev.reject_region.store(false, Ordering::SeqCst);
+        assert_eq!(
+            *backend.core.current_region.lock().unwrap(),
+            StartupRegion::Europe
+        );
+        assert_eq!(backend.core.read_frequency_khz(), 88_400);
+
+        // 6. Out-of-range control: JP 80.0 -> EU MUST clamp and tune to 87500 with RDS reset.
+        backend.set_region(StartupRegion::Japan).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        backend.set_frequency(80_000).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        sink.take_lines();
+
+        backend.set_region(StartupRegion::Europe).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        let oor_lines = sink.take_lines().join("");
+        assert!(
+            oor_lines.contains(r#""frequency":87500"#),
+            "stereo={stereo}: JP 80.0 -> EU must clamp to 87500: {oor_lines}"
+        );
+        assert_eq!(backend.core.read_frequency_khz(), 87_500);
+
+        backend.shutdown();
     }
 }

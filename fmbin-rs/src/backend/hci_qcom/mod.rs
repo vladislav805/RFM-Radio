@@ -190,6 +190,7 @@ impl Backend for HciQcomBackend {
             s.soft_mute = config.soft_mute;
             s.antenna = config.antenna;
             s.auto_af = config.auto_af;
+            s.published_frequency_khz = None;
             s.confirmed_frequency_khz = config.frequency_khz;
             s.current_frequency_khz = config.frequency_khz;
             s.disable_pending = false;

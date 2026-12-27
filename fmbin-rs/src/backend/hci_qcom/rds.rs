@@ -67,6 +67,13 @@ impl HciCore {
         };
 
         log_msg!(self.log, "event", "rds_sync={}", i32::from(flag != 0));
+        let mut s = self.state.lock().unwrap();
+
+        if flag != 0 {
+            s.sync_lost = None;
+        } else if s.is_rds_event_active() {
+            s.sync_lost.get_or_insert_with(std::time::Instant::now);
+        }
     }
 
     pub(super) fn handle_program_service(&self, params: &[u8]) {
@@ -122,6 +129,8 @@ impl HciCore {
             if !s.is_rds_event_active() {
                 return;
             }
+
+            s.observe_pi(parsed.pi, &mut patch);
 
             let tp_changed = s.update_tp(tp, &mut patch);
             let mut ta_changed = false;
@@ -202,12 +211,15 @@ impl HciCore {
             return;
         };
 
+        let mut patch = RadioStatePatch::empty();
         let fields = {
             let mut s = self.state.lock().unwrap();
 
             if !s.is_rds_event_active() {
                 return;
             }
+
+            s.observe_pi(parsed.pi, &mut patch);
 
             if s.rt_plus.set_text_payload(&parsed) {
                 s.last_rt_plus = None;
@@ -217,7 +229,6 @@ impl HciCore {
         };
 
         log_qcom_rds_text(self.log, "rt", repacked_slice, &parsed);
-        let mut patch = RadioStatePatch::empty();
         patch.rt = Some(parsed.text);
         patch.apply_rt_plus_fields(&fields);
         self.sink.send_radio_state_patch(&patch);
@@ -440,6 +451,18 @@ impl HciCore {
         let Some(af) = parser::parse_rds_af_payload(params) else {
             return;
         };
+
+        {
+            let s = self.state.lock().unwrap();
+            let stale_af = (af.current_frequency_khz > 0
+                && af.current_frequency_khz as u32 != s.confirmed_frequency_khz)
+                || s.station_pi
+                    .is_some_and(|pi| af.pi_le() != 0 && af.pi_le() != pi && af.pi_be() != pi);
+
+            if stale_af {
+                return;
+            }
+        }
 
         let frequencies = format_frequency_list_khz(&af.frequencies_khz);
         log_msg!(

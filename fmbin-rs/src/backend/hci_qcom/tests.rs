@@ -824,3 +824,86 @@ fn spectrum_sweeps_50khz_and_restores_spacing_and_frequency() {
         .map(|c| c.params[0]);
     assert_eq!(last_mute, Some(0));
 }
+
+#[test]
+fn same_station_refresh_keeps_rds_and_publishes_metrics() {
+    let (backend, transport, sink) = make_enabled_hci();
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[0, 0, 0x90, 1, 0, 0, 0xc2, 0, 0, 0, 0x14, 0x56],
+    );
+    transport.emit_event(protocol::HCI_EV_RDS_LOCK_STATUS, &[1]);
+    transport.emit_program_service(0x7895, 9, 0, 0, 1, b"  METRO ");
+    transport.emit_radio_text(0x7895, 9, 0, 0, b"News");
+    sink.take_lines();
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[4, 0, 0x90, 1, 0, 0, 0xbf, 0, 0, 0, 0x11, 0x73],
+    );
+    let lines = sink.take_lines().join("");
+    assert!(
+        lines.contains(r#""rmssi":-65"#) && !lines.contains("rds"),
+        "{lines}"
+    );
+    backend.set_frequency(102400).unwrap();
+    assert!(sink.take_lines().join("").contains(r#""ps":"""#));
+    transport.emit_tune_status(96200, -68, 1, 20);
+    transport.emit_program_service(0x7709, 9, 0, 0, 1, b"XtremeFM");
+    transport.emit_radio_text(0x7709, 9, 0, 0, b"Song");
+    transport.emit_raw_rds_12(0x7709, 0xA130, 0x3342, 0x4533, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7709, 0xA131, 0x4441, 0, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7709, 0x4001, 0xdf95, 0x71c2, 0x79, 0x7A, 0x7B, 0x7D);
+    let initial = sink.take_lines().join("");
+    assert!(
+        initial.contains("ptyn") && initial.contains("ct"),
+        "{initial}"
+    );
+
+    for (rssi, stereo, sinr) in [(-74, 0, 18), (-83, 1, 17)] {
+        transport.emit_event(protocol::HCI_EV_STEREO_STATUS, &[1]);
+        sink.take_lines();
+        transport.emit_event(protocol::HCI_EV_RDS_LOCK_STATUS, &[0]);
+        transport.emit_event(
+            protocol::HCI_EV_TUNE_STATUS,
+            &[4, 0xc8, 0x77, 1, 0, 0, rssi as u8, stereo, 0, 0, sinr, 0],
+        );
+        transport.emit_event(protocol::HCI_EV_RDS_LOCK_STATUS, &[1]);
+        let lines = sink.take_lines().join("");
+        assert!(
+            lines.contains(&format!(r#""rmssi":{rssi}"#)) && !lines.contains("rds"),
+            "{lines}"
+        );
+        transport.emit_program_service(0x7709, 9, 0, 0, 1, b"  remeFM");
+        transport.emit_program_service(0x7709, 9, 0, 0, 1, b"XtremeFM");
+        let ps = sink.take_lines().join("");
+        assert!(ps.contains("remeFM") && ps.contains("XtremeFM") && !ps.contains(r#""rt":"""#));
+    }
+
+    transport.emit_program_service(0x7708, 9, 0, 0, 1, b"Changed ");
+    assert!(sink.take_lines().join("").contains(r#""rt":"""#));
+}
+
+#[test]
+fn explicit_lock_loss_requires_persistent_loss_and_no_new_text() {
+    let (backend, transport, sink) = make_enabled_hci();
+    transport.auto_station_param.store(true, Ordering::SeqCst);
+    transport.emit_tune_status(96200, -74, 0, 18);
+    transport.emit_program_service(0x7709, 9, 0, 0, 1, b"XtremeFM");
+    transport.emit_radio_text(0x7709, 9, 0, 0, b"News");
+    sink.take_lines();
+
+    for recovered in [true, false] {
+        transport.emit_event(protocol::HCI_EV_RDS_LOCK_STATUS, &[0]);
+        let mut state = backend.core.state.lock().unwrap();
+        *state.sync_lost.as_mut().unwrap() = Instant::now() - Duration::from_secs(11);
+        drop(state);
+
+        if recovered {
+            transport.emit_program_service(0x7709, 9, 0, 0, 1, b"  remeFM");
+        }
+
+        assert!(backend.request_signal_metric());
+        let lines = sink.take_lines().join("");
+        assert_eq!(lines.contains(r#""rt":"""#), !recovered, "{lines}");
+    }
+}

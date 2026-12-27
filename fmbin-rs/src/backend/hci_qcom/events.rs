@@ -188,6 +188,7 @@ impl HciCore {
         }
 
         let in_scan;
+        let refresh;
         let mut emit_seek_done = false;
         let mut stop_scan = false;
         let mut progress_count = 0usize;
@@ -210,6 +211,14 @@ impl HciCore {
                 return;
             }
 
+            if st.rds_sync_status != 0 {
+                s.sync_lost = None;
+            }
+
+            refresh = !s.is_busy()
+                && !s.tune_pending
+                && s.confirmed_frequency_khz == freq_khz as u32
+                && s.published_frequency_khz == Some(freq_khz as u32);
             if let Some(expected_khz) = s.scan_start_tune_freq_khz {
                 if freq_khz == expected_khz {
                     s.confirmed_frequency_khz = freq_khz as u32;
@@ -258,7 +267,8 @@ impl HciCore {
                         ScanAddResult::Duplicate | ScanAddResult::Invalid => {}
                     }
                 }
-            } else if !suppress_ui_tune {
+            } else if !suppress_ui_tune && !refresh {
+                s.published_frequency_khz = Some(freq_khz as u32);
                 s.reset_rds();
 
                 if s.seek_active {
@@ -300,7 +310,12 @@ impl HciCore {
             st.rssi
         );
 
-        let mut patch = RadioStatePatch::station_metadata_reset();
+        let mut patch = if refresh {
+            RadioStatePatch::empty()
+        } else {
+            RadioStatePatch::station_metadata_reset()
+        };
+
         patch.frequency_khz = Some(freq_khz);
         patch.stereo = Some(st.stereo_prg != 0);
         patch.sinr = MetricPatch::Value(st.sinr as i32);
@@ -398,6 +413,28 @@ impl HciCore {
         log_msg!(self.log, "metric", "sinr={sinr} rmssi={rmssi}");
 
         let mut patch = RadioStatePatch::empty();
+
+        {
+            let mut s = self.state.lock().unwrap();
+
+            if !s.is_rds_event_active() {
+                return;
+            }
+
+            let has_sync = params[8] != 0;
+            let sync_loss_expired = !has_sync
+                && s.sync_lost.is_some_and(|at| {
+                    at.elapsed() >= crate::backend::qcom_controls::RDS_LOSS_GRACE
+                });
+
+            if has_sync {
+                s.sync_lost = None;
+            } else if sync_loss_expired {
+                s.reset_rds();
+                patch = RadioStatePatch::station_metadata_reset();
+            }
+        }
+
         patch.sinr = MetricPatch::Value(sinr);
         patch.rmssi = MetricPatch::Value(rmssi);
         self.sink.send_radio_state_patch(&patch);

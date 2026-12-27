@@ -58,6 +58,8 @@ pub(super) struct HciState {
     pub(super) emphasis: i32,
     pub(super) rds_standard: i32,
 
+    // Internal scan/spectrum confirmations need not describe the UI station.
+    pub(super) published_frequency_khz: Option<u32>,
     pub(super) confirmed_frequency_khz: u32,
     pub(super) current_frequency_khz: u32,
     pub(super) tune_pending: bool,
@@ -90,6 +92,8 @@ pub(super) struct HciState {
     pub(super) last_ct: String,
     pub(super) last_rt_plus: Option<[u8; 15]>,
     pub(super) last_ecc: Option<[u8; 12]>,
+    pub(super) sync_lost: Option<Instant>,
+    pub(super) station_pi: Option<u16>,
     pub(super) last_tp: Option<bool>,
     pub(super) last_ta: Option<bool>,
     pub(super) last_ms: Option<bool>,
@@ -117,6 +121,7 @@ impl HciState {
             spacing_khz: 100,
             emphasis: FM_EMPHASIS_50_US,
             rds_standard: FM_RDS_STANDARD_RDS,
+            published_frequency_khz: None,
             confirmed_frequency_khz: 87_500,
             current_frequency_khz: 87_500,
             tune_pending: false,
@@ -145,6 +150,8 @@ impl HciState {
             last_ct: String::new(),
             last_rt_plus: None,
             last_ecc: None,
+            sync_lost: None,
+            station_pi: None,
             last_tp: None,
             last_ta: None,
             last_ms: None,
@@ -209,7 +216,25 @@ impl HciState {
         expired
     }
 
+    pub(super) fn observe_pi(&mut self, pi: u16, patch: &mut RadioStatePatch) {
+        self.sync_lost = None;
+
+        if pi == 0 {
+            return;
+        }
+
+        if self.station_pi.is_some_and(|old| old != pi) {
+            self.reset_rds();
+            *patch = RadioStatePatch::station_metadata_reset();
+            patch.pi = Some(format!("{pi:04X}"));
+        }
+
+        self.station_pi = Some(pi);
+    }
+
     pub(super) fn reset_rds(&mut self) {
+        self.sync_lost = None;
+        self.station_pi = None;
         self.rt_plus.reset();
         self.ptyn_assembler.reset();
         self.last_ct.clear();

@@ -69,7 +69,8 @@ enum Status {
 #[derive(Debug)]
 pub struct V4l2ScanState {
     status: Status,
-    tune_pending: bool,
+    pub(super) tune_pending: bool,
+    pub(super) confirmed_khz: i32,
     seek_tune_seen: bool,
     pending_frequency_khz: i32,
     stations: ScanResultCollector,
@@ -86,6 +87,7 @@ impl V4l2ScanState {
         Self {
             status: Status::Idle,
             tune_pending: false,
+            confirmed_khz: 0,
             seek_tune_seen: false,
             pending_frequency_khz: 0,
             stations: ScanResultCollector::new(),
@@ -261,6 +263,7 @@ impl V4l2ScanState {
     }
 
     pub fn reset(&mut self) {
+        self.confirmed_khz = 0;
         self.status = Status::Idle;
         self.tune_pending = false;
         self.seek_tune_seen = false;
@@ -366,6 +369,7 @@ pub(super) struct QcomCore {
     pub(super) qsoc_poweron_cmd: Mutex<String>,
     pub(super) storage: Mutex<protocol::FmCurrentStorage>,
     pub(super) scan_state: Mutex<V4l2ScanState>,
+    pub(super) sync_lost: Mutex<Option<std::time::Instant>>,
     pub(super) rt_plus: Mutex<RtPlusContext>,
     pub(super) event_thread_id: Mutex<Option<ThreadHandle>>,
     pub(super) event_thread: Mutex<Option<JoinHandle<()>>>,
@@ -417,6 +421,7 @@ impl QcomCore {
             qsoc_poweron_cmd: Mutex::new(String::new()),
             storage: Mutex::new(protocol::FmCurrentStorage::default()),
             scan_state: Mutex::new(V4l2ScanState::new()),
+            sync_lost: Mutex::new(None),
             rt_plus: Mutex::new(RtPlusContext::new(log)),
             event_thread_id: Mutex::new(None),
             event_thread: Mutex::new(None),

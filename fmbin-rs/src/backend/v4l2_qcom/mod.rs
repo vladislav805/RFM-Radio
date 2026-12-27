@@ -364,6 +364,24 @@ impl Backend for V4l2QcomBackend {
             return Err(ERR_FAILED);
         }
 
+        let prev_region = *self.core.current_region.lock().unwrap();
+        let prev_profile = get_region_profile(prev_region);
+        let tracked_freq = {
+            let confirmed = self.core.scan_state.lock().unwrap().confirmed_khz;
+
+            if confirmed > 0 {
+                confirmed as u32
+            } else {
+                let current = self.core.current_frequency_khz.load(Ordering::Acquire);
+
+                if current > 0 {
+                    current as u32
+                } else {
+                    self.core.read_frequency_khz()
+                }
+            }
+        };
+
         let profile = get_region_profile(region);
         log_msg!(self.core.log, "setup", "set region={}", region.as_str());
         log_msg!(
@@ -391,7 +409,11 @@ impl Backend for V4l2QcomBackend {
             return Err(ERR_FAILED);
         }
 
-        let current_freq = self.core.read_frequency_khz();
+        let current_freq = if self.core.variant == QcomVariant::Iris && tracked_freq > 0 {
+            tracked_freq
+        } else {
+            self.core.read_frequency_khz()
+        };
 
         if current_freq == 0 {
             return Ok(());
@@ -399,11 +421,37 @@ impl Backend for V4l2QcomBackend {
 
         let target = clamp_frequency_to_region(profile, current_freq);
 
-        if target == current_freq {
-            Ok(())
-        } else {
-            self.set_frequency(target)
+        if target != current_freq {
+            return self.set_frequency(target);
         }
+
+        // On Qualcomm Iris, changing the lower band edge shifts the firmware's
+        // channel-offset frequency returned by GET_STATION_PARAM (e.g. 88.4 MHz in EU
+        // reads back as 76.9 MHz in JP) without moving the synthesizer or emitting
+        // TUNE_SUCC. Refresh the cached driver frequency after recv_conf and re-anchor
+        // only when it diverged, keeping tune_pending=false so TUNE_SUCC is treated as
+        // a same-frequency refresh without wiping RDS.
+        let lower_band_changed = self.core.variant == QcomVariant::Iris
+            && prev_profile.lower_frequency_khz != profile.lower_frequency_khz;
+
+        if lower_band_changed {
+            let _ = self.core.read_rmssi_raw();
+            let hw_freq = self.core.read_frequency_khz();
+
+            if hw_freq != target {
+                log_msg!(
+                    self.core.log,
+                    "tune",
+                    "re-anchoring Iris frequency_khz={target} after band shift (driver_khz={hw_freq})"
+                );
+
+                if !self.core.apply_frequency_khz(target) {
+                    return Err(ERR_FAILED);
+                }
+            }
+        }
+
+        Ok(())
     }
 
     fn set_spacing(&self, spacing_khz: i32) -> BackendResult {
@@ -657,6 +705,7 @@ impl Backend for V4l2QcomBackend {
             return false;
         }
 
+        self.core.expire_lost_sync();
         self.core.publish_metrics()
     }
 

@@ -120,6 +120,36 @@ impl QcomCore {
         Some((parsed.pi, parsed.pty, parsed.text))
     }
 
+    pub(super) fn expire_lost_sync(&self) {
+        let mut lost = self.sync_lost.lock().unwrap();
+
+        if lost.is_some_and(|at| at.elapsed() >= qcom_controls::RDS_LOSS_GRACE) {
+            *lost = None;
+            self.trusted_pi.store(0, Ordering::Release);
+            self.rt_plus.lock().unwrap().reset();
+            self.sink
+                .send_radio_state_patch(&RadioStatePatch::station_metadata_reset());
+        }
+    }
+
+    pub(super) fn patch_for_pi(&self, pi: u16) -> RadioStatePatch {
+        *self.sync_lost.lock().unwrap() = None;
+
+        if pi != 0 {
+            let old = self.trusted_pi.swap(pi as i32, Ordering::AcqRel);
+
+            if self.variant == QcomVariant::Iris && old != 0 && old != pi as i32 {
+                self.rt_plus.lock().unwrap().reset();
+                let mut patch = RadioStatePatch::station_metadata_reset();
+                patch.pi = Some(format!("{pi:x}"));
+
+                return patch;
+            }
+        }
+
+        RadioStatePatch::empty()
+    }
+
     pub(super) fn extract_radio_text(&self) -> Option<RadioStatePatch> {
         let mut buf = [0u8; protocol::V4L2_BUFFER_SIZE];
         let bytes = self
@@ -137,11 +167,7 @@ impl QcomCore {
         )?;
         log_qcom_rds_text(self.log, "rt", &buf[..bytes], &parsed);
 
-        if parsed.pi != 0 {
-            self.trusted_pi.store(parsed.pi as i32, Ordering::Release);
-        }
-
-        let mut patch = RadioStatePatch::empty();
+        let mut patch = self.patch_for_pi(parsed.pi);
         let mut rt_plus = self.rt_plus.lock().unwrap();
         rt_plus.set_text_payload(&parsed);
         patch.apply_rt_plus_fields(rt_plus.fields());
@@ -293,6 +319,20 @@ impl QcomCore {
                 af.current_frequency_khz
             );
             return None;
+        }
+
+        if self.variant == QcomVariant::Iris {
+            let pi = self.trusted_pi.load(Ordering::Acquire);
+
+            // Do not assume an Iris PI byte order. A mismatch in both orders is stale.
+            let pi_mismatch = pi > 0
+                && af.pi_le() != 0
+                && i32::from(af.pi_le()) != pi
+                && i32::from(af.pi_be()) != pi;
+
+            if pi_mismatch {
+                return None;
+            }
         }
 
         if self.variant == QcomVariant::Rtc6226 {

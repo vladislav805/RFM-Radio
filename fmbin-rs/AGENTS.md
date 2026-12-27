@@ -128,7 +128,7 @@ Events:
 ## Vendor & Driver Invariants (do not reorder without device evidence)
 
 - **Qualcomm V4L2 (`v4l2_qcom`, Iris & RTC6226)**:
-  - Enable order: prepare (`emphasis` → `spacing` → `antenna`) → RDS setup (`RDS_ON` before band!) → `apply_band()` → `stereo` → `auto_af` → RTC6226 soft mute → `set_frequency` → unmute (`NoMute`) → reconcile Iris soft mute. Both Iris S_TUNER paths include the range and requested audmode. MONO/STEREO events only update reception status. The driver rejects `RDS_ON` if band is configured first.
+  - Enable order: prepare (`emphasis` → `spacing` → `antenna`) → RDS setup (`RDS_ON` before band!) → `apply_band()` → `stereo` → `auto_af` → RTC6226 soft mute → `set_frequency` → unmute (`NoMute`) → reconcile Iris soft mute. Both Iris S_TUNER paths include the range and requested audmode. MONO/STEREO events only update reception status. The driver rejects `RDS_ON` if band is configured first. On Iris `set_region`, read the settled frequency before `apply_band()`, and when the lower band edge changes on a legal frequency refresh cached `station_freq` via `G_TUNER` and re-anchor with `apply_frequency_khz()` (without `tune_pending` so `TUNE_SUCC` stays a refresh preserving RDS) only if firmware shifted the channel-offset frequency.
   - Bootstrap supports `Direct` (both `init.svc.fm_dl` and `fm_qsoc_patches` absent) and `FirmwareThenDirect` (pre-clears `hw.fm.init=0`, starts `fm_dl`, loads `/system/lib/modules/radio-iris-transport.ko` if present, falls back to direct mode if `hw.fm.init` times out or `fm_qsoc_patches` fails). Keep legacy SMD/Rome/module paths for `minSdk = 21` devices.
   - RTC6226 full scan can end with `TUNE_SUCC` at the region's lower edge followed by `SEEK_COMPLETE` without `SCAN_NEXT`. Collect only that pending edge on normal completion. Iris still requires `SCAN_NEXT`.
   - `V4l2ScanState` (`SeekStarting` + `tune_pending` + `seek_tune_seen`) closes two real cross-thread races between `VIDIOC_S_HW_FREQ_SEEK` on the command thread and `event_thread_loop()` consuming `EVT_SEEK_COMPLETE` + `EVT_TUNE_SUCC`. Do not simplify away `SeekStarting`.
@@ -151,6 +151,9 @@ Events:
   - `S610_CID_RDS_ON = 1` (raw 3-byte blocks; do NOT use `5` which enables the in-kernel parser); `drain_rds_fifo()` polls before reading because `s610_radio_fops_read` blocks when `is_rds_new == 0`; `rds_generation` discards stale FIFO batches after retune; `rds_decoder` lock is held across `send_radio_state_patch()` in both `rds_worker` and `reset_rds_state()` so stale metadata can never be published after a station reset; `S610RdsDecoder` drops blocks with `errors != 0` and requires 2 consecutive hits for PI/PTY/PS/country.
   - `V4L2_CID_AUDIO_VOLUME` (`0..15`) attenuates upstream of PCM capture; `VolumeState { desired, applied }` avoids blocking `set_volume` during active seek/scan and syncs on completion.
   - `use_soft_mute` is hardcoded `TRUE` in `fm_low.c` (`set_soft_mute` is a no-op); `G_TUNER` echoes configured `audmode` only (no live stereo pilot detection); `S610_CID_RSSI_CURR` returns an unsigned byte that must be sign-extended; `S610_CID_SNR_CURR` is clamped to `[-128, 127]`.
+
+HCI and Iris keep RDS on idle same-frequency refreshes. Explicit tunes,
+changed PI and persistent lock loss invalidate station fields.
 
 ## Signal Metrics Polling
 

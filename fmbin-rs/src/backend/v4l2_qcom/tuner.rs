@@ -201,9 +201,17 @@ impl QcomCore {
 
         // Update expected frequency and drop trusted PI immediately so any
         // queued AF list from the previous station is rejected as stale.
-        self.current_frequency_khz
-            .store(frequency_khz as i32, Ordering::Release);
-        self.trusted_pi.store(0, Ordering::Release);
+        // A synchronous completion can already have published a new PI.
+        {
+            let scan = self.scan_state.lock().unwrap();
+
+            if scan.tune_pending || scan.is_scan_in_progress() {
+                self.current_frequency_khz
+                    .store(frequency_khz as i32, Ordering::Release);
+                self.trusted_pi.store(0, Ordering::Release);
+            }
+        }
+
         log_msg!(
             self.log,
             "tune",
