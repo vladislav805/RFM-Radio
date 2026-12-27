@@ -95,6 +95,9 @@ impl QcomSysOps for FakeQcomSysOps {
 }
 
 struct FakeV4l2 {
+    tuners: Mutex<Vec<v4l2::V4l2Tuner>>,
+    reject_tuner: AtomicBool,
+    reject_region: AtomicBool,
     ctrls_written: Mutex<Vec<(u32, i32)>>,
     freq_writes_khz: Mutex<Vec<u32>>,
     freq_reads_khz: Mutex<VecDeque<u32>>,
@@ -121,6 +124,9 @@ struct FakeV4l2 {
 impl FakeV4l2 {
     fn new() -> Arc<Self> {
         Arc::new(Self {
+            tuners: Mutex::new(Vec::new()),
+            reject_tuner: AtomicBool::new(false),
+            reject_region: AtomicBool::new(false),
             ctrls_written: Mutex::new(Vec::new()),
             freq_writes_khz: Mutex::new(Vec::new()),
             freq_reads_khz: Mutex::new(VecDeque::new()),
@@ -219,6 +225,10 @@ impl V4l2Device for FakeV4l2 {
             _ => {}
         }
 
+        if id == qcom_controls::V4L2_CTRL_REGION && self.reject_region.load(Ordering::SeqCst) {
+            return Err(io::Error::from_raw_os_error(libc::EIO));
+        }
+
         if id == qcom_controls::V4L2_CTRL_RDS_ON && self.fail_rds_on.load(Ordering::SeqCst) {
             return Err(io::Error::from_raw_os_error(libc::EIO));
         }
@@ -249,6 +259,12 @@ impl V4l2Device for FakeV4l2 {
     }
 
     fn set_tuner(&self, _fd: i32, _tuner: &v4l2::V4l2Tuner) -> io::Result<()> {
+        self.tuners.lock().unwrap().push(*_tuner);
+
+        if self.reject_tuner.load(Ordering::SeqCst) {
+            return Err(io::Error::from_raw_os_error(libc::EIO));
+        }
+
         Ok(())
     }
 
@@ -1434,6 +1450,49 @@ fn search_station_list_uses_offsets_on_rtc6226_and_absolute_on_iris() {
         vec![87_500, 101_100]
     );
     backend_iris.shutdown();
+}
+
+#[test]
+fn iris_complete_tuner_writes_preserve_policy() {
+    let dev = FakeV4l2::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        RecordingEventSink::new(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+    backend.init().unwrap();
+    let check = |low, high, mode| {
+        let t = *dev.tuners.lock().unwrap().last().unwrap();
+        assert_eq!(
+            (t.index, t.tuner_type, t.rangelow, t.rangehigh, t.audmode),
+            (
+                0,
+                v4l2::V4L2_TUNER_RADIO,
+                khz_to_freq(low),
+                khz_to_freq(high),
+                mode
+            )
+        );
+    };
+
+    backend.set_stereo(true).unwrap();
+    check(87500, 108000, 1);
+    backend.core.on_stereo_mode_event(false);
+    backend.set_region(StartupRegion::Europe).unwrap();
+    check(87500, 108000, 1);
+    backend.set_stereo(false).unwrap();
+    backend.core.on_stereo_mode_event(true);
+    backend.set_region(StartupRegion::Japan).unwrap();
+    check(76000, 95000, 0);
+    dev.reject_tuner.store(true, Ordering::SeqCst);
+    assert!(backend.set_stereo(true).is_err());
+    dev.reject_tuner.store(false, Ordering::SeqCst);
+    dev.reject_region.store(true, Ordering::SeqCst);
+    assert!(backend.set_region(StartupRegion::Europe).is_err());
+    check(76000, 95000, 0);
+    backend.set_stereo(true).unwrap();
+    check(76000, 95000, 1);
 }
 
 #[test]

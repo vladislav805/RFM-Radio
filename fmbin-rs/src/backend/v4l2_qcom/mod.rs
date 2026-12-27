@@ -168,6 +168,14 @@ impl Backend for V4l2QcomBackend {
             return self.core.rollback_enable(ERR_FAILED);
         }
 
+        if self.core.variant == QcomVariant::Iris {
+            self.core.storage.lock().unwrap().stereo_type = if config.stereo {
+                protocol::StereoMode::Stereo
+            } else {
+                protocol::StereoMode::Mono
+            };
+        }
+
         if !self.core.apply_band(config.region) {
             return self.core.rollback_enable(ERR_CANT_SET_REGION);
         }

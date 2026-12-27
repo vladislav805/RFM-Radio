@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use crate::backend::qcom_controls::V4L2_CTRL_RDS_GROUP_MASK;
 use crate::backend::v4l2_base::freq_to_khz;
-use crate::backend::v4l2_qcom::protocol::{self, FmTunerState, StereoMode};
+use crate::backend::v4l2_qcom::protocol::{self, FmTunerState};
 use crate::backend::v4l2_qcom::state::{QcomCore, QcomVariant, V4l2ScanTerminal};
 use crate::log_msg;
 use crate::protocol::state::RadioStatePatch;
@@ -154,7 +154,7 @@ impl QcomCore {
         }
     }
 
-    fn on_stereo_mode_event(&self, is_stereo: bool) {
+    pub(super) fn on_stereo_mode_event(&self, is_stereo: bool) {
         if self.variant == QcomVariant::Rtc6226 {
             log_msg!(
                 self.log,
@@ -166,11 +166,6 @@ impl QcomCore {
         }
 
         log_msg!(self.log, "event", "stereo={}", i32::from(is_stereo));
-        self.storage.lock().unwrap().stereo_type = if is_stereo {
-            StereoMode::Stereo
-        } else {
-            StereoMode::Mono
-        };
         let mut patch = RadioStatePatch::empty();
         patch.stereo = Some(is_stereo);
         self.sink.send_radio_state_patch(&patch);

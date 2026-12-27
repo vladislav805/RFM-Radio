@@ -776,6 +776,10 @@ tune initial frequency
 unmute last
 ```
 
+Iris writes both band limits and requested audmode on each S_TUNER. Stereo
+events report reception only. If the region control fails after S_TUNER, try
+to restore the previous range.
+
 RDS setup must occur before band setup. Existing code records that the driver
 rejects `RDS_ON` if band is configured first. Preserve this ordering unless
 verified on target hardware.

@@ -50,6 +50,18 @@ impl QcomCore {
             .set_ctrl(qcom_controls::V4L2_CTRL_ANTENNA, antenna as i32)
     }
 
+    fn iris_tuner(region: StartupRegion, mode: protocol::StereoMode) -> v4l2::V4l2Tuner {
+        let profile = get_region_profile(region);
+        v4l2::V4l2Tuner {
+            index: 0,
+            tuner_type: v4l2::V4L2_TUNER_RADIO,
+            rangelow: khz_to_freq(profile.lower_frequency_khz),
+            rangehigh: khz_to_freq(profile.upper_frequency_khz),
+            audmode: mode as u32,
+            ..Default::default()
+        }
+    }
+
     /// Configures V4L2 tuner band limits (and Iris region CID; on RTC6226 preserves `audmode`).
     pub(super) fn apply_band(&self, region: StartupRegion) -> bool {
         let Some(fd) = self.v4l2.fd() else {
@@ -60,13 +72,9 @@ impl QcomCore {
 
         match self.variant {
             QcomVariant::Iris => {
-                let tuner = v4l2::V4l2Tuner {
-                    index: 0,
-                    tuner_type: v4l2::V4L2_TUNER_RADIO,
-                    rangelow: khz_to_freq(profile.lower_frequency_khz),
-                    rangehigh: khz_to_freq(profile.upper_frequency_khz),
-                    ..v4l2::V4l2Tuner::default()
-                };
+                let mut current = self.current_region.lock().unwrap();
+                let mode = self.storage.lock().unwrap().stereo_type;
+                let tuner = Self::iris_tuner(region, mode);
 
                 if self.v4l2.dev.set_tuner(fd, &tuner).is_err() {
                     return false;
@@ -76,8 +84,22 @@ impl QcomCore {
                     .v4l2
                     .set_ctrl(qcom_controls::V4L2_CTRL_REGION, profile.legacy_band)
                 {
-                    *self.current_region.lock().unwrap() = region;
+                    *current = region;
                     return true;
+                }
+
+                let tuner_failed = self
+                    .v4l2
+                    .dev
+                    .set_tuner(fd, &Self::iris_tuner(*current, mode))
+                    .is_err();
+
+                if tuner_failed {
+                    log_msg!(
+                        self.log,
+                        "error",
+                        "failed to restore Iris tuner after REGION failure"
+                    );
                 }
 
                 false
@@ -297,7 +319,15 @@ impl QcomCore {
 
         match self.variant {
             QcomVariant::Iris => {
-                tuner.audmode = mode as u32;
+                let region = self.current_region.lock().unwrap();
+                tuner = Self::iris_tuner(*region, mode);
+
+                if self.v4l2.dev.set_tuner(fd, &tuner).is_err() {
+                    return false;
+                }
+
+                self.storage.lock().unwrap().stereo_type = mode;
+                return true;
             }
             QcomVariant::Rtc6226 => {
                 // Preserve the RTC6226 frequency range when changing only audmode.
