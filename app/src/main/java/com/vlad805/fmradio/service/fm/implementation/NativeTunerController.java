@@ -40,6 +40,7 @@ public final class NativeTunerController {
     @SuppressLint("SdCardPath")
     private static final String APP_ROOT_PATH = "/data/data/" + BuildConfig.APPLICATION_ID + "/files/";
     private static final long DUPLICATE_TUNE_WINDOW_MS = 1500L;
+    private static final int HCI_TUNE_TIMEOUT_MS = 4000;
     private static final long PROBE_TIMEOUT_MS = 5_000L;
 
     public static final class ProbeResult {
@@ -261,12 +262,14 @@ public final class NativeTunerController {
         if (session != null) {
             stopSessionAsync(session, null);
         }
+        invalidateDuplicateTuneFilter();
     }
 
     public void enable() {
         synchronized (mSessionLock) {
             mDisableRequested = false;
         }
+        invalidateDuplicateTuneFilter();
         notifyStatus(TunerStatus.ENABLING);
         enableImpl(new Callback<>() {
             @Override
@@ -297,6 +300,7 @@ public final class NativeTunerController {
         if (session == null) {
             return;
         }
+        invalidateDuplicateTuneFilter();
         session.send(new Request("disable", 5000)
                 .onResponse(result -> detachAndStopSession(session))
                 .onError(error -> {
@@ -305,11 +309,16 @@ public final class NativeTunerController {
                 }));
     }
 
+    private void invalidateDuplicateTuneFilter() {
+        mLastRequestedFrequencyKhz = Integer.MIN_VALUE;
+        mLastRequestedFrequencyAtMs = 0L;
+    }
+
     public void setFrequency(final int kHz) {
         if (mDriverKind == TunerDriver.HCI_QCOM) {
             final long now = System.currentTimeMillis();
+
             if (mLastRequestedFrequencyKhz == kHz && now - mLastRequestedFrequencyAtMs < DUPLICATE_TUNE_WINDOW_MS) {
-                notifyFrequencyChanged(kHz);
                 return;
             }
 
@@ -317,32 +326,59 @@ public final class NativeTunerController {
             mLastRequestedFrequencyAtMs = now;
         }
 
-        sendCommand(new Request("setfreq " + kHz).onResponse(data -> {
-            if (isOkResponse(data)) {
-                notifyFrequencyChanged(kHz);
-            }
-        }));
+        final int timeout = mDriverKind == TunerDriver.HCI_QCOM
+                ? HCI_TUNE_TIMEOUT_MS
+                : 1000;
+        sendCommand(new Request("setfreq " + kHz, timeout)
+                .onResponse(data -> {
+                    if (!isOkResponse(data)) {
+                        invalidateDuplicateTuneFilter();
+                        notifyError("Failed to tune to " + kHz + " kHz");
+                        return;
+                    }
+
+                    // HCI publishes the confirmed frequency and atomic station metadata reset
+                    // via its TUNE_STATUS state patch; do not fake success on dispatch ACK.
+                    if (mDriverKind != TunerDriver.HCI_QCOM) {
+                        notifyFrequencyChanged(kHz);
+                    }
+                })
+                .onError(error -> {
+                    invalidateDuplicateTuneFilter();
+                    notifyError(error.getMessage() != null ? error.getMessage() : "Failed to tune");
+                }));
     }
 
     public void jump(final int direction) {
-        sendCommand(new Request("jump " + direction, 1500).onResponse(data -> {
-            final int result = Utils.parseInt(data);
-            if (result < 0 || result == Integer.MAX_VALUE) {
-                notifyError("Error while jumping");
-                return;
-            }
-            // Qualcomm V4L2 and RTC6226 publish the actual frequency in their TUNE_SUCC state patch.
-            if (
-                    result > 0 &&
-                    mDriverKind != TunerDriver.V4L2_QCOM &&
-                    mDriverKind != TunerDriver.V4L2_RTC6226
-            ) {
-                notifyFrequencyChanged(result);
-            }
-        }));
+        invalidateDuplicateTuneFilter();
+        final int timeout = mDriverKind == TunerDriver.HCI_QCOM
+                ? HCI_TUNE_TIMEOUT_MS
+                : 1500;
+        sendCommand(new Request("jump " + direction, timeout)
+                .onResponse(data -> {
+                    final int result = Utils.parseInt(data);
+                    if (result < 0 || result == Integer.MAX_VALUE) {
+                        notifyError("Error while jumping");
+                        return;
+                    }
+                    // Qualcomm V4L2, RTC6226 and HCI publish the actual frequency and atomic
+                    // metadata reset in their tune-event state patch; do not fake from reply.
+                    if (
+                            result > 0 &&
+                            mDriverKind != TunerDriver.V4L2_QCOM &&
+                            mDriverKind != TunerDriver.V4L2_RTC6226 &&
+                            mDriverKind != TunerDriver.HCI_QCOM
+                    ) {
+                        notifyFrequencyChanged(result);
+                    }
+                })
+                .onError(error -> notifyError(
+                        error.getMessage() != null ? error.getMessage() : "Error while jumping"
+                )));
     }
 
     public void hwSeek(final int direction) {
+        invalidateDuplicateTuneFilter();
         sendCommand(new Request("seekhw " + direction, 4000).onResponse(data -> {
             if (data == null || !data.startsWith("ok")) {
                 notifyError("Error while hwSeek: " + data);
@@ -350,21 +386,39 @@ public final class NativeTunerController {
         }));
     }
 
-    public void hwSearch() {
-        sendCommand(new Request("searchhw", 4000)
-                .onResponse(data -> {
-                    if (!isOkResponse(data)) {
-                        notifySearchFailed();
-                    }
-                })
-                .onError(error -> notifySearchFailed()));
+    public void hwSearch(final FMEventCallback.Scan scan) {
+        invalidateDuplicateTuneFilter();
+        // HCI can spend 2 s draining cancellation, then 2 s waiting for the band edge.
+        // Allow one more command window for transport, scheduling and the bridge.
+        final int timeout = mDriverKind == TunerDriver.HCI_QCOM ? 6000 : 4000;
+        sendCommand(
+                new Request("searchhw", timeout, scan)
+                        .onResponse(data -> {
+                            if (!isOkResponse(data)) {
+                                scan.onSearchFailed();
+                            }
+                        })
+                        .onError(error -> scan.onSearchFailed())
+        );
     }
 
     public void cancelHwSearch() {
-        sendCommand(new Request("search_cancel", 3000));
+        cancelHwSearch(null);
+    }
+
+    public void cancelHwSearch(@Nullable final Runnable onCompleted) {
+        final Request request = new Request("search_cancel", 3000);
+
+        if (onCompleted != null) {
+            request.onResponse(data -> onCompleted.run())
+                    .onError(error -> onCompleted.run());
+        }
+
+        sendCommand(request);
     }
 
     public void startSpectrum() {
+        invalidateDuplicateTuneFilter();
         sendCommand(new Request("spectrum", 4000)
                 .onResponse(data -> {
                     if (!isOkResponse(data)) {
@@ -742,30 +796,6 @@ public final class NativeTunerController {
                     }
 
                     @Override
-                    public void onSearchProgress(final int count) {
-                        final FMEventCallback callback = mEventCallback;
-                        if (callback != null) {
-                            callback.onSearchProgress(count);
-                        }
-                    }
-
-                    @Override
-                    public void onSearchDone(@NonNull final int[] stations) {
-                        final FMEventCallback callback = mEventCallback;
-                        if (callback != null) {
-                            callback.onSearchDone(stations);
-                        }
-                    }
-
-                    @Override
-                    public void onSearchFailed() {
-                        final FMEventCallback callback = mEventCallback;
-                        if (callback != null) {
-                            callback.onSearchFailed();
-                        }
-                    }
-
-                    @Override
                     public void onSpectrumPoint(final int frequencyKhz, final int rmssi, final int sinr) {
                         final FMEventCallback callback = mEventCallback;
 
@@ -858,13 +888,6 @@ public final class NativeTunerController {
         final FMEventCallback callback = mEventCallback;
         if (callback != null) {
             callback.onFrequencyChanged(frequencyKhz);
-        }
-    }
-
-    private void notifySearchFailed() {
-        final FMEventCallback callback = mEventCallback;
-        if (callback != null) {
-            callback.onSearchFailed();
         }
     }
 

@@ -117,9 +117,9 @@ public class NativeEventParserTest {
         assertTrue(callback.patches.isEmpty());
         assertEquals(1, callback.tunerDisabledCount);
 
-        parser.handle(new MapJsonObject().put("type", "search_progress").put("count", 4));
-        parser.handle(new MapJsonObject().put("type", "search_done").put("stations", new ListJsonArray(88000, 101700)));
-        parser.handle(new MapJsonObject().put("type", "search_failed"));
+        NativeEventParser.handleSearch(new MapJsonObject().put("type", "search_progress").put("count", 4), callback);
+        NativeEventParser.handleSearch(new MapJsonObject().put("type", "search_done").put("stations", new ListJsonArray(88000, 101700)), callback);
+        NativeEventParser.handleSearch(new MapJsonObject().put("type", "search_failed"), callback);
 
         assertEquals(1, callback.searchProgressCounts.size());
         assertEquals(Integer.valueOf(4), callback.searchProgressCounts.get(0));
@@ -336,7 +336,7 @@ public class NativeEventParserTest {
         state.applyPatch(callback.patches.get(callback.patches.size() - 1));
     }
 
-    private static final class RecordingCallback implements FMEventCallback {
+    private static final class RecordingCallback implements FMEventCallback, FMEventCallback.Scan {
         final List<TunerStatus> statuses = new ArrayList<>();
         final List<RadioStatePatch> patches = new ArrayList<>();
         final List<Integer> searchProgressCounts = new ArrayList<>();

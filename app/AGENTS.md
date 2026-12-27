@@ -52,8 +52,8 @@ Key flows:
   promotes the service via `startService(ACTION_START)`, and runs
   `prepareBinary() → INSTALLED → launch() → LAUNCHED → attachAudioService() +
   enable() → ENABLED → onEnabled() + startForeground()`.
-  `ROOT_ACCESS_DENIED` and `FATAL_ERROR` clean up audio/tuner and call
-  `stopSelf()`.
+  `ROOT_ACCESS_DENIED` and `FATAL_ERROR` clean up scan ownership, pending
+  pre-scan restoration, audio, and tuner and call `stopSelf()`.
 - **Playback session teardown (`stopPlaybackSession()`)**: separated from
   `onDestroy()` so calling `disable()` while `MainActivity` stays bound does
   not leave a zombie `fmbin`. Stops recording and audio (clearing
@@ -148,8 +148,8 @@ Key flows:
   for `regionName`, `spacingKhz`, `shouldApplyPreference`, and the atomic
   `enable` command.
 - `Request` — command object; default timeout 1000 ms, per-command overrides
-  (init 10 s, enable/disable 5 s, seekhw 4 s, jump 1.5 s, searchhw 60 s,
-  slimbus 2 s).
+  (init 10 s, enable/disable 5 s, setfreq 4 s on HCI and 1 s otherwise, seekhw 4 s, jump 4 s on HCI and 1.5 s otherwise, searchhw 6 s on HCI and 4 s otherwise,
+  slimbus 2 s). On HCI, both `setFrequency` and `jump` wait for the hardware `state` patch rather than reporting success from the dispatch reply, and surface errors on failure/timeout (`setFrequency` also clears the duplicate-tune filter).
 
 ## Communication Layer
 
@@ -180,8 +180,9 @@ Russian and Polish labels.
 keeps the current value. A station reset or stopping the tuner clears it.
 `RadioUIView` shows TP beside PS when the flag is true. When the station supplies
 a country code, the PI line includes its ISO code and flag (e.g. `DE 🇩🇪 · D210`).
-For Qualcomm V4L2, `jump` also updates the displayed frequency through the
-`state` patch from the tune event. Its numeric reply acknowledges the target.
+For Qualcomm V4L2, RTC6226, and `HCI_QCOM`, `jump` also updates the displayed
+frequency through the `state` patch from the tune event. Its numeric reply
+acknowledges the target.
 
 ## Audio
 
@@ -253,6 +254,18 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   all share `FavoriteController.get(...)` and subscribe to changes directly.
 - `FavoritesRecyclerView` delegates station selection and add-current-station
   requests to `MainActivity` via `OnStationActionListener`.
+- Each scan owns its request callbacks. `NativeProcessSession` validates
+  `search_done` payloads before clearing `scanRequest` so malformed frames
+  cannot consume the terminal slot, arms a bounded 2 s per-scan recovery timer
+  if no valid follow-up (`search_done`/`search_failed`/`search_progress`)
+  arrives, and cancels that timer on cancel/restart/progress/disconnect.
+  `FMService` rechecks scan ownership on the main looper before notifying the
+  original listeners and is the single owner of pre-scan station restoration
+  (for cancelled, failed, and empty scans, superseded by any newer
+  tune/seek/jump/scan/spectrum/stop/error), while `NativeTunerController`
+  invalidates the HCI duplicate-tune filter on `hwSearch`/`jump`/`hwSeek`/
+  `startSpectrum`/`enable`/`disable`/`kill` so fast restores always reach
+  `fmbin`, and `StationScanCoordinator` tunes only non-empty scan results.
 - A full hardware search result (`EventListener.onSearchDone`) replaces the
   current list via `FavoriteController.replaceCurrentListStations(...)`.
 

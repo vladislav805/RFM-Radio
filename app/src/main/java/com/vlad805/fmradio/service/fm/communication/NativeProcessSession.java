@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -30,6 +29,7 @@ public final class NativeProcessSession {
     private static final String TAG = "rfm/native";
     private static final String FMBIN_TAG = "fmbin";
     private static final long PROCESS_EXIT_POLL_MS = 50L;
+    private static final long MALFORMED_SEARCH_RECOVERY_TIMEOUT_MS = 2000L;
 
     public interface LifecycleListener {
         void onUnexpectedExit(int exitCode);
@@ -51,7 +51,7 @@ public final class NativeProcessSession {
     private final LifecycleListener lifecycleListener;
     private final Object stateLock = new Object();
     private final Object writerLock = new Object();
-    private final Queue<Request> requestQueue = new ArrayDeque<>();
+    private final ArrayDeque<Request> requestQueue = new ArrayDeque<>();
     private final Map<Long, PendingRequest> pendingRequests = new HashMap<>();
     private final CountDownLatch readyLatch = new CountDownLatch(1);
     private final ScheduledExecutorService timeoutExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -64,6 +64,11 @@ public final class NativeProcessSession {
     private BufferedWriter writer;
     private PendingRequest activeRequest;
     private Throwable launchFailure;
+    // A scan can finish before its start reply. Guard both paths with stateLock.
+    private Request scanRequest;
+    private boolean scanDispatched;
+    private ScheduledFuture<?> malformedSearchTimeout;
+    private long malformedSearchRecoveryTimeoutMs = MALFORMED_SEARCH_RECOVERY_TIMEOUT_MS;
     private long nextRequestId = 1L;
     private int nativePid = -1;
     private String nativeBackend;
@@ -150,6 +155,15 @@ public final class NativeProcessSession {
             if (!ready || stopping || exited) {
                 error = new IOException("Native process is not running");
             } else {
+                // Cancellation can be queued before the old start even reaches stdin.
+                if (request.scan != null) {
+                    cancelMalformedSearchTimeoutLocked();
+                    scanRequest = request;
+                    scanDispatched = false;
+                } else if ("search_cancel".equals(request.getCommand())) {
+                    clearScanTrackingLocked();
+                }
+
                 requestQueue.offer(request);
                 error = null;
             }
@@ -179,6 +193,7 @@ public final class NativeProcessSession {
             } else {
                 waitForExistingStop = false;
                 stopping = true;
+                clearScanTrackingLocked();
                 while (!requestQueue.isEmpty()) {
                     cancelled.add(requestQueue.remove());
                 }
@@ -250,6 +265,11 @@ public final class NativeProcessSession {
 
             pending = new PendingRequest(nextRequestId++, request);
             activeRequest = pending;
+
+            if (request == scanRequest) {
+                scanDispatched = true;
+            }
+
             pendingRequests.put(pending.id, pending);
             pending.timeout = timeoutExecutor.schedule(
                     () -> onRequestTimeout(pending.id),
@@ -274,6 +294,10 @@ public final class NativeProcessSession {
             return;
         }
 
+        handleMessage(json);
+    }
+
+    private void handleMessage(final JSONObject json) {
         final String type = json.optString("type", "");
         switch (type) {
             case "ready":
@@ -282,6 +306,61 @@ public final class NativeProcessSession {
             case "response":
                 handleResponse(json);
                 break;
+            case "search_done": {
+                final int[] stations = NativeEventParser.parseSearchDone(json);
+
+                if (stations == null) {
+                    Log.w(TAG, "Ignoring malformed search_done payload");
+                    synchronized (stateLock) {
+                        if (scanRequest != null && scanDispatched && malformedSearchTimeout == null) {
+                            final Request owner = scanRequest;
+                            malformedSearchTimeout = timeoutExecutor.schedule(
+                                    () -> onMalformedSearchRecoveryTimeout(owner),
+                                    malformedSearchRecoveryTimeoutMs,
+                                    TimeUnit.MILLISECONDS
+                            );
+                        }
+                    }
+                    return;
+                }
+
+                final FMEventCallback.Scan scan;
+
+                synchronized (stateLock) {
+                    if (scanRequest == null || !scanDispatched) {
+                        return;
+                    }
+
+                    scan = scanRequest.scan;
+                    clearScanTrackingLocked();
+                }
+
+                // Delivery may race a cancel and a new request on the main thread.
+                scan.onSearchDone(stations);
+                break;
+            }
+            case "search_failed":
+            case "search_progress": {
+                final FMEventCallback.Scan scan;
+
+                synchronized (stateLock) {
+                    if (scanRequest == null || !scanDispatched) {
+                        return;
+                    }
+
+                    scan = scanRequest.scan;
+
+                    if ("search_progress".equals(type)) {
+                        cancelMalformedSearchTimeoutLocked();
+                    } else {
+                        clearScanTrackingLocked();
+                    }
+                }
+
+                // Parsing and delivery may race a cancel and a new request.
+                NativeEventParser.handleSearch(json, scan);
+                break;
+            }
             default:
                 eventParser.handle(json);
                 break;
@@ -307,7 +386,10 @@ public final class NativeProcessSession {
 
     private void handleResponse(final JSONObject json) {
         final long id = json.optLong("id", -1L);
+        final String data = json.optString("data", "");
         final PendingRequest pending;
+        final boolean alreadyFinished;
+
         synchronized (stateLock) {
             pending = pendingRequests.remove(id);
             if (pending == null) {
@@ -320,15 +402,56 @@ public final class NativeProcessSession {
             if (activeRequest == pending) {
                 activeRequest = null;
             }
+
+            alreadyFinished = scanFinishedBeforeReply(pending);
+
+            if (scanRequest == pending.request && !data.startsWith("ok")) {
+                clearScanTrackingLocked();
+            }
         }
 
         try {
-            pending.request.fire(json.optString("data", ""));
+            if (!alreadyFinished) {
+                pending.request.fire(data);
+            }
         } catch (final RuntimeException e) {
             Log.e(TAG, "Native response callback failed", e);
         } finally {
             dispatchNextRequest();
         }
+    }
+
+    private boolean scanFinishedBeforeReply(final PendingRequest pending) {
+        return pending.request.scan != null && scanRequest != pending.request;
+    }
+
+    private void cancelMalformedSearchTimeoutLocked() {
+        if (malformedSearchTimeout != null) {
+            malformedSearchTimeout.cancel(false);
+            malformedSearchTimeout = null;
+        }
+    }
+
+    private void clearScanTrackingLocked() {
+        scanRequest = null;
+        scanDispatched = false;
+        cancelMalformedSearchTimeoutLocked();
+    }
+
+    private void onMalformedSearchRecoveryTimeout(final Request owner) {
+        final FMEventCallback.Scan scan;
+
+        synchronized (stateLock) {
+            if (scanRequest != owner) {
+                return;
+            }
+
+            scan = scanRequest.scan;
+            clearScanTrackingLocked();
+        }
+
+        Log.w(TAG, "Scan did not recover after malformed search_done; failing scan");
+        scan.onSearchFailed();
     }
 
     private void onRequestTimeout(final long id) {
@@ -337,6 +460,8 @@ public final class NativeProcessSession {
 
     private void completeWithError(final long id, final Throwable error) {
         final PendingRequest pending;
+        final boolean alreadyFinished;
+
         synchronized (stateLock) {
             pending = pendingRequests.remove(id);
             if (pending == null) {
@@ -348,10 +473,31 @@ public final class NativeProcessSession {
             if (activeRequest == pending) {
                 activeRequest = null;
             }
+
+            alreadyFinished = scanFinishedBeforeReply(pending);
+
+            if (scanRequest == pending.request) {
+                clearScanTrackingLocked();
+
+                // Native may still start and mute. Cancel before dispatching a queued retry.
+                if (
+                        "hci_qcom".equals(nativeBackend) &&
+                        !stopping &&
+                        !exited &&
+                        (
+                            requestQueue.isEmpty() ||
+                            !"search_cancel".equals(requestQueue.peek().getCommand())
+                        )
+                ) {
+                    requestQueue.addFirst(new Request("search_cancel", 3000));
+                }
+            }
         }
 
         try {
-            pending.request.fireError(error);
+            if (!alreadyFinished) {
+                pending.request.fireError(error);
+            }
         } catch (final RuntimeException e) {
             Log.e(TAG, "Native error callback failed", e);
         } finally {
@@ -435,10 +581,14 @@ public final class NativeProcessSession {
                 if (pending.timeout != null) {
                     pending.timeout.cancel(false);
                 }
-                failed.add(pending.request);
+
+                if (!scanFinishedBeforeReply(pending)) {
+                    failed.add(pending.request);
+                }
             }
             pendingRequests.clear();
             activeRequest = null;
+            clearScanTrackingLocked();
             while (!requestQueue.isEmpty()) {
                 failed.add(requestQueue.remove());
             }

@@ -124,6 +124,9 @@ public class FMService extends Service implements RadioServiceController, FMEven
     private Storage mStorage;
     private RadioState mState;
     private boolean mSessionActive = false;
+    private Scan mScan;
+    private int mPendingScanRestoreKhz = 0;
+    private long mScanRestoreToken = 0L;
     private boolean mSpectrumActive = false;
     private boolean mCaptureActive;
     private boolean mRecordAction;
@@ -236,7 +239,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
     };
 
-    private void runOnMainThread(@NonNull final Runnable action) {
+    protected void runOnMainThread(@NonNull final Runnable action) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             action.run();
         } else {
@@ -395,6 +398,11 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
     @Override
     public void setFrequency(final int kHz) {
+        cancelPendingScanRestore();
+        applyFrequencyCommand(kHz);
+    }
+
+    protected void applyFrequencyCommand(final int kHz) {
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
             mTunerDriver.setFrequency(kHz);
         }
@@ -402,6 +410,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
     @Override
     public void jump(@NonNull final Direction direction) {
+        cancelPendingScanRestore();
+
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
             mTunerDriver.jump(direction.getValue());
         }
@@ -409,6 +419,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
     @Override
     public void hwSeek(@NonNull final Direction direction) {
+        cancelPendingScanRestore();
+
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
             mWidgetSeeking = true;
             mMainHandler.removeCallbacks(mClearWidgetSeeking);
@@ -421,19 +433,66 @@ public class FMService extends Service implements RadioServiceController, FMEven
     @Override
     public void hwSearch() {
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
-            mTunerDriver.hwSearch();
+            final int restoreKhz = mPendingScanRestoreKhz > 0
+                    ? mPendingScanRestoreKhz
+                    : mState.getFrequency();
+            final long startToken = cancelPendingScanRestore();
+            mScan = new Scan(restoreKhz > 0 ? restoreKhz : 0, startToken);
+            mTunerDriver.hwSearch(mScan);
         }
     }
 
     @Override
     public void cancelHwSearch() {
+        final Scan cancelled = mScan;
+        mScan = null;
+        final int restoreKhz = cancelled != null && cancelled.restoreFrequencyKhz > 0
+                ? cancelled.restoreFrequencyKhz
+                : mPendingScanRestoreKhz;
+
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
-            mTunerDriver.cancelHwSearch();
+            if (restoreKhz > 0) {
+                final long token = ++mScanRestoreToken;
+                mPendingScanRestoreKhz = restoreKhz;
+                mTunerDriver.cancelHwSearch(() -> runOnMainThread(() -> {
+                    if (mScanRestoreToken != token || mPendingScanRestoreKhz != restoreKhz) {
+                        return;
+                    }
+
+                    mPendingScanRestoreKhz = 0;
+                    restorePreScanFrequency(restoreKhz);
+                }));
+            } else {
+                mTunerDriver.cancelHwSearch();
+            }
+        } else {
+            cancelPendingScanRestore();
         }
+    }
+
+    private long cancelPendingScanRestore() {
+        mPendingScanRestoreKhz = 0;
+        return ++mScanRestoreToken;
+    }
+
+    private void restorePreScanFrequency(final int targetKhz) {
+        if (
+                targetKhz <= 0 ||
+                mDestroyed ||
+                mTunerDriver == null ||
+                mState == null ||
+                mState.getStatus() != TunerStatus.ENABLED
+        ) {
+            return;
+        }
+
+        setFrequency(targetKhz);
     }
 
     @Override
     public void startSpectrum() {
+        cancelPendingScanRestore();
+
         if (mTunerDriver == null || mState.getStatus() != TunerStatus.ENABLED) {
             return;
         }
@@ -539,6 +598,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
     @Override
     public void removeEventListener(@NonNull final EventListener listener) {
         mEventListeners.remove(listener);
+
+        if (mScan != null) {
+            mScan.listeners.remove(listener);
+        }
     }
 
     // --- Session & service teardown ---
@@ -548,6 +611,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
      * while keeping service-level listeners alive for bound UI clients.
      */
     private void stopPlaybackSession(final boolean gracefulTunerDisable) {
+        mScan = null;
+        cancelPendingScanRestore();
         final TunerStatus previousStatus = mState.getStatus();
         final boolean wasActive = mSessionActive
                 || previousStatus != TunerStatus.IDLE
@@ -736,6 +801,9 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 case ROOT_ACCESS_DENIED:
                 case FATAL_ERROR: {
                     Log.e(TAG, "Session aborted with status=" + status);
+                    mScan = null;
+                    cancelPendingScanRestore();
+                    mSpectrumActive = false;
                     mSessionActive = false;
                     mAppliedAutoAf = null;
 
@@ -788,40 +856,64 @@ public class FMService extends Service implements RadioServiceController, FMEven
         });
     }
 
-    @Override
-    public void onSearchProgress(final int count) {
-        runOnMainThread(() -> {
-            if (mDestroyed) {
-                return;
-            }
-            for (final EventListener listener : mEventListeners) {
-                listener.onSearchProgress(count);
-            }
-        });
-    }
+    // Only the main thread reads or changes scan ownership and listener membership.
+    private final class Scan implements FMEventCallback.Scan {
+        final Set<EventListener> listeners = new CopyOnWriteArraySet<>(mEventListeners);
+        final int restoreFrequencyKhz;
+        final long startToken;
 
-    @Override
-    public void onSearchDone(@NonNull final int[] stations) {
-        runOnMainThread(() -> {
-            if (mDestroyed) {
-                return;
-            }
-            for (final EventListener listener : mEventListeners) {
-                listener.onSearchDone(stations);
-            }
-        });
-    }
+        Scan(final int restoreFrequencyKhz, final long startToken) {
+            this.restoreFrequencyKhz = restoreFrequencyKhz;
+            this.startToken = startToken;
+        }
 
-    @Override
-    public void onSearchFailed() {
-        runOnMainThread(() -> {
-            if (mDestroyed) {
-                return;
-            }
-            for (final EventListener listener : mEventListeners) {
-                listener.onSearchFailed();
-            }
-        });
+        @Override public void onSearchProgress(final int count) {
+            runOnMainThread(() -> {
+                if (mDestroyed || mScan != this) {
+                    return;
+                }
+
+                for (EventListener listener : listeners) {
+                    listener.onSearchProgress(count);
+                }
+            });
+        }
+
+        @Override public void onSearchDone(@NonNull final int[] stations) {
+            runOnMainThread(() -> {
+                if (mDestroyed || mScan != this) {
+                    return;
+                }
+
+                mScan = null;
+
+                for (EventListener listener : listeners) {
+                    listener.onSearchDone(stations);
+                }
+
+                if (stations.length == 0 && restoreFrequencyKhz > 0 && mScanRestoreToken == startToken) {
+                    restorePreScanFrequency(restoreFrequencyKhz);
+                }
+            });
+        }
+
+        @Override public void onSearchFailed() {
+            runOnMainThread(() -> {
+                if (mDestroyed || mScan != this) {
+                    return;
+                }
+
+                mScan = null;
+
+                for (EventListener listener : listeners) {
+                    listener.onSearchFailed();
+                }
+
+                if (restoreFrequencyKhz > 0 && mScanRestoreToken == startToken) {
+                    restorePreScanFrequency(restoreFrequencyKhz);
+                }
+            });
+        }
     }
 
     @Override
@@ -972,7 +1064,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         updateWidget();
     }
 
-    private void updateWidget() {
+    protected void updateWidget() {
         if (mState == null) {
             return;
         }

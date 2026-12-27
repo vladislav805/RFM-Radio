@@ -210,9 +210,16 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 ## service/fm/ Contract
 
 - `FMEventCallback` — typed callbacks (`onStatusChanged`, `onFrequencyChanged`,
-  `onStatePatch`, `onSearchProgress`, `onSearchDone`, `onSearchFailed`,
+  `onStatePatch`,
   `onInvalidAntennaError`, `onError`, `onTunerDisabled`, `onUnexpectedExit`);
   implemented by `FMService`.
+- `FMEventCallback.Scan` belongs to one `searchhw` request. Start errors use
+  that callback directly. The stdout reader captures it under the session
+  lock before parsing progress or a terminal result. On the main looper the
+  service checks that the same scan is still active before delivery to its
+  original listeners. Unregistering drops that listener from the scan.
+  Cancel, replacement and playback teardown invalidate pending deliveries.
+  This ownership is local to Java and adds no ID to vendor events.
 - `RadioStatePatch.java` — nullable fields (frequency, ps, rt, pi, country,
   pty, af, stereo, rmssi, sinr, and RT+ fields indexed by content type
   with per-field update and deletion); `isEmpty()`. `NativeEventParser` reads
@@ -262,7 +269,10 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `setupTunerByPreferences(changed)` reads `SharedPreferences` via `Storage`
   and applies; a spacing change re-applies stereo afterwards (vendor quirk).
 - `setFrequency`: `HCI_QCOM` only — suppresses a repeated tune within
-  `DUPLICATE_TUNE_WINDOW_MS` = 1500 ms.
+  `DUPLICATE_TUNE_WINDOW_MS` = 1500 ms (cleared on non-`ok` reply or error),
+  uses a 4000 ms timeout so native search cancellation + drain can complete, and
+  waits for the hardware `state` patch instead of optimistically updating
+  frequency on dispatch `ok`.
 - `refreshAudioRoute()`: `HCI_QCOM` only — `slimbus 0` then `slimbus 1` (2000 ms
   timeouts each); restarts the audio transport when the output device
   changes. No-op on V4L2 backends.
@@ -313,15 +323,32 @@ An omitted key preserves the current value. `RadioState.hasTrafficProgramme()`
 defaults to false and returns to false on idle. The tuner card shows TP beside
 the PS label while the flag is true.
 
-For Qualcomm V4L2, `NativeTunerController.jump()` takes the displayed frequency
-from the tune event's `state` patch. The numeric command reply acknowledges the
-target and can arrive after the event. `HCI_QCOM` and Exynos also apply the frequency
-returned by `jump`.
+For Qualcomm V4L2, RTC6226, and `HCI_QCOM`, `NativeTunerController.jump()`
+takes the displayed frequency from the tune event's `state` patch. The numeric
+command reply acknowledges the target and can arrive before or after the event.
+Exynos also applies the frequency returned by `jump`.
 
 `Request.java` — command object: `command` + `timeout` (default 1000 ms),
 fluent `onResponse`/`onError`, `fire`/`fireError`. Per-command timeouts
 used by `NativeTunerController`: `init` 10000, `enable`/`disable` 5000,
-`seekhw` 4000, `jump` 1500, `searchhw` 60000, `slimbus` 2000 ms.
+`setfreq` 4000 on HCI (1000 otherwise), `seekhw` 4000, `jump` 4000 on HCI
+(1500 otherwise), `searchhw` 6000 on HCI (4000 otherwise), `slimbus` 2000 ms.
+
+The HCI scan start timer begins at dispatch, before writing stdin. Queue time
+is excluded. Rust handles `searchhw` synchronously. The remaining cancellation
+drain (up to 2000 ms from cancellation, including time spent awaiting its ACK)
+precedes mute and tune transmission. After tune submission the band-edge wait
+gets a fresh 2000 ms. Mute, tune, scan submission and error-path unmute use raw
+transmits without another completion wait. One additional 2000 ms command
+window provides margin for those calls, locks, scheduling and both pipe
+directions. These costs have no hard upper bound. The separate 60 s inactivity
+watchdog runs during scanning.
+
+HCI terminal events can precede the start reply. The session consumes the
+first terminal outcome and ignores late replies by request ID. If startup
+times out while still owned, queue cancellation before the next request so
+a late start can release mute. Events lack wire IDs. Rust still handles the
+cancel tail and pre-acceptance events after a retry is dispatched.
 
 ## service/audio/
 
@@ -586,7 +613,9 @@ Storage: JSON files in `getExternalFilesDir()/favorites/<name>.json`
   owns `SignalHistoryBuffer` (80 samples), the live stacked SINR/RMSSI
   `SignalGraphView` inspector bottom sheet (`bottom_sheet_signal_inspector`), and
   `extended_signal_info` polling (350 ms while open, 2000 ms normal),
-  `StationScanCoordinator` manages the band scan dialog/progress flow, and
+  `StationScanCoordinator` manages the band scan dialog/progress flow and tunes
+  non-empty scan results (`FMService` owns pre-scan frequency restoration on
+  cancel, failure, and empty scan completion), and
   `RadioPermissionHelper` encapsulates recording and legacy playback runtime
   permission requests.
 
