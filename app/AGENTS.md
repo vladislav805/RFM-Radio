@@ -195,7 +195,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   on `FMService`'s `MediaSessionCompat`, and software gain compensation). Does
   not poll recording progress (`RecordService` is the sole progress source).
 - `LightAudioService` (API < 26, legacy): `AudioRecord` (source 1998) →
-  `AudioTrack` bridge loop at 44.1 kHz, retaining `FOR_MEDIA` speaker routing.
+  `AudioTrack` bridge loop at 44.1 kHz with worker-owned devices, retaining `FOR_MEDIA` speaker routing.
 - Both implement `IAudioRecordable` (start/stop record, `updateRds`) and feed
   the configurable pre-roll ring buffer (0/5/10/15/30 s) in `PcmRecorderSession`.
 - `AudioService.requestForFocus` is the only AudioFocus point

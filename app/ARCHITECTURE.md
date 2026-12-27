@@ -376,8 +376,9 @@ used by `NativeTunerController`: `init` 10000, `enable`/`disable` 5000,
   1998, 44100) → `AudioTrack` (`STREAM_MUSIC`) loop on a thread; the same
   `PcmRecorderSession.append()` sits on the capture path; same pre-roll;
   retains `FOR_MEDIA` speaker toggle (and `HCI_QCOM` Slimbus callback if used).
-  Note: writes into `PcmRecorderSession` happen synchronously on the audio
-  thread (unlike `RoutingAudioService`'s queued writer).
+  Each worker owns and releases both devices. Stop detaches its history and
+  unblocks native I/O asynchronously. Partial output writes advance by shorts.
+  Both capture paths append once per read and use the same queued writer.
 
 ## service/recording/
 

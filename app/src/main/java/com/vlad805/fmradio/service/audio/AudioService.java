@@ -386,10 +386,19 @@ public abstract class AudioService implements IAudioRecordable {
 					mBufferSize
 			);
 
-			sleep(200);
+			boolean initialized = false;
 
-			if (recorder.getState() == AudioRecord.STATE_INITIALIZED) { // If works, then done
-				return recorder;
+			try {
+				sleep(200);
+				initialized = recorder.getState() == AudioRecord.STATE_INITIALIZED;
+
+				if (initialized) {
+					return recorder;
+				}
+			} finally {
+				if (!initialized) {
+					recorder.release();
+				}
 			}
 		} catch (Exception e) {
 			e.printStackTrace();
