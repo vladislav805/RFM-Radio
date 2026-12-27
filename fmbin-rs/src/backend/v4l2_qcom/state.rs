@@ -5,6 +5,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use crate::backend::qcom_controls::SameFreqPiGuard;
 use crate::backend::v4l2_base::V4l2Handle;
 use crate::backend::v4l2_qcom::bootstrap::classify_v4l2_bootstrap_mode;
 use crate::backend::v4l2_qcom::protocol;
@@ -343,8 +344,10 @@ pub(super) struct QcomCore {
     pub(super) event_thread_running: AtomicBool,
     /// Last tuned or requested frequency in kHz, used to reject stale AF lists after retune.
     pub(super) current_frequency_khz: AtomicI32,
-    /// Last trusted RDS PI code (`0` when unknown/reset), used to reject stale RTC6226 AF lists.
+    /// Last trusted RDS PI code (`0` when unknown/reset), used to reject stale AF lists.
     pub(super) trusted_pi: AtomicI32,
+    /// Same-frequency PI confirmation guard for Qualcomm Iris (unused on RTC6226).
+    pub(super) pi_guard: Mutex<SameFreqPiGuard>,
     /// Monotonic timestamp (ms) until which signal polling pauses after a tune/jump (`METRIC_SETTLE_MS`).
     pub(super) metric_resume_at_ms: AtomicU64,
     /// Latched to `false` once `V4L2_CTRL_IRIS_SINR` fails so polling falls back to RMSSI only.
@@ -404,6 +407,7 @@ impl QcomCore {
             event_thread_running: AtomicBool::new(false),
             current_frequency_khz: AtomicI32::new(0),
             trusted_pi: AtomicI32::new(0),
+            pi_guard: Mutex::new(SameFreqPiGuard::new()),
             metric_resume_at_ms: AtomicU64::new(0),
             sinr_supported: AtomicBool::new(true),
             extended_signal_info: AtomicBool::new(false),
@@ -429,6 +433,11 @@ impl QcomCore {
             spectrum_tune_cond: Condvar::new(),
             spectrum_thread: Mutex::new(None),
         })
+    }
+
+    pub(super) fn reset_pi_state(&self) {
+        self.trusted_pi.store(0, Ordering::Release);
+        self.pi_guard.lock().unwrap().reset();
     }
 
     pub(super) fn finish_seek_or_scan(&self) -> V4l2ScanTerminal {

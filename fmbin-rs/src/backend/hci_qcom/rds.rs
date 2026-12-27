@@ -3,7 +3,7 @@
 use crate::backend::BackendResult;
 use crate::backend::hci_qcom::protocol;
 use crate::backend::hci_qcom::state::{CMD_TIMEOUT_MS, HciCore};
-use crate::backend::qcom_controls::log_qcom_rds_text;
+use crate::backend::qcom_controls::{PiDecision, log_qcom_rds_text};
 use crate::log_msg;
 use crate::protocol::state::RadioStatePatch;
 use crate::radio::rmssi::{format_frequency_list_khz, format_hex_dump};
@@ -130,7 +130,16 @@ impl HciCore {
                 return;
             }
 
-            s.observe_pi(parsed.pi, &mut patch);
+            if s.observe_pi(parsed.pi, &mut patch) == PiDecision::Quarantine {
+                log_msg!(
+                    self.log,
+                    "rds",
+                    "quarantining unconfirmed ps pi={:04x} (trusted={:04x})",
+                    parsed.pi,
+                    s.pi_guard.trusted().unwrap_or(0)
+                );
+                return;
+            }
 
             let tp_changed = s.update_tp(tp, &mut patch);
             let mut ta_changed = false;
@@ -167,7 +176,6 @@ impl HciCore {
         log_qcom_rds_text(self.log, "ps", repacked_slice, &parsed);
         patch.ps = Some(parsed.text);
         patch.pty = Some(parsed.pty as i32);
-        patch.pi = Some(format!("{:04X}", parsed.pi));
         self.sink.send_radio_state_patch(&patch);
     }
 
@@ -219,7 +227,16 @@ impl HciCore {
                 return;
             }
 
-            s.observe_pi(parsed.pi, &mut patch);
+            if s.observe_pi(parsed.pi, &mut patch) == PiDecision::Quarantine {
+                log_msg!(
+                    self.log,
+                    "rds",
+                    "quarantining unconfirmed rt pi={:04x} (trusted={:04x})",
+                    parsed.pi,
+                    s.pi_guard.trusted().unwrap_or(0)
+                );
+                return;
+            }
 
             if s.rt_plus.set_text_payload(&parsed) {
                 s.last_rt_plus = None;
@@ -257,6 +274,12 @@ impl HciCore {
             let mut s = self.state.lock().unwrap();
 
             if !s.is_rds_event_active() {
+                return;
+            }
+
+            let pi = u16::from_le_bytes([params[0], params[1]]);
+
+            if !s.pi_guard.matches_trusted(pi) {
                 return;
             }
 
@@ -306,20 +329,6 @@ impl HciCore {
         repacked[parser::RDS_TEXT_HEADER_SIZE..parser::RDS_TEXT_HEADER_SIZE + tail_len]
             .copy_from_slice(&params[4..4 + tail_len]);
 
-        {
-            let mut s = self.state.lock().unwrap();
-
-            if !s.is_rds_event_active() {
-                return;
-            }
-
-            if s.last_rt_plus == Some(repacked) {
-                return;
-            }
-
-            s.last_rt_plus = Some(repacked);
-        }
-
         let Some(parsed) =
             parser::parse_rds_rt_plus_payload(&repacked, parser::RdsRtPlusKind::Helium)
         else {
@@ -334,6 +343,13 @@ impl HciCore {
                 return;
             }
 
+            let pi = u16::from_le_bytes([params[0], params[1]]);
+
+            if !s.pi_guard.matches_trusted(pi) || s.last_rt_plus == Some(repacked) {
+                return;
+            }
+
+            s.last_rt_plus = Some(repacked);
             s.rt_plus.set_tags(&parsed, false);
             s.update_tp((repacked[4] & 1) != 0, &mut patch);
             s.rt_plus.fields().clone()
@@ -397,7 +413,7 @@ impl HciCore {
                 let c = u16::from_le_bytes([group[4], group[5]]);
                 let d = u16::from_le_bytes([group[6], group[7]]);
 
-                if a == 0 {
+                if a == 0 || !s.pi_guard.matches_trusted(a) {
                     continue;
                 }
 
@@ -456,7 +472,8 @@ impl HciCore {
             let s = self.state.lock().unwrap();
             let stale_af = (af.current_frequency_khz > 0
                 && af.current_frequency_khz as u32 != s.confirmed_frequency_khz)
-                || s.station_pi
+                || s.pi_guard
+                    .trusted()
                     .is_some_and(|pi| af.pi_le() != 0 && af.pi_le() != pi && af.pi_be() != pi);
 
             if stale_af {

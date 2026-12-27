@@ -576,10 +576,19 @@ seek pairs SEARCH_COMPLETE and TUNE_STATUS in either order. Explicit tunes
 and real frequency changes reset station-specific fields. Idle refreshes at
 the same confirmed frequency keep RDS and update reception metrics.
 
-On HCI and Iris, a changed nonzero PI invalidates previous fields including
-AF and RT+. An explicit lock loss has a 10 s grace period checked by normal
-polling. Lock recovery or fresh PS/RT cancels expiry. HCI also checks the
-polled sync flag.
+On HCI and Iris, same-frequency PI changes are guarded by `SameFreqPiGuard`:
+an initial nonzero PI is accepted immediately, `pi == 0` is accepted without
+resetting or confirming a candidate, a single differing nonzero PS/RT packet is
+quarantined before mutating metadata or sync-loss state, and a second
+consecutive matching differing nonzero PS/RT packet confirms the station change
+and emits one `station_metadata_reset()` (clearing AF and RT+). Auxiliary
+packets (RT+, ECC, AF, raw RDS) drop mismatched nonzero PIs against the trusted
+PI without advancing the guard; RTC6226 keeps its existing PI behavior. An
+explicit lock loss has a 10 s grace period checked by normal polling. Lock
+recovery or fresh accepted PS/RT cancels expiry. HCI also checks the polled
+sync flag. Vendor RT+ offsets can outlive the text that supplied them. An
+invalid replacement item range clears that field while awaiting more text. A
+valid range alone cannot establish which message was intended.
 
 ### Full Search
 

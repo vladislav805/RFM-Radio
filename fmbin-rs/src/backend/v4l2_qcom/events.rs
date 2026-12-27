@@ -174,7 +174,7 @@ impl QcomCore {
             }
 
             if !refresh {
-                self.trusted_pi.store(0, Ordering::Release);
+                self.reset_pi_state();
             }
 
             (completed, scan.is_scan_in_progress(), refresh)
@@ -322,7 +322,7 @@ impl QcomCore {
         self.enabled.store(false, Ordering::Release);
         self.power_on_completed.store(false, Ordering::Release);
         self.current_frequency_khz.store(0, Ordering::Release);
-        self.trusted_pi.store(0, Ordering::Release);
+        self.reset_pi_state();
         self.spectrum_cancel.store(true, Ordering::Release);
         self.spectrum_tune_cond.notify_all();
         self.storage.lock().unwrap().state = FmTunerState::Off;
@@ -419,7 +419,7 @@ impl QcomCore {
                         self.scan_muted.store(false, Ordering::Release);
                         self.enabled.store(false, Ordering::Release);
                         self.current_frequency_khz.store(0, Ordering::Release);
-                        self.trusted_pi.store(0, Ordering::Release);
+                        self.reset_pi_state();
                         self.spectrum_cancel.store(true, Ordering::Release);
                         self.spectrum_tune_cond.notify_all();
                         self.storage.lock().unwrap().state = FmTunerState::Off;
@@ -493,17 +493,20 @@ impl QcomCore {
                     protocol::TAVARUA_EVT_NEW_RT_RDS => {
                         if let Some(patch) = self.extract_radio_text() {
                             self.sink.send_radio_state_patch(&patch);
-                        } else {
-                            log_msg!(self.log, "rds", "failed to extract RT");
                         }
                     }
                     protocol::TAVARUA_EVT_NEW_PS_RDS => {
                         if let Some((pi, pty, ps)) = self.extract_program_service() {
-                            let mut patch = self.patch_for_pi(pi);
-                            patch.ps = Some(ps);
-                            patch.pi = Some(format!("{pi:x}"));
-                            patch.pty = Some(pty as i32);
-                            self.sink.send_radio_state_patch(&patch);
+                            if let Some(mut patch) = self.patch_for_pi(pi) {
+                                patch.ps = Some(ps);
+
+                                if self.variant != QcomVariant::Iris {
+                                    patch.pi = Some(format!("{pi:x}"));
+                                }
+
+                                patch.pty = Some(pty as i32);
+                                self.sink.send_radio_state_patch(&patch);
+                            }
                         } else {
                             log_msg!(self.log, "rds", "failed to extract PS");
                         }

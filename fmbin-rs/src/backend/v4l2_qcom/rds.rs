@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::backend::qcom_controls::{self, log_qcom_rds_text};
+use crate::backend::qcom_controls::{self, PiDecision, log_qcom_rds_text};
 use crate::backend::v4l2_qcom::protocol;
 use crate::backend::v4l2_qcom::state::{QcomCore, QcomVariant};
 use crate::log_msg;
@@ -125,29 +125,63 @@ impl QcomCore {
 
         if lost.is_some_and(|at| at.elapsed() >= qcom_controls::RDS_LOSS_GRACE) {
             *lost = None;
-            self.trusted_pi.store(0, Ordering::Release);
+            self.reset_pi_state();
             self.rt_plus.lock().unwrap().reset();
             self.sink
                 .send_radio_state_patch(&RadioStatePatch::station_metadata_reset());
         }
     }
 
-    pub(super) fn patch_for_pi(&self, pi: u16) -> RadioStatePatch {
-        *self.sync_lost.lock().unwrap() = None;
+    pub(super) fn patch_for_pi(&self, pi: u16) -> Option<RadioStatePatch> {
+        if self.variant != QcomVariant::Iris {
+            *self.sync_lost.lock().unwrap() = None;
 
-        if pi != 0 {
-            let old = self.trusted_pi.swap(pi as i32, Ordering::AcqRel);
+            if pi != 0 {
+                self.trusted_pi.store(pi as i32, Ordering::Release);
+            }
 
-            if self.variant == QcomVariant::Iris && old != 0 && old != pi as i32 {
+            return Some(RadioStatePatch::empty());
+        }
+
+        let (previous_trusted, decision) = {
+            let mut guard = self.pi_guard.lock().unwrap();
+            let previous_trusted = guard.trusted();
+            (previous_trusted, guard.observe(pi))
+        };
+
+        match decision {
+            PiDecision::Quarantine => {
+                let trusted = self.trusted_pi.load(Ordering::Acquire);
+                log_msg!(
+                    self.log,
+                    "rds",
+                    "quarantining unconfirmed pi={pi:04x} (trusted={trusted:04x})"
+                );
+                None
+            }
+            PiDecision::ConfirmedChange => {
+                self.trusted_pi.store(pi as i32, Ordering::Release);
+                *self.sync_lost.lock().unwrap() = None;
                 self.rt_plus.lock().unwrap().reset();
                 let mut patch = RadioStatePatch::station_metadata_reset();
                 patch.pi = Some(format!("{pi:x}"));
+                Some(patch)
+            }
+            PiDecision::Accept => {
+                let mut patch = RadioStatePatch::empty();
 
-                return patch;
+                if pi != 0 {
+                    self.trusted_pi.store(pi as i32, Ordering::Release);
+
+                    if previous_trusted != Some(pi) {
+                        patch.pi = Some(format!("{pi:x}"));
+                    }
+                }
+
+                *self.sync_lost.lock().unwrap() = None;
+                Some(patch)
             }
         }
-
-        RadioStatePatch::empty()
     }
 
     pub(super) fn extract_radio_text(&self) -> Option<RadioStatePatch> {
@@ -167,7 +201,7 @@ impl QcomCore {
         )?;
         log_qcom_rds_text(self.log, "rt", &buf[..bytes], &parsed);
 
-        let mut patch = self.patch_for_pi(parsed.pi);
+        let mut patch = self.patch_for_pi(parsed.pi)?;
         let mut rt_plus = self.rt_plus.lock().unwrap();
         rt_plus.set_text_payload(&parsed);
         patch.apply_rt_plus_fields(rt_plus.fields());
@@ -196,7 +230,18 @@ impl QcomCore {
             if bytes > 32 { " ..." } else { "" }
         );
 
-        if let Some(country) = parser::parse_v4l2_raw_rds_ecc(&buf[..bytes]) {
+        if let Some((pi, country)) = parser::parse_v4l2_raw_rds_ecc_with_pi(&buf[..bytes]) {
+            if self.variant == QcomVariant::Iris
+                && !self.pi_guard.lock().unwrap().matches_trusted(pi)
+            {
+                log_msg!(
+                    self.log,
+                    "rds",
+                    "ignoring mismatched raw ECC pi={pi:04x} country={country}"
+                );
+                return;
+            }
+
             log_msg!(self.log, "rds", "ecc country={country}");
             let mut patch = RadioStatePatch::empty();
             patch.country = Some(country.to_owned());

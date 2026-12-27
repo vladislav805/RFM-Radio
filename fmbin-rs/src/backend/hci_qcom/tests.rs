@@ -879,8 +879,68 @@ fn same_station_refresh_keeps_rds_and_publishes_metrics() {
         assert!(ps.contains("remeFM") && ps.contains("XtremeFM") && !ps.contains(r#""rt":"""#));
     }
 
+    // A single differing PI is quarantined; a second consecutive matching PI confirms and resets.
+    transport.emit_program_service(0x7708, 9, 0, 0, 1, b"Changed ");
+    assert!(sink.take_lines().is_empty());
     transport.emit_program_service(0x7708, 9, 0, 0, 1, b"Changed ");
     assert!(sink.take_lines().join("").contains(r#""rt":"""#));
+}
+
+#[test]
+fn vendor_tags_follow_prefixes_and_reject_late_pi() {
+    let (_backend, transport, sink) = make_enabled_hci();
+    let tags = |pi, start| transport.emit_rt_plus_tag(pi, 10, 0, 0, 1, 4, start, 6, 1, 10, 13);
+    tags(0x7709, 0);
+
+    for text in [
+        b"CASC".as_slice(),
+        b"CASCADA",
+        b"CASCADA - LAST CHRISTMAS",
+        b"CASCADA - LAST CHRISTMAS",
+    ] {
+        transport.emit_radio_text(0x7709, 10, 0, 1, text);
+    }
+
+    let output = sink.take_lines().join("");
+    assert!(output.contains("LAST CHRISTMAS") && output.contains(r#""ITEM.ARTIST":"CASCADA""#));
+    tags(0x7709, 40);
+    assert!(sink.take_lines().join("").contains(r#""ITEM.ARTIST":"""#));
+    tags(0x7709, 0);
+    assert!(sink.take_lines().join("").contains("CASCADA"));
+    transport.emit_program_service(0x7708, 10, 0, 0, 1, b"Changed ");
+    assert!(sink.take_lines().is_empty());
+    transport.emit_radio_text(0x7708, 10, 0, 0, b"AVALAN - SOMETHING");
+    let confirmed = sink.take_lines().join("");
+    assert!(confirmed.contains(r#""ITEM.ARTIST":"""#));
+    assert!(confirmed.contains("AVALAN - SOMETHING"));
+    tags(0x7709, 0);
+    assert!(sink.take_lines().is_empty());
+}
+
+#[test]
+#[ignore = "Unversioned vendor offsets can fit both the previous and the next message"]
+fn ambiguous_vendor_association() {
+    let (_backend, transport, sink) = make_enabled_hci();
+    transport.emit_radio_text(0x7709, 10, 0, 1, b"CASCADA - LAST CHRISTMAS");
+    transport.emit_rt_plus_tag(0x7709, 10, 0, 1, 1, 1, 9, 10, 4, 0, 5);
+    let old = sink.take_lines().join("");
+    transport.emit_radio_text(0x7709, 10, 0, 0, b"AVAL");
+    transport.emit_radio_text(0x7709, 10, 0, 0, b"AVALAN - SOMETHING");
+    let mut iris = crate::rds::rt_plus::RtPlusContext::new(super::state::HCI_LOG);
+    iris.set_text(b"TWOCOLORS - PRIMADONNA");
+    let tags = crate::rds::parser::parse_rds_rt_plus_payload(
+        &[8, 0, 4, 0, 20, 1, 23, 4],
+        crate::rds::parser::RdsRtPlusKind::V4l2Qcom,
+    )
+    .unwrap();
+    iris.set_tags(&tags, false);
+    let wrong = iris.fields().get(4).to_owned();
+    iris.set_text(b"CAMELPHAT*ELDERBROOK - COLA");
+    assert_eq!(iris.fields().get(4), "CAMELPHAT*ELDERBROOK");
+    assert!(
+        !old.contains("CASCAD\"") && wrong.is_empty(),
+        "{old} / {wrong}"
+    );
 }
 
 #[test]
@@ -906,4 +966,346 @@ fn explicit_lock_loss_requires_persistent_loss_and_no_new_text() {
         let lines = sink.take_lines().join("");
         assert_eq!(lines.contains(r#""rt":"""#), !recovered, "{lines}");
     }
+}
+
+#[test]
+fn transient_pi_mismatch_is_quarantined_and_auxiliary_packets_cannot_advance_guard() {
+    let (_backend, transport, sink) = make_enabled_hci();
+    transport.emit_tune_status(103400, -64, 1, 20);
+    transport.emit_program_service(0x7709, 10, 0, 0, 1, b"  DFM   ");
+    transport.emit_radio_text(0x7709, 10, 0, 0, b"BODYBANGERS - TRACK");
+    transport.emit_ext_country_code(0x7709, 10, 0, 0xE0);
+    transport.emit_rt_plus_tag(0x7709, 10, 0, 0, 1, 4, 0, 10, 1, 14, 4);
+    sink.take_lines();
+
+    // Phase 18 rolex_afon sequence: single differing PI 0x7F0D is quarantined without reset.
+    transport.emit_event(protocol::HCI_EV_RDS_LOCK_STATUS, &[0]);
+    transport.emit_radio_text(0x7F0D, 10, 0, 1, b"BODY");
+    assert!(sink.take_lines().is_empty());
+    assert!(_backend.core.state.lock().unwrap().sync_lost.is_some());
+
+    // Auxiliary packets with mismatched PI are dropped and do not confirm 0x7F0D.
+    transport.emit_ext_country_code(0x7F0D, 10, 0, 0xE1);
+    transport.emit_rt_plus_tag(0x7F0D, 10, 0, 1, 1, 4, 0, 3, 0, 0, 0);
+    transport.emit_raw_rds_12(0x7F0D, 0x4141, 0xDFB1, 0x4986, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7F0D, 0xA000, 0x4241, 0x4420, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7F0D, 0xA001, 0x5445, 0x5854, 0x79, 0x7A, 0x7B, 0x7D);
+    assert!(sink.take_lines().is_empty());
+
+    // Returning to 0x7709 clears pending candidate and updates RT without wiping PS/PI/country.
+    transport.emit_radio_text(0x7709, 10, 0, 0, b"BODYBANG");
+    let recovered = sink.take_lines().join("");
+    assert!(recovered.contains("BODYBANG"));
+    assert!(!recovered.contains(r#""ps":"""#));
+    assert!(!recovered.contains(r#""country":"""#));
+
+    // Alternating candidates stay quarantined; zero PI does not confirm.
+    transport.emit_radio_text(0x7F0D, 10, 0, 0, b"ONE");
+    transport.emit_radio_text(0x0000, 10, 0, 0, b"ZERO");
+    transport.emit_radio_text(0x7F0E, 10, 0, 0, b"TWO");
+    transport.emit_radio_text(0x7F0D, 10, 0, 0, b"THREE");
+    let alt = sink.take_lines().join("");
+    assert!(alt.contains("ZERO"));
+    assert!(!alt.contains("ONE") && !alt.contains("TWO") && !alt.contains("THREE"));
+    assert!(!alt.contains(r#""ps":"""#));
+
+    // Second consecutive 0x7F0D confirms real station change and emits one reset.
+    transport.emit_program_service(0x7F0D, 11, 0, 0, 1, b"NEWSTAT ");
+    let changed = sink.take_lines().join("");
+    assert!(changed.contains(r#""rt":"""#));
+    assert!(changed.contains("NEWSTAT"));
+    assert!(changed.contains(r#""pi":"7F0D""#));
+
+    // New tune clears any pending candidate.
+    transport.emit_radio_text(0x7703, 10, 0, 0, b"CAND");
+    assert!(sink.take_lines().is_empty());
+    transport.emit_tune_status(104200, -64, 1, 20);
+    sink.take_lines();
+    transport.emit_program_service(0x7703, 11, 0, 0, 1, b"MAXIMUM ");
+    assert!(sink.take_lines().join("").contains("MAXIMUM"));
+}
+
+#[test]
+fn same_freq_pi_guard_state_transitions() {
+    use crate::backend::qcom_controls::{PiDecision, SameFreqPiGuard};
+
+    let mut guard = SameFreqPiGuard::new();
+    assert_eq!(guard.observe(0), PiDecision::Accept);
+    assert_eq!(guard.trusted(), None);
+
+    assert_eq!(guard.observe(0x7709), PiDecision::Accept);
+    assert_eq!(guard.trusted(), Some(0x7709));
+    assert!(guard.matches_trusted(0x7709));
+    assert!(guard.matches_trusted(0));
+    assert!(!guard.matches_trusted(0x7F0D));
+
+    assert_eq!(guard.observe(0x7F0D), PiDecision::Quarantine);
+    assert_eq!(guard.trusted(), Some(0x7709));
+    assert_eq!(guard.observe(0x7709), PiDecision::Accept);
+    assert_eq!(guard.trusted(), Some(0x7709));
+
+    assert_eq!(guard.observe(0x7F0D), PiDecision::Quarantine);
+    assert_eq!(guard.observe(0), PiDecision::Accept);
+    assert_eq!(guard.trusted(), Some(0x7709));
+
+    assert_eq!(guard.observe(0x7F0E), PiDecision::Quarantine);
+    assert_eq!(guard.observe(0x7F0D), PiDecision::Quarantine);
+    assert_eq!(guard.trusted(), Some(0x7709));
+
+    assert_eq!(guard.observe(0x7F0D), PiDecision::ConfirmedChange);
+    assert_eq!(guard.trusted(), Some(0x7F0D));
+    assert_eq!(guard.observe(0x7F0D), PiDecision::Accept);
+
+    guard.reset();
+    assert_eq!(guard.trusted(), None);
+    assert_eq!(guard.observe(0x7703), PiDecision::Accept);
+}
+
+#[test]
+fn rt_first_publishes_initial_pi_and_preserves_identity_on_followups() {
+    let (backend, transport, sink) = make_enabled_hci();
+    transport.auto_station_param.store(true, Ordering::SeqCst);
+    transport.emit_tune_status(103400, -64, 1, 20);
+    sink.take_lines();
+
+    // Fresh tune -> RT(A) only (leading zero + hex letters): PI published immediately, no reset.
+    transport.emit_radio_text(0x0A1B, 10, 0, 0, b"FIRST RT ONLY");
+    assert_eq!(
+        backend.core.state.lock().unwrap().pi_guard.trusted(),
+        Some(0x0A1B)
+    );
+    let first_rt = sink.take_lines();
+    assert_eq!(first_rt.len(), 1, "{first_rt:?}");
+    assert!(first_rt[0].contains(r#""pi":"0A1B""#), "{first_rt:?}");
+    assert!(
+        first_rt[0].contains(r#""rt":"FIRST RT ONLY""#),
+        "{first_rt:?}"
+    );
+    assert!(!first_rt[0].contains(r#""ps":"""#), "{first_rt:?}");
+
+    // Later PS(A) and repeated RT(A) preserve identity without redundant PI output.
+    transport.emit_program_service(0x0A1B, 10, 0, 0, 1, b"  DFM   ");
+    let later_ps = sink.take_lines();
+    assert_eq!(later_ps.len(), 1, "{later_ps:?}");
+    assert!(later_ps[0].contains(r#""ps":"  DFM   ""#), "{later_ps:?}");
+    assert!(!later_ps[0].contains(r#""pi":"#), "{later_ps:?}");
+
+    transport.emit_radio_text(0x0A1B, 10, 0, 0, b"FIRST RT ONLY");
+    assert!(sink.take_lines().is_empty());
+
+    // Sync-loss expiry clears PI and subsequent RT(A) re-publishes it cleanly.
+    transport.emit_event(protocol::HCI_EV_RDS_LOCK_STATUS, &[0]);
+    *backend
+        .core
+        .state
+        .lock()
+        .unwrap()
+        .sync_lost
+        .as_mut()
+        .unwrap() = Instant::now() - Duration::from_secs(11);
+    assert!(backend.request_signal_metric());
+    let expired = sink.take_lines().join("");
+    assert!(expired.contains(r#""pi":"""#), "{expired}");
+    assert_eq!(backend.core.state.lock().unwrap().pi_guard.trusted(), None);
+
+    transport.emit_radio_text(0x7709, 10, 0, 0, b"AFTER LOSS");
+    let after_loss = sink.take_lines();
+    assert_eq!(after_loss.len(), 1, "{after_loss:?}");
+    assert!(after_loss[0].contains(r#""pi":"7709""#), "{after_loss:?}");
+}
+
+#[test]
+fn zero_pi_omits_pi_update_and_guard_preserves_change_and_retune_invariants() {
+    let (backend, transport, sink) = make_enabled_hci();
+    transport.emit_tune_status(102800, -64, 1, 20);
+    sink.take_lines();
+
+    // 1. Fresh PS(0) leaves identity unknown (no "0000" or ""), PS text still emitted.
+    transport.emit_program_service(0x0000, 11, 0, 0, 1, b"ZERO PS ");
+    assert_eq!(backend.core.state.lock().unwrap().pi_guard.trusted(), None);
+    let fresh_zero = sink.take_lines();
+    assert_eq!(fresh_zero.len(), 1, "{fresh_zero:?}");
+    assert!(
+        fresh_zero[0].contains(r#""ps":"ZERO PS ""#),
+        "{fresh_zero:?}"
+    );
+    assert!(!fresh_zero[0].contains(r#""pi":"#), "{fresh_zero:?}");
+
+    // 2. PS(A) -> PS(0) -> RT(0) -> RT(A) retains A and never publishes "0000".
+    transport.emit_program_service(0x7709, 10, 0, 0, 1, b"  DFM   ");
+    let ps_a = sink.take_lines().join("");
+    assert!(ps_a.contains(r#""pi":"7709""#), "{ps_a}");
+
+    transport.emit_program_service(0x0000, 12, 1, 0, 1, b"DFM ALT ");
+    assert_eq!(
+        backend.core.state.lock().unwrap().pi_guard.trusted(),
+        Some(0x7709)
+    );
+    let ps_zero = sink.take_lines();
+    assert_eq!(ps_zero.len(), 1, "{ps_zero:?}");
+    assert!(ps_zero[0].contains(r#""ps":"DFM ALT ""#), "{ps_zero:?}");
+    assert!(ps_zero[0].contains(r#""pty":12"#), "{ps_zero:?}");
+    assert!(!ps_zero[0].contains(r#""pi":"#), "{ps_zero:?}");
+
+    transport.emit_radio_text(0x0000, 10, 0, 0, b"RT ZERO");
+    let rt_zero = sink.take_lines();
+    assert_eq!(rt_zero.len(), 1, "{rt_zero:?}");
+    assert!(rt_zero[0].contains(r#""rt":"RT ZERO""#), "{rt_zero:?}");
+    assert!(!rt_zero[0].contains(r#""pi":"#), "{rt_zero:?}");
+
+    transport.emit_radio_text(0x7709, 10, 0, 0, b"RT BACK A");
+    let rt_a = sink.take_lines();
+    assert_eq!(rt_a.len(), 1, "{rt_a:?}");
+    assert!(rt_a[0].contains(r#""rt":"RT BACK A""#), "{rt_a:?}");
+    assert!(!rt_a[0].contains(r#""pi":"#), "{rt_a:?}");
+    assert_eq!(
+        backend.core.state.lock().unwrap().pi_guard.trusted(),
+        Some(0x7709)
+    );
+
+    // 3. A -> conflicting RT(B) -> A keeps A and emits no candidate payload.
+    transport.emit_radio_text(0x0F0D, 10, 0, 1, b"CONFLICT");
+    assert!(sink.take_lines().is_empty());
+    transport.emit_radio_text(0x7709, 10, 0, 0, b"STILL A");
+    let still_a = sink.take_lines();
+    assert_eq!(still_a.len(), 1, "{still_a:?}");
+    assert!(still_a[0].contains(r#""rt":"STILL A""#), "{still_a:?}");
+    assert!(!still_a[0].contains("CONFLICT"), "{still_a:?}");
+    assert!(!still_a[0].contains(r#""ps":"""#), "{still_a:?}");
+    assert!(!still_a[0].contains(r#""pi":"#), "{still_a:?}");
+
+    // 4. A -> PS(B) -> RT(B) confirms B with exactly one station reset and formatted PI.
+    transport.emit_program_service(0x0F0D, 11, 0, 0, 1, b"NEWSTAT ");
+    assert!(sink.take_lines().is_empty());
+    transport.emit_radio_text(0x0F0D, 11, 0, 0, b"NEW SONG");
+    let confirmed_b = sink.take_lines();
+    assert_eq!(confirmed_b.len(), 1, "{confirmed_b:?}");
+    assert_eq!(
+        confirmed_b[0].matches(r#""ps":"""#).count(),
+        1,
+        "{confirmed_b:?}"
+    );
+    assert!(confirmed_b[0].contains(r#""pi":"0F0D""#), "{confirmed_b:?}");
+    assert!(
+        confirmed_b[0].contains(r#""rt":"NEW SONG""#),
+        "{confirmed_b:?}"
+    );
+    assert_eq!(
+        backend.core.state.lock().unwrap().pi_guard.trusted(),
+        Some(0x0F0D)
+    );
+
+    // 5. Preserve existing A -> B -> zero -> B policy.
+    transport.emit_program_service(0x7703, 11, 0, 0, 1, b"CAND C  ");
+    assert!(sink.take_lines().is_empty());
+    transport.emit_radio_text(0x0000, 11, 0, 0, b"ZERO MID");
+    let mid_zero = sink.take_lines();
+    assert_eq!(mid_zero.len(), 1, "{mid_zero:?}");
+    assert!(!mid_zero[0].contains(r#""pi":"#), "{mid_zero:?}");
+    transport.emit_radio_text(0x7703, 11, 0, 0, b"CONFIRMED C");
+    let confirmed_c = sink.take_lines();
+    assert_eq!(confirmed_c.len(), 1, "{confirmed_c:?}");
+    assert!(confirmed_c[0].contains(r#""pi":"7703""#), "{confirmed_c:?}");
+    assert!(
+        confirmed_c[0].contains(r#""rt":"CONFIRMED C""#),
+        "{confirmed_c:?}"
+    );
+    assert_eq!(
+        backend.core.state.lock().unwrap().pi_guard.trusted(),
+        Some(0x7703)
+    );
+
+    // 6. Retune after 0x7703 -> zero PI leaves new station unknown until valid nonzero PI arrives.
+    transport.emit_tune_status(104200, -64, 1, 20);
+    let retune = sink.take_lines().join("");
+    assert!(retune.contains(r#""pi":"""#), "{retune}");
+
+    transport.emit_program_service(0x0000, 10, 0, 0, 1, b"ANON PS ");
+    transport.emit_radio_text(0x0000, 10, 0, 0, b"ANON RT");
+    let anon = sink.take_lines().join("");
+    assert!(anon.contains(r#""ps":"ANON PS ""#), "{anon}");
+    assert!(anon.contains(r#""rt":"ANON RT""#), "{anon}");
+    assert!(!anon.contains(r#""pi":"#), "{anon}");
+    assert_eq!(backend.core.state.lock().unwrap().pi_guard.trusted(), None);
+
+    transport.emit_radio_text(0x7709, 10, 0, 0, b"KNOWN RT");
+    let known = sink.take_lines();
+    assert_eq!(known.len(), 1, "{known:?}");
+    assert!(known[0].contains(r#""pi":"7709""#), "{known:?}");
+    assert!(known[0].contains(r#""rt":"KNOWN RT""#), "{known:?}");
+}
+
+#[test]
+fn raw_rds_block_status_and_pi_filtering_controls() {
+    let (backend, transport, sink) = make_enabled_hci();
+    transport.emit_tune_status(103400, -64, 1, 20);
+    transport.emit_program_service(0x7709, 10, 0, 0, 1, b"   DFM  ");
+    sink.take_lines();
+
+    // 1. Fresh matching-PI positive control with real valid blockStatus bytes 79 7A 7B 7D:
+    //    complete 4A CT and both 10A PTYN segments decode and emit.
+    transport.emit_raw_rds_12(0x7709, 0x4141, 0xDFB1, 0x4986, 0x79, 0x7A, 0x7B, 0x7D);
+    let match_ct = sink.take_lines().join("");
+    assert!(
+        match_ct.contains(r#""ct":"2026-12-26 23:38:00""#),
+        "expected decoded 4A CT on matching PI: {match_ct}"
+    );
+
+    transport.emit_raw_rds_12(0x7709, 0xA000, 0x4446, 0x4D20, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7709, 0xA001, 0x4849, 0x5453, 0x79, 0x7A, 0x7B, 0x7D);
+    let match_ptyn = sink.take_lines().join("");
+    assert!(
+        match_ptyn.contains(r#""ptyn":"DFM HITS""#),
+        "expected decoded 10A PTYN on matching PI: {match_ptyn}"
+    );
+
+    // 2. Trusted A (0x7709) + quarantined B (0x7F0D): valid 79 7A 7B 7D groups carrying B with
+    //    distinct payloads must not confirm B, reset metadata, update CT, or contaminate PTYN.
+    transport.emit_radio_text(0x7F0D, 10, 0, 0, b"BODY");
+    assert!(sink.take_lines().is_empty());
+
+    // Begin a matching 10A PTYN (A/B=1 seg 0 = "ROCK") so any mismatched 10A reaching the
+    // assembler would overwrite segment 0 or flip A/B before segment 1 arrives.
+    transport.emit_raw_rds_12(0x7709, 0xA010, 0x524F, 0x434B, 0x79, 0x7A, 0x7B, 0x7D);
+    assert!(sink.take_lines().is_empty());
+
+    // Distinct 4A CT minute (23:39:00) and complete + partial 10A PTYN groups carrying B.
+    transport.emit_raw_rds_12(0x7F0D, 0x4141, 0xDFB1, 0x49C6, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7F0D, 0xA010, 0x4241, 0x4420, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7F0D, 0xA011, 0x5445, 0x5854, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7F0D, 0xA000, 0x5858, 0x5858, 0x79, 0x7A, 0x7B, 0x7D);
+    assert!(sink.take_lines().is_empty());
+
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert_eq!(s.pi_guard.trusted(), Some(0x7709));
+        assert_eq!(s.last_ct, "2026-12-26 23:38:00");
+    }
+
+    // Matching groups afterwards still decode cleanly, proving no dedup masking or assembler taint.
+    transport.emit_raw_rds_12(0x7709, 0x4141, 0xDFB1, 0x49C6, 0x79, 0x7A, 0x7B, 0x7D);
+    transport.emit_raw_rds_12(0x7709, 0xA011, 0x2046, 0x4D20, 0x79, 0x7A, 0x7B, 0x7D);
+    let after_mismatch = sink.take_lines().join("");
+    assert!(
+        after_mismatch.contains(r#""ct":"2026-12-26 23:39:00""#),
+        "expected matching 4A CT after mismatch: {after_mismatch}"
+    );
+    assert!(
+        after_mismatch.contains(r#""ptyn":"ROCK FM""#),
+        "expected uncontaminated 10A PTYN after mismatch: {after_mismatch}"
+    );
+
+    // 3. Separate negative control: valid A/B with bad C or bad D must fail all_valid even for A.
+    transport.emit_raw_rds_12(0x7709, 0x4141, 0xDFB1, 0x4A06, 0x79, 0x7A, 0x7B, 0x00);
+    transport.emit_raw_rds_12(0x7709, 0xA000, 0x4A41, 0x5A5A, 0x79, 0x7A, 0x00, 0x7D);
+    transport.emit_raw_rds_12(0x7709, 0xA001, 0x434C, 0x5542, 0x79, 0x7A, 0x00, 0x7D);
+    assert!(sink.take_lines().is_empty());
+
+    // The same distinct 4A CT payload with all four blocks valid emits immediately afterwards.
+    transport.emit_raw_rds_12(0x7709, 0x4141, 0xDFB1, 0x4A06, 0x79, 0x7A, 0x7B, 0x7D);
+    let valid_again = sink.take_lines().join("");
+    assert!(
+        valid_again.contains(r#""ct":"2026-12-26 23:40:00""#),
+        "expected 4A CT once all four block statuses are valid: {valid_again}"
+    );
 }

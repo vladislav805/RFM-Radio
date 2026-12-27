@@ -208,7 +208,7 @@ impl QcomCore {
             if scan.tune_pending || scan.is_scan_in_progress() {
                 self.current_frequency_khz
                     .store(frequency_khz as i32, Ordering::Release);
-                self.trusted_pi.store(0, Ordering::Release);
+                self.reset_pi_state();
             }
         }
 

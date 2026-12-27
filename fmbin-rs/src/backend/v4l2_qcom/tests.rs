@@ -1575,7 +1575,7 @@ fn iris_refresh_preserves_identity_but_explicit_tune_resets() {
     core.on_tune_success(102400);
 
     for (explicit, freq) in [(false, 102400), (true, 102400), (false, 100900), (false, 0)] {
-        let mut patch = core.patch_for_pi(0x7895);
+        let mut patch = core.patch_for_pi(0x7895).unwrap();
         patch.ps = Some("  METRO ".into());
         patch.rt = Some("News".into());
         patch.pi = Some("7895".into());
@@ -1697,7 +1697,7 @@ fn iris_inline_confirmation_keeps_new_pi_and_expires_only_persistent_loss() {
     let core = backend.core.clone();
     *dev.during_tune.lock().unwrap() = Some(Box::new(move || {
         core.on_tune_success(102400);
-        let mut patch = core.patch_for_pi(0x7895);
+        let mut patch = core.patch_for_pi(0x7895).unwrap();
         patch.ps = Some("  METRO ".into());
         core.sink.send_radio_state_patch(&patch);
     }));
@@ -1831,4 +1831,385 @@ fn iris_region_round_trip_preserves_legal_station_and_reanchors_shifted_band() {
 
         backend.shutdown();
     }
+}
+
+#[test]
+fn iris_quarantines_single_transient_pi_and_confirms_two_consecutive_changes() {
+    let dev = FakeV4l2::new();
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+    backend.init().unwrap();
+    let core = &backend.core;
+    core.on_tune_success(103400);
+
+    // Initial PS 0x7709 establishes trusted PI immediately.
+    let mut initial = core.patch_for_pi(0x7709).unwrap();
+    initial.ps = Some("  DFM   ".into());
+    initial.pi = Some("7709".into());
+    core.sink.send_radio_state_patch(&initial);
+    sink.take_lines();
+
+    // Phase 18 rolex_afon sequence: single differing PI 0x7F0D is quarantined without reset
+    // and without clearing sync_lost.
+    *core.sync_lost.lock().unwrap() = Some(std::time::Instant::now());
+    assert!(core.patch_for_pi(0x7F0D).is_none());
+    assert_eq!(core.trusted_pi.load(Ordering::Acquire), 0x7709);
+    assert!(core.sync_lost.lock().unwrap().is_some());
+
+    // Returning to 0x7709 clears pending candidate without emitting a metadata reset.
+    let back = core.patch_for_pi(0x7709).unwrap();
+    assert!(back.ps.is_none());
+    assert!(core.sync_lost.lock().unwrap().is_none());
+
+    // Zero PI does not reset or confirm a candidate; alternating candidates stay quarantined.
+    assert!(core.patch_for_pi(0x7F0D).is_none());
+    assert!(core.patch_for_pi(0).is_some());
+    assert!(core.patch_for_pi(0x7F0E).is_none());
+    assert!(core.patch_for_pi(0x7F0D).is_none());
+    assert_eq!(core.trusted_pi.load(Ordering::Acquire), 0x7709);
+
+    // Second consecutive matching 0x7F0D confirms change and produces one metadata reset.
+    let confirmed = core.patch_for_pi(0x7F0D).unwrap();
+    assert_eq!(confirmed.ps.as_deref(), Some(""));
+    assert_eq!(confirmed.pi.as_deref(), Some("7f0d"));
+    assert_eq!(core.trusted_pi.load(Ordering::Acquire), 0x7F0D);
+
+    // RTC6226 keeps its legacy non-quarantining PI behavior.
+    let rtc_dev = FakeV4l2::new();
+    let rtc = V4l2QcomBackend::with_deps(
+        QcomVariant::Rtc6226,
+        rtc_dev.clone(),
+        RecordingEventSink::new(),
+        FakeQcomSysOps::direct(rtc_dev),
+    );
+    rtc.init().unwrap();
+    assert!(rtc.core.patch_for_pi(0x7709).is_some());
+    assert!(rtc.core.patch_for_pi(0x7F0D).is_some());
+    assert_eq!(rtc.core.trusted_pi.load(Ordering::Acquire), 0x7F0D);
+}
+
+fn build_iris_ps_payload(pi: u16, pty: u8, ps8: &[u8; 8]) -> Vec<u8> {
+    let mut buf = vec![1, pty, (pi >> 8) as u8, (pi & 0xFF) as u8, 0];
+    buf.extend_from_slice(ps8);
+    buf
+}
+
+fn build_iris_rt_payload(pi: u16, pty: u8, ab_flag: u8, text: &[u8]) -> Vec<u8> {
+    let mut buf = vec![
+        text.len() as u8,
+        pty,
+        (pi >> 8) as u8,
+        (pi & 0xFF) as u8,
+        ab_flag,
+    ];
+    buf.extend_from_slice(text);
+    buf
+}
+
+fn sync_iris_events(backend: &V4l2QcomBackend, dev: &FakeV4l2, mut events: Vec<u8>) {
+    backend
+        .core
+        .power_on_completed
+        .store(false, Ordering::Release);
+    events.push(protocol::TAVARUA_EVT_RADIO_READY);
+    dev.push_event(Ok(events));
+
+    for _ in 0..500 {
+        if backend.core.power_on_completed.load(Ordering::Acquire) {
+            return;
+        }
+
+        thread::sleep(Duration::from_millis(1));
+    }
+
+    panic!("timed out waiting for Iris event thread barrier");
+}
+
+#[test]
+fn iris_rt_first_publishes_initial_pi_and_preserves_identity_on_followups() {
+    let dev = FakeV4l2::new();
+    dev.push_event(Ok(vec![protocol::TAVARUA_EVT_RADIO_READY]));
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+
+    let cfg = StartupConfig {
+        frequency_khz: 103_400,
+        region: StartupRegion::Europe,
+        spacing_khz: 100,
+        stereo: true,
+        soft_mute: true,
+        antenna: 0,
+        auto_af: false,
+    };
+    backend.enable(&cfg).unwrap();
+
+    dev.freq_reads_khz.lock().unwrap().push_back(103_400);
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_TUNE_SUCC]);
+    sink.take_lines();
+
+    // Fresh tune -> RT(A) only (leading zero + hex letters): PI published immediately in Iris hex.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0A1B, 10, 0, b"FIRST RT ONLY")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x0A1B);
+    let first_rt = sink.take_lines();
+    assert_eq!(first_rt.len(), 1, "{first_rt:?}");
+    assert!(first_rt[0].contains(r#""pi":"a1b""#), "{first_rt:?}");
+    assert!(
+        first_rt[0].contains(r#""rt":"FIRST RT ONLY""#),
+        "{first_rt:?}"
+    );
+    assert!(!first_rt[0].contains(r#""ps":"""#), "{first_rt:?}");
+
+    // Later PS(A) and repeated RT(A) preserve identity without redundant PI output.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0A1B, 10, b"  DFM   ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    let later_ps = sink.take_lines();
+    assert_eq!(later_ps.len(), 1, "{later_ps:?}");
+    assert!(later_ps[0].contains(r#""ps":"  DFM   ""#), "{later_ps:?}");
+    assert!(!later_ps[0].contains(r#""pi":"#), "{later_ps:?}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0A1B, 10, 0, b"FIRST RT ONLY")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    assert!(sink.take_lines().is_empty());
+
+    // Sync-loss expiry clears PI and subsequent RT(A) re-publishes it cleanly.
+    *backend.core.sync_lost.lock().unwrap() =
+        Some(std::time::Instant::now() - Duration::from_secs(11));
+    backend.core.expire_lost_sync();
+    let expired = sink.take_lines().join("");
+    assert!(expired.contains(r#""pi":"""#), "{expired}");
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0);
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7709, 10, 0, b"AFTER LOSS")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let after_loss = sink.take_lines();
+    assert_eq!(after_loss.len(), 1, "{after_loss:?}");
+    assert!(after_loss[0].contains(r#""pi":"7709""#), "{after_loss:?}");
+
+    backend.shutdown();
+}
+
+#[test]
+fn iris_zero_pi_omits_pi_update_and_guard_preserves_change_and_retune_invariants() {
+    let dev = FakeV4l2::new();
+    dev.push_event(Ok(vec![protocol::TAVARUA_EVT_RADIO_READY]));
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+
+    let cfg = StartupConfig {
+        frequency_khz: 102_800,
+        region: StartupRegion::Europe,
+        spacing_khz: 100,
+        stereo: true,
+        soft_mute: true,
+        antenna: 0,
+        auto_af: false,
+    };
+    backend.enable(&cfg).unwrap();
+
+    dev.freq_reads_khz.lock().unwrap().push_back(102_800);
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_TUNE_SUCC]);
+    sink.take_lines();
+
+    // 1. Fresh PS(0) leaves identity unknown (no "0" or ""), PS text still emitted.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0000, 11, b"ZERO PS ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0);
+    let fresh_zero = sink.take_lines();
+    assert_eq!(fresh_zero.len(), 1, "{fresh_zero:?}");
+    assert!(
+        fresh_zero[0].contains(r#""ps":"ZERO PS ""#),
+        "{fresh_zero:?}"
+    );
+    assert!(!fresh_zero[0].contains(r#""pi":"#), "{fresh_zero:?}");
+
+    // 2. PS(A) -> PS(0) -> RT(0) -> RT(A) retains A and never publishes "0".
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x7709, 10, b"  DFM   ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    let ps_a = sink.take_lines().join("");
+    assert!(ps_a.contains(r#""pi":"7709""#), "{ps_a}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0000, 12, b"DFM ALT ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x7709);
+    let ps_zero = sink.take_lines();
+    assert_eq!(ps_zero.len(), 1, "{ps_zero:?}");
+    assert!(ps_zero[0].contains(r#""ps":"DFM ALT ""#), "{ps_zero:?}");
+    assert!(ps_zero[0].contains(r#""pty":12"#), "{ps_zero:?}");
+    assert!(!ps_zero[0].contains(r#""pi":"#), "{ps_zero:?}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0000, 10, 0, b"RT ZERO")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let rt_zero = sink.take_lines();
+    assert_eq!(rt_zero.len(), 1, "{rt_zero:?}");
+    assert!(rt_zero[0].contains(r#""rt":"RT ZERO""#), "{rt_zero:?}");
+    assert!(!rt_zero[0].contains(r#""pi":"#), "{rt_zero:?}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7709, 10, 0, b"RT BACK A")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let rt_a = sink.take_lines();
+    assert_eq!(rt_a.len(), 1, "{rt_a:?}");
+    assert!(rt_a[0].contains(r#""rt":"RT BACK A""#), "{rt_a:?}");
+    assert!(!rt_a[0].contains(r#""pi":"#), "{rt_a:?}");
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x7709);
+
+    // 3. A -> conflicting RT(B) -> A keeps A and emits no candidate payload.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0F0D, 10, 1, b"CONFLICT")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    assert!(sink.take_lines().is_empty());
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7709, 10, 0, b"STILL A")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let still_a = sink.take_lines();
+    assert_eq!(still_a.len(), 1, "{still_a:?}");
+    assert!(still_a[0].contains(r#""rt":"STILL A""#), "{still_a:?}");
+    assert!(!still_a[0].contains("CONFLICT"), "{still_a:?}");
+    assert!(!still_a[0].contains(r#""ps":"""#), "{still_a:?}");
+    assert!(!still_a[0].contains(r#""pi":"#), "{still_a:?}");
+
+    // 4. A -> PS(B) -> RT(B) confirms B with exactly one station reset and lowercase hex PI.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0F0D, 11, b"NEWSTAT ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    assert!(sink.take_lines().is_empty());
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0F0D, 11, 0, b"NEW SONG")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let confirmed_b = sink.take_lines();
+    assert_eq!(confirmed_b.len(), 1, "{confirmed_b:?}");
+    assert_eq!(
+        confirmed_b[0].matches(r#""ps":"""#).count(),
+        1,
+        "{confirmed_b:?}"
+    );
+    assert!(confirmed_b[0].contains(r#""pi":"f0d""#), "{confirmed_b:?}");
+    assert!(
+        confirmed_b[0].contains(r#""rt":"NEW SONG""#),
+        "{confirmed_b:?}"
+    );
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x0F0D);
+
+    // 5. Preserve existing A -> B -> zero -> B policy.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x7703, 11, b"CAND C  ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    assert!(sink.take_lines().is_empty());
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0000, 11, 0, b"ZERO MID")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let mid_zero = sink.take_lines();
+    assert_eq!(mid_zero.len(), 1, "{mid_zero:?}");
+    assert!(!mid_zero[0].contains(r#""pi":"#), "{mid_zero:?}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7703, 11, 0, b"CONFIRMED C")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let confirmed_c = sink.take_lines();
+    assert_eq!(confirmed_c.len(), 1, "{confirmed_c:?}");
+    assert!(confirmed_c[0].contains(r#""pi":"7703""#), "{confirmed_c:?}");
+    assert!(
+        confirmed_c[0].contains(r#""rt":"CONFIRMED C""#),
+        "{confirmed_c:?}"
+    );
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x7703);
+
+    // 6. Retune after 0x7703 -> zero PI leaves new station unknown until valid nonzero PI arrives.
+    dev.freq_reads_khz.lock().unwrap().push_back(104_200);
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_TUNE_SUCC]);
+    let retune = sink.take_lines().join("");
+    assert!(retune.contains(r#""pi":"""#), "{retune}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0000, 10, b"ANON PS ")),
+    );
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0000, 10, 0, b"ANON RT")),
+    );
+    sync_iris_events(
+        &backend,
+        &dev,
+        vec![
+            protocol::TAVARUA_EVT_NEW_PS_RDS,
+            protocol::TAVARUA_EVT_NEW_RT_RDS,
+        ],
+    );
+    let anon = sink.take_lines().join("");
+    assert!(anon.contains(r#""ps":"ANON PS ""#), "{anon}");
+    assert!(anon.contains(r#""rt":"ANON RT""#), "{anon}");
+    assert!(!anon.contains(r#""pi":"#), "{anon}");
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0);
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7709, 10, 0, b"KNOWN RT")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let known = sink.take_lines();
+    assert_eq!(known.len(), 1, "{known:?}");
+    assert!(known[0].contains(r#""pi":"7709""#), "{known:?}");
+    assert!(known[0].contains(r#""rt":"KNOWN RT""#), "{known:?}");
+
+    backend.shutdown();
 }

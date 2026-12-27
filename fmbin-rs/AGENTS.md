@@ -39,7 +39,7 @@ Release profile uses `opt-level = "z"`, `lto = true`, `codegen-units = 1`,
 | `src/sys/android.rs` | `__system_property_get`/`set`, `access(X_OK)`, `system()`, cached `dlopen` for `android::AudioSystem::setForceUse` |
 | `src/backend/mod.rs` | `Backend` trait (`Send + Sync`, `&self`), `BackendKind`, `BackendResult` |
 | `src/backend/factory.rs` | Runtime backend detection (`detect_backend_kind`, `classify_backend_kind`) and instantiation |
-| `src/backend/qcom_controls.rs` | Shared Qualcomm Tavarua/Iris private V4L2 CIDs (`0x0800_0000+`) and RDS text logger |
+| `src/backend/qcom_controls.rs` | Shared Qualcomm Tavarua/Iris private V4L2 CIDs (`0x0800_0000+`), `SameFreqPiGuard` (2-hit same-frequency PI confirmation), and RDS text logger |
 | `src/backend/v4l2_base.rs` | `V4l2Handle` (atomic `fd_radio`, `set_ctrl`/`get_ctrl`) and 62.5 Hz ↔ kHz helpers |
 | `src/backend/v4l2_qcom/` | Qualcomm V4L2 (`QcomVariant::Iris`) and Richwave RTC6226 (`QcomVariant::Rtc6226`): `mod.rs`, `protocol.rs`, `state.rs` (`QcomCore`, `V4l2ScanState`), `tuner.rs`, `rds.rs`, `events.rs`, `bootstrap.rs`, `spectrum.rs`, `tests.rs` |
 | `src/backend/v4l2_exynos/` | Samsung Exynos S610 (`s610-radio`): `mod.rs`, `protocol.rs`, `state.rs` (`ExynosCore`, `VolumeState`), `tuner.rs`, `rds.rs` (`S610RdsDecoder` + RDS thread), `search.rs`, `spectrum.rs`, `tests.rs` |
@@ -153,7 +153,12 @@ Events:
   - `use_soft_mute` is hardcoded `TRUE` in `fm_low.c` (`set_soft_mute` is a no-op); `G_TUNER` echoes configured `audmode` only (no live stereo pilot detection); `S610_CID_RSSI_CURR` returns an unsigned byte that must be sign-extended; `S610_CID_SNR_CURR` is clamped to `[-128, 127]`.
 
 HCI and Iris keep RDS on idle same-frequency refreshes. Explicit tunes,
-changed PI and persistent lock loss invalidate station fields.
+confirmed PI changes (two consecutive differing nonzero PS/RT packets via
+`SameFreqPiGuard`; a single differing packet is quarantined without mutating
+state, and auxiliary RT+/ECC/AF/raw packets drop mismatched nonzero PIs without
+advancing the guard; RTC6226 is unchanged) and persistent lock loss invalidate
+station fields. Qualcomm RT+ offsets are raw-byte ranges without a reliable text
+version.
 
 ## Signal Metrics Polling
 

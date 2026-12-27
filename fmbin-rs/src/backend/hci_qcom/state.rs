@@ -6,6 +6,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use crate::backend::hci_qcom::ffi::FmHciTransport;
+use crate::backend::qcom_controls::{PiDecision, SameFreqPiGuard};
 use crate::log::Logger;
 use crate::protocol::state::{EventSink, RadioStatePatch};
 use crate::radio::config::{SignalThreshold, StartupRegion};
@@ -93,7 +94,7 @@ pub(super) struct HciState {
     pub(super) last_rt_plus: Option<[u8; 15]>,
     pub(super) last_ecc: Option<[u8; 12]>,
     pub(super) sync_lost: Option<Instant>,
-    pub(super) station_pi: Option<u16>,
+    pub(super) pi_guard: SameFreqPiGuard,
     pub(super) last_tp: Option<bool>,
     pub(super) last_ta: Option<bool>,
     pub(super) last_ms: Option<bool>,
@@ -151,7 +152,7 @@ impl HciState {
             last_rt_plus: None,
             last_ecc: None,
             sync_lost: None,
-            station_pi: None,
+            pi_guard: SameFreqPiGuard::new(),
             last_tp: None,
             last_ta: None,
             last_ms: None,
@@ -216,25 +217,33 @@ impl HciState {
         expired
     }
 
-    pub(super) fn observe_pi(&mut self, pi: u16, patch: &mut RadioStatePatch) {
-        self.sync_lost = None;
+    pub(super) fn observe_pi(&mut self, pi: u16, patch: &mut RadioStatePatch) -> PiDecision {
+        let previous_trusted = self.pi_guard.trusted();
+        let decision = self.pi_guard.observe(pi);
 
-        if pi == 0 {
-            return;
+        match decision {
+            PiDecision::Quarantine => {}
+            PiDecision::ConfirmedChange => {
+                self.reset_rds();
+                self.pi_guard.set_trusted(pi);
+                *patch = RadioStatePatch::station_metadata_reset();
+                patch.pi = Some(format!("{pi:04X}"));
+            }
+            PiDecision::Accept => {
+                self.sync_lost = None;
+
+                if pi != 0 && previous_trusted != Some(pi) {
+                    patch.pi = Some(format!("{pi:04X}"));
+                }
+            }
         }
 
-        if self.station_pi.is_some_and(|old| old != pi) {
-            self.reset_rds();
-            *patch = RadioStatePatch::station_metadata_reset();
-            patch.pi = Some(format!("{pi:04X}"));
-        }
-
-        self.station_pi = Some(pi);
+        decision
     }
 
     pub(super) fn reset_rds(&mut self) {
         self.sync_lost = None;
-        self.station_pi = None;
+        self.pi_guard.reset();
         self.rt_plus.reset();
         self.ptyn_assembler.reset();
         self.last_ct.clear();
