@@ -5,6 +5,13 @@ on:
   push:
     branches:
       - master
+    paths-ignore:
+      - 'web/**'
+      - 'docs/**'
+      - 'fastlane/**'
+      - '**/*.md'
+      - '.github/workflows/pages.yml'
+      - '.github/scripts/generate-releases.ts'
 
 permissions:
   contents: read

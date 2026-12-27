@@ -1,0 +1,391 @@
+/* player */
+
+.player {
+  width: min(44rem, calc(100% - 32px));
+  margin: clamp(24px, 6vh, 68px) auto 48px;
+}
+
+.player__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.player__title {
+  font-size: clamp(1.7rem, 4vw, 2.25rem);
+  letter-spacing: -.035em;
+}
+
+.player__hint {
+  color: var(--muted);
+}
+
+.player__panel {
+  --signal: #9dcfff;
+  --dim: #bbc4ce;
+  color-scheme: dark;
+  color: #e4e8ec;
+  background: #191e23;
+  border-radius: 22px;
+  padding: clamp(16px, 4vw, 32px);
+  box-shadow: var(--shot-shadow);
+}
+
+.player__panel_dragging {
+  outline: 3px dashed var(--primary);
+  outline-offset: 4px;
+}
+
+/* file-picker */
+
+.file-picker {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.file-picker__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-picker:focus-within {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+
+/* tuner */
+
+.tuner {
+  display: grid;
+  grid-template: "reception frequency identity" auto "station frequency programme" auto / minmax(0, 1fr) auto minmax(0, 1fr);
+  row-gap: 22px;
+  column-gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.tuner__value {
+  display: block;
+  font-size: 1.18rem;
+  font-weight: 550;
+  line-height: 1.25;
+}
+
+.tuner__label {
+  display: block;
+  font: .85rem/1.6 var(--font-mono);
+  color: var(--dim);
+}
+
+.tuner__reception {
+  grid-area: reception;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  align-items: center;
+  gap: 7px;
+}
+
+.tuner__mode {
+  display: inline-block;
+  border: 1px solid #7d8996;
+  border-radius: 18px;
+  padding: 2px 9px;
+  font-size: .875rem;
+}
+
+.tuner__traffic {
+  color: var(--signal);
+  font-size: .875rem;
+}
+
+.tuner__mode_stereo {
+  color: #ddecff;
+  background: #364756;
+  border-color: #b4cbe0;
+}
+
+.tuner__station {
+  grid-area: station;
+  align-self: end;
+}
+
+.tuner__frequency {
+  grid-area: frequency;
+  align-self: center;
+  text-align: center;
+}
+
+.tuner__value_frequency {
+  font-size: clamp(2.5rem, 8vw, 4.4rem);
+  letter-spacing: -.055em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tuner__unit {
+  color: var(--dim);
+}
+
+.tuner__identity {
+  grid-area: identity;
+  text-align: end;
+}
+
+.tuner__programme {
+  grid-area: programme;
+  text-align: end;
+  align-self: end;
+}
+
+/* signal */
+
+.signal {
+  display: inline-flex;
+  height: 23px;
+  gap: 2px;
+  align-items: end;
+}
+
+.signal__bar {
+  width: 3px;
+  border-radius: 2px;
+  background: #525960;
+  height: 20%;
+}
+
+.signal__bar:nth-child(2) {
+  height: 40%;
+}
+
+.signal__bar:nth-child(3) {
+  height: 60%;
+}
+
+.signal__bar:nth-child(4) {
+  height: 80%;
+}
+
+.signal__bar:nth-child(5) {
+  height: 100%;
+}
+
+.signal__bar_active {
+  background: var(--signal);
+}
+
+/* radiotext */
+
+.radiotext__label {
+  display: block;
+  font: .85rem/1.6 var(--font-mono);
+  color: var(--dim);
+}
+
+.radiotext {
+  position: relative;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-block: 20px 12px;
+}
+
+.radiotext__text {
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+  min-height: 2.9em;
+}
+
+/* rt-plus */
+
+.rt-plus__toggle {
+  display: inline-block;
+  border: 1px solid #7d8996;
+  border-radius: 18px;
+  padding: 2px 9px;
+  font-size: .875rem;
+  cursor: pointer;
+}
+
+.rt-plus__fields {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  z-index: 1;
+  width: min(100%, 22rem);
+  max-height: 14rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #303942;
+  box-shadow: var(--shot-shadow);
+}
+
+.rt-plus__label {
+  color: var(--dim);
+}
+
+/* transport */
+
+.transport__times {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: var(--dim);
+  font: .875rem/1.6 var(--font-mono);
+}
+
+.transport {
+  border-top: 1px solid #414951;
+  margin-top: 15px;
+  padding-top: 10px;
+}
+
+.transport__controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.transport__button {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  font: 500 .9rem var(--font-sans);
+  color: #daeaff;
+  background: #364756;
+}
+
+.transport__button:disabled {
+  opacity: .48;
+  cursor: default;
+}
+
+.transport__button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+
+.transport__button_play {
+  width: 62px;
+  height: 62px;
+  background: var(--signal);
+  color: #103653;
+}
+
+.transport__icon {
+  width: 0;
+  height: 0;
+  border-block: 9px solid transparent;
+  border-left: 15px solid;
+  margin-left: 3px;
+}
+
+.transport__button_playing .transport__icon {
+  width: 15px;
+  height: 18px;
+  border: 0;
+  border-inline: 5px solid;
+  margin: 0;
+}
+
+/* waveform */
+
+.waveform:focus-within {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.waveform {
+  position: relative;
+  border-radius: 4px;
+}
+
+.waveform__canvas {
+  width: 100%;
+  height: 78px;
+  display: block;
+}
+
+.waveform__seek {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Match the native range's travel to the full width of the waveform. */
+.waveform__seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 0;
+}
+
+.waveform__seek::-moz-range-thumb {
+  width: 0;
+  border: 0;
+}
+
+/* recording-info */
+
+.recording-info {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: start;
+  margin-top: 18px;
+}
+
+.recording-info__message {
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+.recording-info__region {
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+.recording-info__status {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.recording-info__name {
+  font-weight: 600;
+}
+
+.recording-info__error {
+  font-size: .9rem;
+}
+
+.recording-info__select {
+  font: inherit;
+  margin-left: 3px;
+  padding: 3px;
+}

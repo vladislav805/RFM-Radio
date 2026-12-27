@@ -7,6 +7,13 @@ on:
       - master
     tags:
       - "v*"
+    paths-ignore:
+      - 'web/**'
+      - 'docs/**'
+      - 'fastlane/**'
+      - '**/*.md'
+      - '.github/workflows/pages.yml'
+      - '.github/scripts/generate-releases.ts'
   workflow_dispatch:
     inputs:
       version:

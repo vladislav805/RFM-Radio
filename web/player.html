@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Play local RFM Radio recordings with synchronized tuner readings and RadioText.">
+  <title>Recording player — RFM Radio</title>
+  <link rel="icon" href="images/app-icon.png">
+  <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="player.css">
+  <script defer src="recording-metadata.js"></script>
+  <script defer src="player.js"></script>
+</head>
+<body class="page">
+  <header class="app-bar page__width">
+    <a class="app-bar__brand" href="./"><img src="images/app-icon.png" width="34" height="34" alt="">RFM Radio</a>
+    <a class="app-bar__link" href="./#recordings">About recordings</a>
+  </header>
+  <main class="player">
+    <div class="player__header">
+      <div>
+        <h1 class="player__title">Recording player</h1>
+        <p class="player__hint">Open a WAV, MP3 or Opus recording from your device.</p>
+      </div>
+      <label class="button button_filled file-picker">Open file
+        <input class="file-picker__input" id="file" type="file" accept=".wav,.mp3,.opus,.ogg,audio/wav,audio/mpeg,audio/ogg,audio/opus">
+      </label>
+    </div>
+
+    <section class="player__panel" id="panel" aria-label="Recording tuner">
+      <div class="tuner">
+        <div class="tuner__reception">
+          <span class="signal" aria-hidden="true">
+            <i class="signal__bar"></i>
+            <i class="signal__bar"></i>
+            <i class="signal__bar"></i>
+            <i class="signal__bar"></i>
+            <i class="signal__bar"></i>
+          </span>
+          <span id="mode" class="tuner__mode" aria-label="Reception mode">—</span>
+          <span class="tuner__traffic" id="tp" title="Traffic programme" hidden>TP</span>
+        </div>
+        <div class="tuner__identity"><strong class="tuner__value" id="pi">—</strong><small class="tuner__label">PI</small></div>
+        <div class="tuner__frequency"><strong class="tuner__value tuner__value_frequency" id="frequency">—</strong><span class="tuner__unit">MHz</span></div>
+        <div class="tuner__station"><strong class="tuner__value" id="ps">—</strong><small class="tuner__label">PS</small></div>
+        <div class="tuner__programme"><strong class="tuner__value" id="pty">—</strong><small class="tuner__label">PTY</small></div>
+      </div>
+      <div class="radiotext">
+        <div><small class="radiotext__label">RadioText</small><p class="radiotext__text" id="rt">—</p></div>
+        <details class="rt-plus" id="rt-plus" hidden>
+          <summary class="rt-plus__toggle">RT+</summary>
+          <dl class="rt-plus__fields" id="rt-fields"></dl>
+        </details>
+      </div>
+      <div class="transport">
+        <div class="waveform">
+          <canvas class="waveform__canvas" id="waveform" aria-hidden="true"></canvas>
+          <input class="waveform__seek" id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Playback position" disabled>
+        </div>
+        <div class="transport__times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+        <div class="transport__controls">
+          <button id="back" class="transport__button" type="button" aria-label="Back 10 seconds" disabled>−10 s</button>
+          <button class="transport__button transport__button_play" id="play" type="button" aria-label="Play" disabled><span class="transport__icon" aria-hidden="true"></span></button>
+          <button id="forward" class="transport__button" type="button" aria-label="Forward 10 seconds" disabled>+10 s</button>
+        </div>
+      </div>
+      <audio id="audio" preload="auto"></audio>
+    </section>
+    <div class="recording-info">
+      <div class="recording-info__status" role="status">
+        <p class="recording-info__name" id="filename">No file selected</p>
+        <p class="recording-info__message" id="metadata-status">You can also drop a recording onto this page.</p>
+        <p class="recording-info__error" id="audio-status"></p>
+      </div>
+      <label class="recording-info__region">PTY table
+        <select class="recording-info__select" id="region"><option>RDS</option><option>RBDS</option></select>
+      </label>
+    </div>
+    <noscript>Enable JavaScript to open a recording.</noscript>
+  </main>
+</body>
+</html>

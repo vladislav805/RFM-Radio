@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="RFM Radio — free open-source FM radio app for Android. Offline reception via your phone's FM tuner, RDS, recordings with embedded metadata, trimming, and MP4 export.">
+  <meta property="og:title" content="RFM Radio — FM radio for Android">
+  <meta property="og:description" content="Listen to local stations and record broadcasts offline with your phone's FM tuner. RDS, aircheck player, trimming, and MP4 export.">
+  <meta property="og:image" content="images/tuner-live.webp">
+  <title>RFM Radio — FM radio for Android</title>
+  <link rel="icon" href="images/app-icon.png">
+  <link rel="stylesheet" href="home.css">
+</head>
+<body class="page">
+  <header class="app-bar page__width">
+    <a class="app-bar__brand" href="#overview">
+      <img src="images/app-icon.png" width="34" height="34" alt="">RFM Radio
+    </a>
+    <div class="app-bar__right">
+      <nav class="app-bar__nav" aria-label="Page sections">
+        <a class="app-bar__link" href="#features">Features</a>
+        <a class="app-bar__link" href="#recordings">Recordings</a>
+        <a class="app-bar__link" href="player.html">Player</a>
+        <a class="app-bar__link" href="#hardware">Compatibility</a>
+        <a class="app-bar__link" href="#install">Install</a>
+        <a class="app-bar__link" href="https://github.com/vladislav805/RFM-Radio">GitHub</a>
+      </nav>
+      <details class="menu">
+        <summary class="menu__toggle">Sections</summary>
+        <nav class="menu__links" aria-label="Mobile menu">
+          <a href="#features">Features</a>
+          <a href="#recordings">Radio recordings</a>
+          <a href="player.html">Recording player</a>
+          <a href="#hardware">Compatibility</a>
+          <a href="#install">Getting started</a>
+          <a href="https://github.com/vladislav805/RFM-Radio">GitHub</a>
+        </nav>
+      </details>
+    </div>
+  </header>
+
+  <main class="page__width">
+    <section class="overview" id="overview" aria-labelledby="intro-title">
+      <div class="overview__copy">
+        <h1 class="overview__title" id="intro-title">FM radio for Android</h1>
+        <p class="overview__text">Listen to local stations and record broadcasts with your phone’s FM tuner. Reception works offline. The app is free and open source.</p>
+        <div class="overview__actions">
+          <a class="button button_filled" href="https://github.com/vladislav805/RFM-Radio/releases/latest">Download APK</a>
+          <a class="button button_outlined" href="https://apt.izzysoft.de/fdroid/index/apk/com.vlad805.fmradio">IzzyOnDroid</a>
+        </div>
+      </div>
+      <figure class="capture">
+        <button type="button" class="capture__trigger" aria-label="Enlarge live tuner screenshot">
+          <div class="capture__frame">
+            <img class="capture__image" src="images/tuner-live.webp" width="1080" height="930" alt="RFM tuned to RECORD on 106.3 MHz with radio text showing KLAAS, The Way (Record Mix).">
+          </div>
+        </button>
+      </figure>
+    </section>
+
+    <div class="guide">
+      <section class="features" id="features" aria-labelledby="features-title">
+        <h2 class="features__title" id="features-title">Features</h2>
+        <ul class="features__list">
+          <li class="features__item">
+            <span class="features__icon"><img src="images/rds.svg" width="22" height="22" alt=""></span>
+            <div>
+              <h3 class="features__name">Radio text &amp; RT+</h3>
+              <p class="features__text">RDS carries station name, radio text, PI with country flag, PTY, and TP. Stations using RT+ display artist and track title as separate fields.</p>
+            </div>
+          </li>
+          <li class="features__item">
+            <span class="features__icon"><img src="images/recording.svg" width="22" height="22" alt=""></span>
+            <div>
+              <h3 class="features__name">Recording</h3>
+              <p class="features__text">WAV, MP3, or Opus with a 5-second pre-roll buffer. RDS changes, signal quality, and waveform peaks are embedded directly into the audio file.</p>
+            </div>
+          </li>
+          <li class="features__item">
+            <span class="features__icon"><img src="images/bookmark.svg" width="22" height="22" alt=""></span>
+            <div>
+              <h3 class="features__name">Stations and presets</h3>
+              <p class="features__text">Each preset list has its own frequencies and station names. You can export lists and transfer them between devices.</p>
+            </div>
+          </li>
+          <li class="features__item">
+            <span class="features__icon"><img src="images/radio.svg" width="22" height="22" alt=""></span>
+            <div>
+              <h3 class="features__name">Widgets &amp; tuner controls</h3>
+              <p class="features__text">4×1 and 2×1 homescreen widgets, SINR/RMSSI signal metering, and a hardware EMI notch filter on Qualcomm tuners.</p>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="hardware" id="hardware">
+        <h2 class="hardware__title">Compatibility</h2>
+        <ul class="hardware__requirements">
+          <li>Android 6.0 or later</li>
+          <li>Root access</li>
+          <li>Built-in FM tuner</li>
+        </ul>
+        <dl class="hardware__list">
+          <div class="hardware__row"><dt>Qualcomm Snapdragon</dt><dd>Iris, Tavarua, Helium</dd></div>
+          <div class="hardware__row"><dt>Samsung Exynos S610</dt><dd>Since version 0.10.0</dd></div>
+        </dl>
+        <p class="hardware__note">On many phones, the headphone cable doubles as the antenna.</p>
+      </section>
+    </div>
+
+    <section class="recordings" id="recordings" aria-labelledby="recordings-title">
+      <div class="recordings__intro">
+        <h2 class="recordings__title" id="recordings-title">Radio recordings</h2>
+        <p>RFM embeds the received RDS data (PS, RT, RT+, PI and PTY), reception mode (mono or stereo) and SINR directly in the WAV, MP3 or Opus file.</p>
+        <p>The recordings browser keeps this data in sync with the audio. When you seek, the player shows the values from that moment in the broadcast.</p>
+        <p><a class="button button_outlined" href="player.html">Open recording player</a></p>
+        <div class="formats">
+          <h3 class="formats__title">Recording formats</h3>
+          <dl class="formats__list">
+            <div class="formats__row"><dt>WAV</dt><dd>Uncompressed PCM.</dd></div>
+            <div class="formats__row"><dt>MP3</dt><dd>Stereo, 128 or 192 kbps.</dd></div>
+            <div class="formats__row"><dt>Opus</dt><dd>Stereo, variable bitrate around 96 kbps.</dd></div>
+          </dl>
+        </div>
+      </div>
+      <figure class="capture">
+        <button type="button" class="capture__trigger" aria-label="Enlarge recordings player screenshot">
+          <div class="capture__frame">
+            <img class="capture__image" src="images/aircheck.webp" width="1068" height="1035" loading="lazy" alt="At 00:47 the player shows DFM, 103.4 MHz and the track title Can’t Hold Us.">
+          </div>
+        </button>
+        <figcaption class="capture__caption">Labels above the waveform mark frequency changes during the recording.</figcaption>
+      </figure>
+    </section>
+
+    <section class="editor" aria-labelledby="editor-title">
+      <div class="editor__copy">
+        <h2 class="editor__title" id="editor-title">Trimming and video export</h2>
+        <p>You can fine-tune the selection in 0.2-second steps, preview the clip, then save a copy or replace the original.</p>
+        <p>Any recording with metadata can also be exported as an MP4 video (H.264 + AAC) featuring the live tuner display and waveform.</p>
+      </div>
+      <figure class="capture">
+        <button type="button" class="capture__trigger" aria-label="Enlarge trim editor screenshot">
+          <div class="capture__frame">
+            <img class="capture__image" src="images/trim.webp" width="1068" height="680" loading="lazy" alt="Recording editor showing a selection from 00:17 to 00:47, fine adjustment controls and a preview button.">
+          </div>
+        </button>
+        <figcaption class="capture__caption">A 30-second selection, from 00:17 to 00:47.</figcaption>
+      </figure>
+    </section>
+
+    <section class="installation" id="install" aria-labelledby="install-title">
+      <div class="installation__col">
+        <h2 class="installation__title" id="install-title">Getting started</h2>
+        <h3 class="installation__label">Choosing an APK</h3>
+        <p>Starting with version 0.10.0, the app ships as two APKs. From the <a href="https://github.com/vladislav805/RFM-Radio/releases/latest">GitHub release</a>, choose <code>arm64-v8a</code> for a 64-bit system or <code>armeabi-v7a</code> for a 32-bit system.</p>
+        <details class="abi">
+          <summary class="abi__summary">How do I check the architecture?</summary>
+          <code class="abi__command">adb shell getprop ro.product.cpu.abilist</code>
+        </details>
+      </div>
+      <div class="installation__col">
+        <h3 class="installation__label">Tuner access</h3>
+        <p>RFM detects the driver automatically and uses root access to control the tuner.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer page__width">
+    <span>RFM Radio · Vladislav Veluga</span>
+    <div class="footer__links">
+      <a class="footer__link" href="https://github.com/vladislav805/RFM-Radio">Source code</a>
+    </div>
+  </footer>
+  <script src="home.js"></script>
+</body>
+</html>
