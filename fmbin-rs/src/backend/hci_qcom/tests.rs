@@ -13,11 +13,14 @@ struct RecordedCmd {
 struct FakeHciTransport {
     handler: Mutex<Option<Arc<dyn HciEventHandler>>>,
     cmds: Mutex<Vec<RecordedCmd>>,
+    sent: std::sync::Condvar,
     auto_complete: AtomicBool,
     reject_disable_tx: AtomicBool,
     drop_disable_complete: AtomicBool,
     antenna_status_error: AtomicBool,
     auto_station_param: AtomicBool,
+    fail_next_send: AtomicBool,
+    on_cancel: Mutex<Option<Box<dyn FnMut() + Send>>>,
     close_calls: AtomicUsize,
 }
 
@@ -26,11 +29,14 @@ impl FakeHciTransport {
         Arc::new(Self {
             handler: Mutex::new(None),
             cmds: Mutex::new(Vec::new()),
+            sent: std::sync::Condvar::new(),
             auto_complete: AtomicBool::new(true),
             reject_disable_tx: AtomicBool::new(false),
             drop_disable_complete: AtomicBool::new(false),
             antenna_status_error: AtomicBool::new(false),
             auto_station_param: AtomicBool::new(false),
+            fail_next_send: AtomicBool::new(false),
+            on_cancel: Mutex::new(None),
             close_calls: AtomicUsize::new(0),
         })
     }
@@ -158,6 +164,10 @@ impl FmHciTransport for FakeHciTransport {
     }
 
     fn transmit(&self, opcode: u16, payload: &[u8]) -> Result<(), i32> {
+        if self.fail_next_send.swap(false, Ordering::SeqCst) {
+            return Err(-1);
+        }
+
         if opcode == protocol::HCI_OP_DISABLE_RECV && self.reject_disable_tx.load(Ordering::SeqCst)
         {
             return Err(-1);
@@ -167,6 +177,8 @@ impl FmHciTransport for FakeHciTransport {
             opcode,
             params: payload.to_vec(),
         });
+
+        self.sent.notify_all();
 
         if !self.auto_complete.load(Ordering::SeqCst) {
             return Ok(());
@@ -202,6 +214,17 @@ impl FmHciTransport for FakeHciTransport {
         }
 
         if opcode == protocol::HCI_OP_SEARCH_STATIONS {
+            return Ok(());
+        }
+
+        if opcode == protocol::HCI_OP_CANCEL_SEARCH {
+            self.emit_cmd_complete(opcode, protocol::FM_HC_STATUS_SUCCESS, &[]);
+            let mut hook = self.on_cancel.lock().unwrap().take();
+
+            if let Some(ref mut cb) = hook {
+                cb();
+            }
+
             return Ok(());
         }
 
@@ -526,6 +549,7 @@ fn search_fails_closed_on_start_tune_timeout_and_ignores_stale_or_late_tune() {
 
     // Timeout waiting for band-edge tune must fail closed without starting scan.
     assert!(backend.search().is_err());
+    assert!(!backend.core.state.lock().unwrap().scan_muted);
     assert!(
         !transport
             .cmds
@@ -887,6 +911,147 @@ fn same_station_refresh_keeps_rds_and_publishes_metrics() {
 }
 
 #[test]
+fn scan_retry_drains_missing_tail_then_waits_for_band_edge() {
+    let transport = FakeHciTransport::new();
+    let sink = RecordingEventSink::new();
+    let window = Duration::from_millis(250);
+    let backend =
+        HciQcomBackend::with_transport_and_timeouts(transport.clone(), sink.clone(), 250, 250, 250);
+    backend.init().unwrap();
+    backend.core.state.lock().unwrap().enabled = true;
+    let accept = || transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    let end = || transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    backend.search().unwrap();
+    accept();
+    backend.cancel_search().unwrap();
+    let cancelled = backend
+        .core
+        .state
+        .lock()
+        .unwrap()
+        .cancel
+        .as_ref()
+        .unwrap()
+        .started;
+    transport.cmds.lock().unwrap().clear();
+    transport.auto_complete.store(false, Ordering::SeqCst);
+    sink.take_lines();
+
+    thread::scope(|scope| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let radio = &backend;
+        scope.spawn(move || tx.send(radio.search()).unwrap());
+        let (cmds, timeout) = transport
+            .sent
+            .wait_timeout_while(
+                transport.cmds.lock().unwrap(),
+                Duration::from_secs(2),
+                |cmds| {
+                    !cmds
+                        .iter()
+                        .any(|cmd| cmd.opcode == protocol::HCI_OP_TUNE_STATION)
+                },
+            )
+            .unwrap();
+        assert!(!timeout.timed_out());
+        drop(cmds);
+        assert!(cancelled.elapsed() >= window);
+        // The tune has its own window, even after the entire cancellation drain.
+        end();
+        assert_eq!(
+            rx.recv_timeout(window / 2),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        );
+        transport.emit_tune_status(108_000, -70, 1, 15);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(1)).unwrap(), Ok(()));
+    });
+
+    end(); // stale terminal before replacement status
+    assert!(backend.core.state.lock().unwrap().scan_active);
+    accept();
+    transport.emit_tune_status(99_900, -70, 1, 15);
+    end();
+    end();
+    let output = sink.take_lines().join("");
+    assert_eq!(output.matches("search_done").count(), 1);
+    assert!(output.contains("[99900]"));
+    assert!(!output.contains("search_failed"));
+    assert!(!backend.core.state.lock().unwrap().scan_muted);
+    let cmds = transport.cmds.lock().unwrap();
+    let mute: Vec<_> = cmds
+        .iter()
+        .filter(|cmd| cmd.opcode == protocol::HCI_OP_SET_MUTE_MODE)
+        .map(|cmd| cmd.params[0])
+        .collect();
+    assert_eq!(mute, [3, 0]);
+}
+
+#[test]
+fn replacement_ignores_old_ends_and_tunes_before_search_acceptance() {
+    let (backend, transport, sink) = make_enabled_hci();
+    let accept = || transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    let end = || transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    backend.search().unwrap();
+    accept();
+    end();
+    assert!(sink.take_lines().join("").contains(r#""stations":[]"#));
+    backend.search().unwrap();
+    end();
+    transport.emit_tune_status(99000, -60, 0, 10);
+    assert!(sink.take_lines().is_empty());
+    accept();
+    transport.emit_tune_status(99500, -60, 0, 10);
+    end();
+    end();
+    let output = sink.take_lines().join("");
+    assert_eq!(output.matches("search_done").count(), 1);
+    assert!(output.contains("[99500]"));
+    backend.seek(1).unwrap();
+    accept();
+    backend.cancel_search().unwrap();
+    assert!(
+        !backend
+            .core
+            .state
+            .lock()
+            .unwrap()
+            .cancel
+            .as_ref()
+            .unwrap()
+            .terminal
+    );
+    end();
+    assert!(
+        backend
+            .core
+            .state
+            .lock()
+            .unwrap()
+            .cancel
+            .as_ref()
+            .unwrap()
+            .terminal
+    );
+
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[2, 0xb8, 0x82, 1, 0, 0, 0xbf, 0, 0, 0, 0x11, 0x73],
+    );
+
+    assert!(backend.core.state.lock().unwrap().cancel.is_none());
+    assert!(sink.take_lines().join("").contains(r#""frequency":99000"#));
+    backend.seek(1).unwrap();
+    transport.emit_tune_status(99000, -60, 0, 10);
+    end();
+    assert!(sink.take_lines().is_empty());
+    accept();
+    transport.emit_tune_status(100100, -60, 0, 10);
+    end();
+    end();
+    assert_eq!(sink.take_lines().join("").matches("seek_done").count(), 1);
+}
+
+#[test]
 fn vendor_tags_follow_prefixes_and_reject_late_pi() {
     let (_backend, transport, sink) = make_enabled_hci();
     let tags = |pi, start| transport.emit_rt_plus_tag(pi, 10, 0, 0, 1, 4, start, 6, 1, 10, 13);
@@ -941,6 +1106,31 @@ fn ambiguous_vendor_association() {
         !old.contains("CASCAD\"") && wrong.is_empty(),
         "{old} / {wrong}"
     );
+}
+
+#[test]
+fn missing_search_events_release_mute_and_do_not_publish_partial_results() {
+    let (backend, transport, sink) = make_enabled_hci();
+    backend.search().unwrap();
+    transport.emit_tune_status(99500, -60, 0, 10);
+    backend.core.state.lock().unwrap().scan_activity =
+        Some(Instant::now() - Duration::from_secs(61));
+    backend.request_signal_metric();
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    let output = sink.take_lines().join("");
+    assert_eq!(output.matches("search_failed").count(), 1);
+    assert!(!output.contains("search_done"));
+
+    {
+        let mut s = backend.core.state.lock().unwrap();
+        assert!(!s.scan_muted);
+        s.cancel.as_mut().unwrap().started = Instant::now() - Duration::from_secs(3);
+    }
+
+    backend.search().unwrap();
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    assert!(sink.take_lines().join("").contains(r#""stations":[]"#));
+    backend.disable().unwrap();
 }
 
 #[test]
@@ -1308,4 +1498,579 @@ fn raw_rds_block_status_and_pi_filtering_controls() {
         valid_again.contains(r#""ct":"2026-12-26 23:40:00""#),
         "expected 4A CT once all four block statuses are valid: {valid_again}"
     );
+}
+
+#[test]
+fn seek_cancel_completes_on_sub_event_02_without_04_and_preserves_rds() {
+    let (backend, transport, sink) = make_enabled_hci();
+    transport.emit_tune_status(99000, -60, 1, 20);
+    transport.emit_program_service(0x7709, 10, 0, 0, 1, b"XtremeFM");
+    sink.take_lines();
+
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    backend.cancel_search().unwrap();
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[2, 0xb8, 0x82, 1, 0, 0, 0xc4, 0, 1, 1, 0x14, 0x73],
+    );
+
+    assert!(backend.core.state.lock().unwrap().cancel.is_none());
+    let output = sink.take_lines().join("");
+    assert!(!output.contains(r#""ps":"""#));
+
+    let started = Instant::now();
+    backend.seek(1).unwrap();
+    assert!(started.elapsed() < Duration::from_millis(500));
+}
+
+#[test]
+fn seek_cancel_handles_02_before_search_complete_and_late_seek_tune() {
+    let (backend, transport, sink) = make_enabled_hci();
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    backend.cancel_search().unwrap();
+
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[2, 0xb8, 0x82, 1, 0, 0, 0xc4, 0, 1, 1, 0x14, 0x73],
+    );
+    assert!(backend.core.state.lock().unwrap().cancel.is_some());
+
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    assert!(backend.core.state.lock().unwrap().cancel.is_none());
+    assert!(sink.take_lines().join("").contains(r#""frequency":99000"#));
+
+    transport.emit_program_service(0x7709, 10, 0, 0, 1, b"XtremeFM");
+    sink.take_lines();
+
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    backend.cancel_search().unwrap();
+    assert!(backend.core.state.lock().unwrap().cancel.is_some());
+    sink.take_lines();
+    transport.emit_tune_status(99100, -60, 0, 10);
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert!(s.cancel.is_none());
+        assert_eq!(s.confirmed_frequency_khz, 99100);
+        assert_eq!(s.current_frequency_khz, 99100);
+        assert_eq!(s.published_frequency_khz, Some(99100));
+    }
+    let late_output = sink.take_lines().join("");
+    assert!(
+        late_output.contains(r#""frequency":99100"#),
+        "{late_output}"
+    );
+    assert!(late_output.contains(r#""ps":"""#), "{late_output}");
+    assert_eq!(backend.jump(1).unwrap(), 99200);
+}
+
+#[test]
+fn native_only_scan_cancel_publishes_restored_frequency_and_avoids_split_brain() {
+    let (backend, transport, sink) = make_enabled_hci();
+    transport.emit_tune_status(90600, -60, 1, 20);
+    transport.emit_program_service(0x7709, 10, 0, 0, 1, b"XtremeFM");
+    sink.take_lines();
+
+    backend.search().unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    backend.cancel_search().unwrap();
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[2, 0xe0, 0xa5, 1, 0, 0, 0xb0, 0, 0, 0, 0x05, 0x73],
+    );
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert_eq!(s.confirmed_frequency_khz, 108000);
+        assert_eq!(s.current_frequency_khz, 108000);
+        assert!(s.cancel.is_some());
+    }
+
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[4, 0xe0, 0xa5, 1, 0, 0, 0xb0, 0, 0, 0, 0x05, 0x73],
+    );
+    assert!(backend.core.state.lock().unwrap().cancel.is_none());
+    let output = sink.take_lines().join("");
+    assert!(output.contains(r#""frequency":108000"#));
+    assert!(output.contains(r#""ps":"""#));
+
+    assert_eq!(backend.jump(1).unwrap(), 87500);
+}
+
+#[test]
+fn scan_cancel_superseded_by_set_frequency_suppresses_108000_flash() {
+    let (backend, transport, sink) = make_enabled_hci();
+    transport.emit_tune_status(90600, -60, 1, 20);
+    sink.take_lines();
+
+    backend.search().unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    backend.cancel_search().unwrap();
+    transport.auto_complete.store(false, Ordering::SeqCst);
+    backend.set_frequency(90600).unwrap();
+    transport.auto_complete.store(true, Ordering::SeqCst);
+
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    for subtype in [2, 4] {
+        transport.emit_event(
+            protocol::HCI_EV_TUNE_STATUS,
+            &[subtype, 0xe0, 0xa5, 1, 0, 0, 0xb0, 0, 0, 0, 0x05, 0x73],
+        );
+    }
+
+    assert!(!sink.take_lines().join("").contains("108000"));
+    transport.emit_tune_status(90600, -58, 1, 22);
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert_eq!(s.confirmed_frequency_khz, 90600);
+        assert_eq!(s.current_frequency_khz, 90600);
+        assert!(!s.tune_pending);
+    }
+    assert!(sink.take_lines().join("").contains(r#""rmssi":-58"#));
+}
+
+#[test]
+fn awaiting_search_status_lifecycle_is_consistent_across_seek_cancel_errors_and_disable() {
+    let (backend, transport, _sink) = make_enabled_hci();
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    transport.emit_tune_status(103000, -60, 0, 10);
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    assert!(backend.core.state.lock().unwrap().search_status_seen);
+
+    backend.seek(1).unwrap();
+    assert!(backend.core.state.lock().unwrap().awaiting_search_status);
+
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0x12, 1, 0x0e, 0x4c]);
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert!(!s.awaiting_search_status);
+        assert!(!s.seek_active);
+    }
+
+    backend.seek(1).unwrap();
+    assert!(backend.core.state.lock().unwrap().awaiting_search_status);
+    backend.cancel_search().unwrap();
+    assert!(!backend.core.state.lock().unwrap().awaiting_search_status);
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[2, 0xb8, 0x82, 1, 0, 0, 0xc4, 0, 1, 1, 0x14, 0x73],
+    );
+
+    transport.fail_next_send.store(true, Ordering::SeqCst);
+    assert!(backend.seek(1).is_err());
+    assert!(!backend.core.state.lock().unwrap().awaiting_search_status);
+
+    backend.seek(1).unwrap();
+    assert!(backend.core.state.lock().unwrap().awaiting_search_status);
+    backend.disable().unwrap();
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert!(!s.awaiting_search_status);
+        assert!(s.cancel.is_none());
+    }
+}
+
+#[test]
+fn late_seek_tune_after_timeout_or_cancel_publishes_move_preserves_same_freq_and_protects_manual_tune()
+ {
+    // 1. Seek timeout after SEARCH_COMPLETE: late TUNE_STATUS on moved frequency publishes once.
+    let transport = FakeHciTransport::new();
+    let sink = RecordingEventSink::new();
+    let backend =
+        HciQcomBackend::with_transport_and_timeouts(transport.clone(), sink.clone(), 250, 250, 40);
+    backend.init().unwrap();
+    backend.core.state.lock().unwrap().enabled = true;
+
+    transport.emit_tune_status(99000, -60, 1, 20);
+    transport.emit_program_service(0x7709, 10, 0, 0, 1, b"XtremeFM");
+    sink.take_lines();
+
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    backend.core.state.lock().unwrap().seek_started_at =
+        Some(Instant::now() - Duration::from_millis(50));
+    backend.request_signal_metric();
+    assert!(backend.core.state.lock().unwrap().cancel.is_some());
+    sink.take_lines();
+
+    transport.emit_tune_status(99100, -58, 1, 21);
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert!(s.cancel.is_none());
+        assert_eq!(s.confirmed_frequency_khz, 99100);
+        assert_eq!(s.current_frequency_khz, 99100);
+        assert_eq!(s.published_frequency_khz, Some(99100));
+    }
+    let moved = sink.take_lines().join("");
+    assert_eq!(moved.matches(r#""frequency":99100"#).count(), 1, "{moved}");
+    assert_eq!(moved.matches(r#""ps":"""#).count(), 1, "{moved}");
+    assert_eq!(backend.jump(1).unwrap(), 99200);
+
+    // 2. Late TUNE_STATUS on the SAME published frequency preserves RDS (no reset).
+    transport.emit_tune_status(99200, -60, 1, 20);
+    transport.emit_program_service(0x7709, 10, 0, 0, 1, b"XtremeFM");
+    sink.take_lines();
+
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    backend.cancel_search().unwrap();
+    sink.take_lines();
+
+    transport.emit_tune_status(99200, -56, 1, 22);
+    let same = sink.take_lines().join("");
+    assert!(!same.contains(r#""ps":"""#), "{same}");
+    assert!(same.contains(r#""rmssi":-56"#), "{same}");
+
+    // 3. Newer manual tune before late TUNE_STATUS protects target and suppresses stale 99100.
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    transport.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+    backend.cancel_search().unwrap();
+    transport.auto_complete.store(false, Ordering::SeqCst);
+    backend.set_frequency(95000).unwrap();
+    transport.auto_complete.store(true, Ordering::SeqCst);
+    sink.take_lines();
+
+    transport.emit_tune_status(99100, -60, 0, 10);
+    assert!(sink.take_lines().is_empty());
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert_eq!(s.confirmed_frequency_khz, 99100);
+        assert_eq!(s.current_frequency_khz, 95000);
+        assert!(s.tune_pending);
+    }
+
+    transport.emit_tune_status(95000, -59, 1, 19);
+    let manual = sink.take_lines().join("");
+    assert!(manual.contains(r#""frequency":95000"#), "{manual}");
+    assert_eq!(backend.jump(1).unwrap(), 95100);
+}
+
+#[test]
+fn manual_tune_supersedes_active_seek_without_explicit_cancel_in_both_event_orders() {
+    for order in ["end_then_restore", "restore_then_end", "race_completed_00"] {
+        let transport = FakeHciTransport::new();
+        let sink = RecordingEventSink::new();
+        let backend = HciQcomBackend::with_transport_and_timeouts(
+            transport.clone(),
+            sink.clone(),
+            200,
+            200,
+            500,
+        );
+        backend.init().unwrap();
+        backend.core.state.lock().unwrap().enabled = true;
+
+        // Start settled on 99.0 MHz with RDS (" 99.0 FM", PI 7848).
+        transport.emit_tune_status(99000, -50, 1, 30);
+        transport.emit_program_service(0x7848, 0, 0, 0, 0, b" 99.0 FM");
+        transport.emit_radio_text(0x7848, 0, 0, 0, b"RADI");
+        sink.take_lines();
+
+        // Start seek up (>|); do NOT call cancel_search() explicitly!
+        backend.seek(1).unwrap();
+        transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+        transport.cmds.lock().unwrap().clear();
+
+        let t_hook = transport.clone();
+        *transport.on_cancel.lock().unwrap() = Some(Box::new(move || {
+            let restore_99000 = [2, 0xb8, 0x82, 1, 0, 1, 0xcc, 1, 0, 0, 0x1d, 0x70];
+            let completed_100500 = [0, 0x94, 0x88, 1, 0, 1, 0xcf, 1, 0, 0, 0x1d, 0x6f];
+            match order {
+                "end_then_restore" => {
+                    t_hook.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+                    t_hook.emit_event(protocol::HCI_EV_TUNE_STATUS, &restore_99000);
+                }
+                "restore_then_end" => {
+                    t_hook.emit_event(protocol::HCI_EV_TUNE_STATUS, &restore_99000);
+                    t_hook.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+                }
+                "race_completed_00" => {
+                    t_hook.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+                    t_hook.emit_event(protocol::HCI_EV_TUNE_STATUS, &completed_100500);
+                }
+                _ => unreachable!(),
+            }
+        }));
+
+        // Immediately tap favorite 98.1 MHz without explicit cancel.
+        backend.set_frequency(98100).unwrap();
+
+        // Must have cancelled seek BEFORE transmitting TUNE_STATION(98100).
+        let ops: Vec<u16> = transport
+            .cmds
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| c.opcode)
+            .collect();
+        let cancel_pos = ops
+            .iter()
+            .position(|&op| op == protocol::HCI_OP_CANCEL_SEARCH)
+            .unwrap_or_else(|| panic!("order={order}: missing CANCEL_SEARCH in {ops:04x?}"));
+        let tune_pos = ops
+            .iter()
+            .position(|&op| op == protocol::HCI_OP_TUNE_STATION)
+            .unwrap_or_else(|| panic!("order={order}: missing TUNE_STATION in {ops:04x?}"));
+        assert!(
+            cancel_pos < tune_pos,
+            "order={order}: CANCEL_SEARCH must precede TUNE_STATION: {ops:04x?}"
+        );
+
+        {
+            let s = backend.core.state.lock().unwrap();
+            assert!(!s.seek_active, "order={order}: seek_active leaked");
+            assert!(!s.tune_pending, "order={order}: tune_pending leaked");
+            assert!(s.cancel.is_none(), "order={order}: cancel leaked");
+            assert_eq!(s.confirmed_frequency_khz, 98100);
+            assert_eq!(s.current_frequency_khz, 98100);
+            assert_eq!(s.published_frequency_khz, Some(98100));
+        }
+
+        let lines = sink.take_lines().join("");
+        assert!(
+            lines.contains(r#""frequency":98100"#),
+            "order={order}: {lines}"
+        );
+        assert!(lines.contains(r#""ps":"""#), "order={order}: {lines}");
+        assert!(lines.contains(r#""rt":"""#), "order={order}: {lines}");
+        assert!(lines.contains(r#""pi":"""#), "order={order}: {lines}");
+        assert!(
+            !lines.contains("100500"),
+            "order={order}: leaked 100500 in {lines}"
+        );
+        assert!(
+            !lines.contains(r#""frequency":99000"#),
+            "order={order}: flashed 99000 in {lines}"
+        );
+
+        // Fresh RDS on 98.1 MHz must flow immediately (not frozen by leaked seek_active).
+        transport.emit_program_service(0x7212, 10, 0, 0, 1, b"98.1 FM ");
+        let rds = sink.take_lines().join("");
+        assert!(
+            rds.contains("98.1 FM") && rds.contains(r#""pi":"7212""#),
+            "order={order}: {rds}"
+        );
+
+        // One upward step (+100 kHz) must tune 98200, not 100600 or 100400.
+        assert_eq!(backend.jump(1).unwrap(), 98200);
+        let jumped = sink.take_lines().join("");
+        assert!(
+            jumped.contains(r#""frequency":98200"#),
+            "order={order}: {jumped}"
+        );
+    }
+}
+
+#[test]
+fn late_old_seek_restore_and_tune_errors_reconcile_with_confirmed_hardware() {
+    let transport = FakeHciTransport::new();
+    let sink = RecordingEventSink::new();
+    let backend =
+        HciQcomBackend::with_transport_and_timeouts(transport.clone(), sink.clone(), 40, 40, 500);
+    backend.init().unwrap();
+    backend.core.state.lock().unwrap().enabled = true;
+
+    transport.emit_tune_status(99000, -50, 1, 30);
+    transport.emit_program_service(0x7848, 0, 0, 0, 0, b" 99.0 FM");
+    sink.take_lines();
+
+    // 1. Missing cancel tail times out cleanly, manual 98100 confirms, and a late stray
+    //    sub_event=2 cancel-restore tune for 99000 cannot overwrite 98100.
+    backend.seek(1).unwrap();
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0, 1, 0x0e, 0x4c]);
+    backend.set_frequency(98100).unwrap();
+    let tuned = sink.take_lines().join("");
+    assert!(tuned.contains(r#""frequency":98100"#), "{tuned}");
+
+    transport.emit_event(
+        protocol::HCI_EV_TUNE_STATUS,
+        &[2, 0xb8, 0x82, 1, 0, 1, 0xcc, 1, 0, 0, 0x1d, 0x70],
+    );
+    assert!(
+        sink.take_lines().is_empty(),
+        "late sub_event=2 restore tune must not overwrite confirmed 98100"
+    );
+    assert_eq!(
+        backend.core.state.lock().unwrap().confirmed_frequency_khz,
+        98100
+    );
+    assert_eq!(
+        backend.core.state.lock().unwrap().published_frequency_khz,
+        Some(98100)
+    );
+
+    // 2. Rejected TUNE_STATION after a suppressed intermediate 100500 reconciles UI to 100500
+    //    and clears stale RDS from 98100.
+    transport.emit_program_service(0x7212, 10, 0, 0, 1, b"98.1 FM ");
+    sink.take_lines();
+    transport.auto_complete.store(false, Ordering::SeqCst);
+    backend.set_frequency(95000).unwrap();
+    // Intermediate confirmed 100500 is suppressed while 95000 is pending.
+    transport.emit_tune_status(100500, -52, 1, 25);
+    assert!(sink.take_lines().is_empty());
+    // Now controller rejects TUNE_STATION(95000) via CMD_STATUS error.
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0x12, 1, 0x01, 0x54]);
+    let reconciled_err = sink.take_lines().join("");
+    assert!(
+        reconciled_err.contains(r#""frequency":100500"#),
+        "expected UI reconciliation to confirmed 100500 on CMD_STATUS error: {reconciled_err}"
+    );
+    assert!(reconciled_err.contains(r#""ps":"""#), "{reconciled_err}");
+    assert_eq!(
+        backend.core.state.lock().unwrap().published_frequency_khz,
+        Some(100500)
+    );
+
+    // 3. Missing TUNE_STATUS confirmation (timeout) after suppressed 101200 reconciles UI to 101200.
+    backend.set_frequency(96000).unwrap();
+    transport.emit_tune_status(101200, -55, 1, 20);
+    assert!(sink.take_lines().is_empty());
+    backend.core.state.lock().unwrap().tune_started_at =
+        Some(Instant::now() - Duration::from_millis(80));
+    backend.request_signal_metric();
+    let reconciled_timeout = sink.take_lines().join("");
+    assert!(
+        reconciled_timeout.contains(r#""frequency":101200"#),
+        "expected UI reconciliation to confirmed 101200 on tune timeout: {reconciled_timeout}"
+    );
+    assert_eq!(
+        backend.core.state.lock().unwrap().published_frequency_khz,
+        Some(101200)
+    );
+
+    // 4. Repeat manual choices (98100 -> 98500 -> 98100) confirm cleanly.
+    transport.auto_complete.store(true, Ordering::SeqCst);
+    for freq in [98100, 98500, 98100] {
+        backend.set_frequency(freq).unwrap();
+        let out = sink.take_lines().join("");
+        assert!(out.contains(&format!(r#""frequency":{freq}"#)), "{out}");
+    }
+    assert_eq!(backend.jump(1).unwrap(), 98200);
+}
+
+#[test]
+fn jump_supersedes_active_seek_handles_delayed_cancel_rejection_and_missing_tune() {
+    let transport = FakeHciTransport::new();
+    let sink = RecordingEventSink::new();
+    let backend =
+        HciQcomBackend::with_transport_and_timeouts(transport.clone(), sink.clone(), 250, 40, 500);
+    backend.init().unwrap();
+    backend.core.state.lock().unwrap().enabled = true;
+    transport.emit_tune_status(99000, -50, 1, 30);
+    transport.emit_program_service(0x7848, 0, 0, 0, 0, b" 99.0 FM");
+    sink.take_lines();
+    transport.cmds.lock().unwrap().clear();
+
+    // 1. Seek up -> immediate jump(+1) without explicit cancel, with delayed cancel completion.
+    transport.auto_complete.store(false, Ordering::SeqCst);
+    backend.seek(1).unwrap();
+    assert_eq!(
+        transport
+            .cmds
+            .lock()
+            .unwrap()
+            .drain(..)
+            .map(|c| c.opcode)
+            .collect::<Vec<_>>(),
+        vec![protocol::HCI_OP_SEARCH_STATIONS]
+    );
+
+    let t = transport.clone();
+    let cancel_thread = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < deadline {
+            if t.cmds
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.opcode == protocol::HCI_OP_CANCEL_SEARCH)
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+        t.emit_cmd_complete(protocol::HCI_OP_CANCEL_SEARCH, 0, &[]);
+        std::thread::sleep(Duration::from_millis(20));
+        t.emit_event(protocol::HCI_EV_SEARCH_COMPLETE, &[0]);
+        t.emit_event(
+            protocol::HCI_EV_TUNE_STATUS,
+            &[2, 0xb8, 0x82, 1, 0, 1, 0xcc, 1, 0, 0, 0x1d, 0x70],
+        );
+    });
+
+    assert_eq!(backend.jump(1).unwrap(), 99100);
+    cancel_thread.join().unwrap();
+
+    let sent = transport.cmds.lock().unwrap().drain(..).collect::<Vec<_>>();
+    let cancel_idx = sent
+        .iter()
+        .position(|c| c.opcode == protocol::HCI_OP_CANCEL_SEARCH)
+        .expect("jump during active seek must emit CANCEL_SEARCH");
+    let tune_idx = sent
+        .iter()
+        .position(|c| {
+            c.opcode == protocol::HCI_OP_TUNE_STATION && c.params == 99100i32.to_le_bytes()
+        })
+        .expect("jump must emit TUNE_STATION(99100)");
+    assert!(
+        cancel_idx < tune_idx,
+        "CANCEL_SEARCH must precede TUNE_STATION"
+    );
+    assert!(
+        sink.take_lines().is_empty(),
+        "delayed cancel restore must not flash UI before 99100 confirms"
+    );
+
+    // 2. Rejected TUNE_STATION(99100): confirmed and published both remain 99000, so native emits
+    //    nothing and rolls current back to 99000 (next jump(+1) retries 99100, not 99200).
+    transport.emit_event(protocol::HCI_EV_CMD_STATUS, &[0x12, 1, 0x01, 0x54]);
+    assert!(sink.take_lines().is_empty());
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert_eq!(s.current_frequency_khz, 99000);
+        assert_eq!(s.confirmed_frequency_khz, 99000);
+        assert_eq!(s.published_frequency_khz, Some(99000));
+    }
+
+    // 3. Missing TUNE_STATUS (timeout): confirmed & published still agree at 99000; current rolls back.
+    assert_eq!(backend.jump(1).unwrap(), 99100);
+    backend.core.state.lock().unwrap().tune_started_at =
+        Some(Instant::now() - Duration::from_millis(80));
+    backend.request_signal_metric();
+    assert!(sink.take_lines().is_empty());
+    {
+        let s = backend.core.state.lock().unwrap();
+        assert_eq!(s.current_frequency_khz, 99000);
+        assert_eq!(s.confirmed_frequency_khz, 99000);
+        assert_eq!(s.published_frequency_khz, Some(99000));
+    }
+
+    // 4. Confirmed jump(+1) to 99100 followed by rapid back-to-back steps 99200 -> 99300.
+    assert_eq!(backend.jump(1).unwrap(), 99100);
+    transport.emit_tune_status(99100, -58, 1, 22);
+    let out = sink.take_lines().join("");
+    assert!(out.contains(r#""frequency":99100"#), "{out}");
+    assert!(out.contains(r#""ps":"""#), "{out}");
+
+    assert_eq!(backend.jump(1).unwrap(), 99200);
+    assert_eq!(backend.jump(1).unwrap(), 99300);
+    transport.emit_tune_status(99200, -60, 0, 10);
+    assert!(
+        sink.take_lines().is_empty(),
+        "stale intermediate 99200 must stay suppressed while 99300 is pending"
+    );
+    transport.emit_tune_status(99300, -55, 1, 24);
+    let out_993 = sink.take_lines().join("");
+    assert!(out_993.contains(r#""frequency":99300"#), "{out_993}");
 }
