@@ -58,16 +58,14 @@ All `unsafe` code is confined to five files:
 
 All parsers, state machines, and backend logic outside those files are 100% safe Rust.
 
-## Code Style Conventions
+## Source Organization
+
+Follow the [project code style](../CODE_STYLE.md), including the Rust conventions.
 
 - Keep tests in separate files (`tests.rs` inside backend modules or `tests/*.rs`), never inline at the bottom of production source files.
 - Keep mirrored kernel/NDK ABI definitions clearly separated in `src/sys/v4l2_abi.rs` with comments stating the source header and layout assertions.
 - Keep full vendor control tables and enum variants (e.g., `qcom_controls.rs`, `v4l2_exynos/protocol.rs`, `v4l2_qcom/protocol.rs`, `hci_qcom/protocol.rs`) even when some opcodes are not currently sent — they serve as the driver reference.
-- Prefer module-qualified imports (`parser::...`, `qcom_controls::...`, `protocol::...`, `v4l2::...`) over long multi-line `use { ... }` lists.
 - All three backends share a uniform module layout (`mod.rs` public `Backend` facade, `protocol.rs` driver constants/structs, `state.rs` `*Core` + state machines, `tuner.rs` low-level hardware I/O, `rds.rs` RDS setup/decoding, `spectrum.rs` 50 kHz sweep worker, `events.rs` where an async event loop exists, plus one chip-specific module: `bootstrap.rs` / `search.rs` / `ffi.rs`) and consistent internal `*Core` method naming (`open_device`, `apply_*`, `read_*`, `publish_*`, `is_busy`, `start_*_thread` / `stop_*_thread`).
-- Format all Rust code with `cargo fmt` (`cargo fmt --check` is enforced in CI).
-- Avoid deeply nested multi-line `if` conditions; extract intermediate `let` bindings for readability.
-- Write doc comments (`///` for items, `//!` for modules) explaining hardware invariants, byte layouts, and driver quirks.
 
 ## Backends & Detection
 
