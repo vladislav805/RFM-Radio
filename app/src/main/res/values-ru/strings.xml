@@ -201,10 +201,6 @@
 	<string name="pref_tuner_signal_threshold_weak">Высокая (по умолчанию)</string>
 	<string name="pref_tuner_signal_threshold_strong">Средняя (сильные станции)</string>
 	<string name="pref_tuner_signal_threshold_very_strong">Низкая (только очень сильные)</string>
-	<string name="pref_tuner_power_mode">Энергосбережение</string>
-	<string name="pref_tuner_power_mode_low">Когда приложение работает в фоновом режиме, тюнер потребляет меньше
-		энергии.</string>
-	<string name="pref_tuner_power_mode_normal">Энергосбережение отключено.</string>
 	<string name="scan_stations_confirm_discard">Отмена</string>
 	<string name="pref_tuner_antenna_error">Ошибка при изменении используемой антенны. Пожалуйста, верните обратно предыдущее значение (обычно 0).</string>
 	<string name="menu_scan_stations">Поиск станций</string>

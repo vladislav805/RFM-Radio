@@ -181,9 +181,6 @@
 	<string name="main_error_launching">Beim Starten des Tuners ist ein Fehler aufgetreten. Die App kann auf diesem Gerät nicht ausgeführt werden.</string>
 	<string name="main_error_launching_title">Schwerwiegender Fehler</string>
 	<string name="pref_header_rds">RDS (Radio Data System)</string>
-	<string name="pref_tuner_power_mode_low">Wenn die App im Hintergrund läuft, verbraucht der Tuner weniger Energie.</string>
-	<string name="pref_tuner_power_mode_normal">Energiesparmodus ist deaktiviert.</string>
-	<string name="pref_tuner_power_mode">Energiesparmodus</string>
 	<string name="pref_tuner_region">Region / Frequenzband</string>
 	<string name="pref_tuner_stereo">Stereo</string>
 	<string name="pref_tuner_stereo_on">Stereo verwenden, wenn verfügbar</string>

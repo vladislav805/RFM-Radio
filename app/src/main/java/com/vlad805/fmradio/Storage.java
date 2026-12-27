@@ -28,7 +28,6 @@ public final class Storage {
 	public static final class Key {
 		public static final String TUNER_REGION = "tuner_region";
 		public static final String TUNER_SPACING = "tuner_spacing";
-		public static final String TUNER_POWER_MODE = "tuner_power_mode";
 		public static final String TUNER_ANTENNA = "tuner_antenna";
 		public static final String TUNER_STEREO = "tuner_stereo";
 		public static final String TUNER_SOFT_MUTE = "tuner_soft_mute";
@@ -89,7 +88,6 @@ public final class Storage {
 		static final boolean TUNER_SOFT_MUTE = true;
 		static final int TUNER_NOTCH_FILTER = DEFAULT_NOTCH_FILTER;
 		static final String TUNER_SIGNAL_THRESHOLD = DEFAULT_SIGNAL_THRESHOLD;
-		static final boolean TUNER_POWER_MODE = false;
 		static final boolean AUDIO_STOP_ON_DISCONNECT = true;
 
 		static final boolean RDS_AUTO_AF = false;
@@ -196,10 +194,6 @@ public final class Storage {
 
 	public int getAntenna() {
 		return getPrefInt(Key.TUNER_ANTENNA, Default.TUNER_ANTENNA);
-	}
-
-	public boolean isLowPowerMode() {
-		return getPrefBoolean(Key.TUNER_POWER_MODE, Default.TUNER_POWER_MODE);
 	}
 
 	public boolean isStopOnHeadsetDisconnect() {

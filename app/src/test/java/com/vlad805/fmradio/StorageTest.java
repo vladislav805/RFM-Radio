@@ -54,6 +54,18 @@ public class StorageTest {
     private InMemorySharedPreferences prefs;
     private Storage storage;
 
+    @Test
+    public void retiredPowerPreferenceCannotTriggerLiveCommands() {
+        for (Boolean value : new Boolean[]{null, false, true}) {
+            if (value != null) {
+                prefs.edit().putBoolean("tuner_power_mode", value).apply();
+            }
+
+            assertFalse(NativeTunerController.isTunerPreferenceKey("tuner_power_mode"));
+            assertEquals(Storage.Default.RDS_AUTO_AF, new Storage(prefs).isAutoAfEnabled());
+        }
+    }
+
     @Before
     public void setUp() {
         prefs = new InMemorySharedPreferences();
@@ -94,7 +106,6 @@ public class StorageTest {
         assertEquals(Storage.Default.TUNER_NOTCH_FILTER, storage.getNotchFilter());
         assertEquals(Storage.Default.TUNER_SIGNAL_THRESHOLD, storage.getSignalThreshold());
         assertEquals(Storage.Default.TUNER_ANTENNA, storage.getAntenna());
-        assertEquals(Storage.Default.TUNER_POWER_MODE, storage.isLowPowerMode());
         assertEquals(Storage.Default.AUDIO_STOP_ON_DISCONNECT, storage.isStopOnHeadsetDisconnect());
         assertEquals(Storage.Default.RDS_AUTO_AF, storage.isAutoAfEnabled());
         assertEquals(Storage.Default.RDS_CT_DISPLAY, storage.getRdsCtDisplayMode());
@@ -151,7 +162,6 @@ public class StorageTest {
         storageDefaults.put(Storage.Key.AUDIO_STOP_ON_DISCONNECT, String.valueOf(storage.isStopOnHeadsetDisconnect()));
         storageDefaults.put(Storage.Key.TUNER_SIGNAL_THRESHOLD, storage.getSignalThreshold());
         storageDefaults.put(Storage.Key.TUNER_ANTENNA, String.valueOf(storage.getAntenna()));
-        storageDefaults.put(Storage.Key.TUNER_POWER_MODE, String.valueOf(storage.isLowPowerMode()));
         storageDefaults.put(Storage.Key.RDS_AUTO_AF, String.valueOf(storage.isAutoAfEnabled()));
         storageDefaults.put(Storage.Key.RDS_CT_DISPLAY, storage.getRdsCtDisplayMode().getPreferenceValue());
         storageDefaults.put(Storage.Key.RECORDING_DIRECTORY, storage.getRecordingDirectory());
@@ -223,7 +233,6 @@ public class StorageTest {
                 .putBoolean(Storage.Key.TUNER_SOFT_MUTE, false)
                 .putString(Storage.Key.TUNER_NOTCH_FILTER, "2")
                 .putString(Storage.Key.TUNER_ANTENNA, " 1 ")
-                .putBoolean(Storage.Key.TUNER_POWER_MODE, true)
                 .putBoolean(Storage.Key.RDS_AUTO_AF, true)
                 .putString(Storage.Key.RDS_CT_DISPLAY, RdsCtDisplayMode.FULL.getPreferenceValue())
                 .putString(Storage.Key.RECORDING_DIRECTORY, "custom/{year}")
@@ -251,7 +260,6 @@ public class StorageTest {
         assertFalse(storage.isSoftMuteEnabled());
         assertEquals(2, storage.getNotchFilter());
         assertEquals(1, storage.getAntenna());
-        assertTrue(storage.isLowPowerMode());
         assertTrue(storage.isAutoAfEnabled());
         assertEquals(RdsCtDisplayMode.FULL, storage.getRdsCtDisplayMode());
 
@@ -354,7 +362,6 @@ public class StorageTest {
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_SOFT_MUTE));
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_NOTCH_FILTER));
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_ANTENNA));
-        assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_POWER_MODE));
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.RDS_AUTO_AF));
 
         // Internal and non-tuner keys must not trigger setupTunerByPreferences.

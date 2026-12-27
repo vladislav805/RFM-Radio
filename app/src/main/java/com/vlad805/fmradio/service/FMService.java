@@ -38,7 +38,6 @@ import com.vlad805.fmradio.diagnostics.DiagnosticLogCollector;
 import com.vlad805.fmradio.recordings.RecordingAudioPlayer;
 import com.vlad805.fmradio.enums.ButtonAction;
 import com.vlad805.fmradio.enums.Direction;
-import com.vlad805.fmradio.enums.PowerMode;
 import com.vlad805.fmradio.enums.RecordingFormat;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
@@ -443,13 +442,6 @@ public class FMService extends Service implements RadioServiceController, FMEven
     @Override
     public boolean isSpectrumActive() {
         return mSpectrumActive;
-    }
-
-    @Override
-    public void setPowerMode(@NonNull final PowerMode mode) {
-        if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
-            mTunerDriver.setPowerMode(mode.getValue());
-        }
     }
 
     @Override

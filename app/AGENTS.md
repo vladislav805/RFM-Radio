@@ -251,9 +251,8 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `onboarding_completed` nor `detected_backend` is set). After
   onboarding, verifies `su` present and `TunerDriverDetector.getTunerDriver(this)`
   != `NONE`, else `StartupBlockedActivity`. Binds `RadioClient` in `onStart()` and unbinds in
-  `onStop()`. On `SET_INITIAL`, applies `PowerMode.NORMAL` if `ENABLED` and
-  runs `app_auto_startup` once only when `IDLE`. In `onStop()`, applies
-  `PowerMode.LOW` if `isLowPowerMode()` and `ENABLED`, and cancels/dismisses
+  `onStop()`. Reception stays in NORMAL across UI transitions. On `SET_INITIAL`
+  run `app_auto_startup` once only when `IDLE`. In `onStop()`, cancel/dismiss
   active `HW_SEARCH` when finishing or recreating (also dismissing in
   `onDestroy()` to avoid `WindowLeaked`).
 - `SettingsActivity` binds `RadioClient` in `onStart()`/`onStop()` to receive
@@ -261,7 +260,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 - Settings (`PreferencesFragment` + `res/xml/preferences.xml` + `res/values/arrays.xml`):
   `tuner_region` (1=EU, 2=JP, 3=JP wide, 4=US), `tuner_spacing` (1=50, 2=100,
   3=200 kHz), `tuner_stereo`, `tuner_soft_mute`, `tuner_notch_filter`,
-  `tuner_antenna`, `tuner_signal_threshold`, `tuner_power_mode`, `rds_auto_af`,
+  `tuner_antenna`, `tuner_signal_threshold`, `rds_auto_af`,
   `recording_directory`/`recording_filename` (templates `$f $y $m $d $h $i $s
   $r`), `recording_mode`, `recording_save_past`,
   `recording_show_notify`, `app_auto_startup`, `app_favorites_columns`, `app_theme`,
@@ -271,7 +270,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `supportsNotchFilter`, `supportsAntenna`, `supportsAutoAf`,
   `supportsJapanWide`, `supportsStereoDetection`, `supportsClockTime`, `getJapanStandardUpperKhz`);
   `V4L2_RTC6226` disables no-op `notch_filter`, `antenna`, and `auto_af` controls
-  while keeping `soft_mute`, `power_mode`, `jp_wide`, stereo detection, and AF
+  while keeping `soft_mute`, `jp_wide`, stereo detection, and AF
   display; unresolved `NONE` does not disable UI controls.
 - Preference store: standard AndroidX `DefaultSharedPreferences` wrapped by
   typed getters/setters on `Storage.get(context)`; changes reach `FMService`

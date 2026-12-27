@@ -364,10 +364,6 @@ public final class NativeTunerController {
         sendCommand(new Request("spectrum_cancel", 5000));
     }
 
-    public void setPowerMode(final String mode) {
-        sendCommand(new Request("power_mode " + mode));
-    }
-
     public void setExtendedSignalInfo(final boolean enabled) {
         sendCommand(new Request("extended_signal_info " + (enabled ? "1" : "0")));
     }
@@ -409,9 +405,6 @@ public final class NativeTunerController {
                     }
                 }));
                 break;
-            case Storage.Key.TUNER_POWER_MODE:
-                sendCommand(new Request("power_mode " + value));
-                break;
             case Storage.Key.RDS_AUTO_AF:
                 sendCommand(new Request("auto_af " + value));
                 break;
@@ -430,7 +423,6 @@ public final class NativeTunerController {
             case Storage.Key.TUNER_NOTCH_FILTER:
             case Storage.Key.TUNER_SIGNAL_THRESHOLD:
             case Storage.Key.TUNER_ANTENNA:
-            case Storage.Key.TUNER_POWER_MODE:
             case Storage.Key.RDS_AUTO_AF:
                 return true;
             default:
@@ -469,10 +461,6 @@ public final class NativeTunerController {
                 }
                 case Storage.Key.TUNER_ANTENNA: {
                     value = String.valueOf(mStorage.getAntenna());
-                    break;
-                }
-                case Storage.Key.TUNER_POWER_MODE: {
-                    value = mStorage.isLowPowerMode() ? "low" : "normal";
                     break;
                 }
                 case Storage.Key.RDS_AUTO_AF: {

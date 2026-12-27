@@ -46,7 +46,7 @@ live in `Storage.java`.
 | (root) | 3 | `Storage` (`SharedPreferences` wrapper), `Utils`, `UtilsLocalization` |
 | `activity/` | 6 | see UI section |
 | `controller/` | 7 | `RadioServiceController`, `RadioClient`, `StateListener`, `EventListener`, `FavoriteController`, `RadioState`, `TunerStatus` |
-| `enums/` | 3 | `Direction`, `PowerMode`, `TunerDriver` (with backend capability flags) |
+| `enums/` | 2 | `Direction`, `TunerDriver` (with backend capability flags) |
 | `fragments/` | 1 | `PreferencesFragment` (declarative `res/xml/preferences.xml`) |
 | `helper/` | 7 + `helper/json/` 2 | `Audio`, `TunerDriverDetector`, `RecordSchemaHelper`, `JSONFile`, … |
 | `models/` | 3 | `FavoriteStation`, `FavoriteFile`, `RtPlusInfo` |
@@ -173,7 +173,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - `controller/RadioServiceController.java` — interface exposed by
   `FMService.LocalBinder`: `getState()`, `enable()`, `disable()`,
   `setFrequency()`, `jump()`, `hwSeek()`, `hwSearch()`, `cancelHwSearch()`,
-  `setPowerMode()`, `setAudioOutput()`, `startRecord()`, `stopRecord()`,
+  `setAudioOutput()`, `startRecord()`, `stopRecord()`,
   `addStateListener()`/`removeStateListener()`,
   `addEventListener()`/`removeEventListener()`.
 - `controller/RadioClient.java` — Activity-scoped `ServiceConnection` wrapper
@@ -255,7 +255,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   before mapping preferences to `set_spacing`, `set_region`,
   `set_stereo`, `set_soft_mute`, `set_notch_filter`, `set_signal_threshold`,
   `set_antenna` (emitting `onInvalidAntennaError()` on `ERR_UNV_ANT`),
-  `power_mode`, `auto_af`.
+  `auto_af`.
   `setupTunerByPreferences(changed)` reads `SharedPreferences` via `Storage`
   and applies; a spacing change re-applies stereo afterwards (vendor quirk).
 - `setFrequency`: `HCI_QCOM` only — suppresses a repeated tune within
@@ -493,11 +493,10 @@ Storage: JSON files in `getExternalFilesDir()/favorites/<name>.json`
   for `su` only) and `TunerDriverDetector.isDeviceSupported()`; failure →
   `StartupBlockedActivity` (two reasons: root required / unsupported device).
   Uses `RadioClient` (bound in `onStart()`, unbound in `onStop()`) and
-  `FavoriteController.get(this)`. On `SET_INITIAL` snapshot: applies
-  `PowerMode.NORMAL` if `ENABLED` and evaluates `app_auto_startup` once when
-  `IDLE` (preventing re-trigger on recreation). In `onStop()`: if
-  `isLowPowerMode()` and `ENABLED`, applies `PowerMode.LOW` before
-  `disconnect()`; if `HW_SEARCH` is active while finishing or changing
+  `FavoriteController.get(this)`. On `SET_INITIAL`, evaluate `app_auto_startup`
+  once when `IDLE`. The retired power preference is ignored. Active reception
+  stays NORMAL through Home, disconnect and resume. In `onStop()`, if
+  `HW_SEARCH` is active while finishing or changing
   configurations, cancels search and dismisses `mSearchProgress` (and
   `onDestroy()` also dismisses `mSearchProgress` to avoid `WindowLeaked`).
   Runtime permissions: recording (`RECORD_AUDIO`, storage when needed) with a
@@ -596,7 +595,6 @@ inside `Storage.java`.
 | `tuner_notch_filter` | `"0"` (0) | 0=Auto, 1=Low, 2=High EMI notch filter |
 | `tuner_antenna` | `"0"` (0) | 0 headphones, 1 internal |
 | `tuner_signal_threshold` | `"weak"` | `very_weak` / `weak` / `strong` / `very_strong` seek sensitivity |
-| `tuner_power_mode` | false | false=normal, true=low |
 | `rds_auto_af` | false | automatic AF jump |
 | `rds_ct_display` | `"time"` | RDS CT display mode: `"hidden"`, `"time"`, `"full"` |
 | `recording_directory_template` | `{year}-{month}-{date}` | directory template |

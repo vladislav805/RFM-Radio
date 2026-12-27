@@ -261,7 +261,6 @@ public final class DiagnosticLogExporter {
                 + "soft_mute=" + storage.isSoftMuteEnabled() + '\n'
                 + "notch_filter=" + storage.getNotchFilter() + '\n'
                 + "signal_threshold=" + storage.getSignalThreshold() + '\n'
-                + "low_power_mode=" + storage.isLowPowerMode() + '\n'
                 + "auto_af=" + storage.isAutoAfEnabled() + '\n'
                 + "recording_disable_auto_af=" + storage.isRecordingDisableAutoAfEnabled() + '\n'
                 + "recording_format=" + storage.getRecordingFormat().getPreferenceValue() + '\n'
