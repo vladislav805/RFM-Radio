@@ -241,6 +241,9 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `TunerStatus.ROOT_ACCESS_DENIED`), stops any lingering previous session,
   `killall fmbin-*`, 150 ms sleep, `startNativeProcess(5000)` (ready
   handshake), then `Request("init", 10000)`.
+  Launch workers serialize root setup. Only the current launch publishes its
+  helper after the handshake. Cancellation during startup invalidates that
+  owner immediately and leaves cleanup on the worker.
 - Success test: `response.startsWith("ok")` — the JSON `ok` field is
   ignored throughout the Java bridge.
 - `enable()`: one atomic
@@ -290,7 +293,9 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - `stop(timeoutMs)`: sets `stopping`, fails the queue, writes `shutdown`
   outside the queue, awaits the response, closes stdin, then escalates:
   `kill -TERM <pid>` → `destroy()` → `kill -KILL`. A repeated stop waits
-  for the in-flight one (+3500 ms).
+  for the in-flight one (+3500 ms). A failed detached stop logs the failure
+  and never signals by name. Name-based cleanup remains in serialized launch
+  preparation and the busy-binary installation retry.
 - Unexpected exit (after handshake, not a planned stop) fails all pending
   and queued requests and notifies the lifecycle listener.
 

@@ -109,20 +109,33 @@ public final class NativeTunerController {
         }
     }
 
+    private final Runnable mKillByName;
     private final Context mContext;
     private final Storage mStorage;
     private final Object mSessionLock = new Object();
+    // Only launch workers take this lock. Never wait for root or a handshake on the UI thread.
+    private final Object mLaunchLock = new Object();
+    private volatile Callback<Void> mLaunchOwner;
     private FMEventCallback mEventCallback;
     private NativeProcessSession mNativeSession;
     private boolean mDisableRequested;
-    private volatile String mNativeBackend;
     private volatile TunerDriver mDriverKind;
     private int mLastRequestedFrequencyKhz = Integer.MIN_VALUE;
     private long mLastRequestedFrequencyAtMs = 0L;
 
     public NativeTunerController(final Context context, final TunerDriver detectedDriver) {
+        this(context, detectedDriver, Storage.get(context), null);
+    }
+
+    NativeTunerController(
+            final Context context, final TunerDriver detectedDriver,
+            final Storage storage, final Runnable killByName
+    ) {
+        mKillByName = killByName != null
+                ? killByName
+                : () -> Utils.runAsRoot("killall " + getBinaryName() + " 1>/dev/null 2>/dev/null");
         mContext = context;
-        mStorage = Storage.get(context);
+        mStorage = storage;
         mDriverKind = detectedDriver;
     }
 
@@ -240,6 +253,7 @@ public final class NativeTunerController {
     public void kill() {
         final NativeProcessSession session;
         synchronized (mSessionLock) {
+            mLaunchOwner = null;
             session = mNativeSession;
             mNativeSession = null;
             mDisableRequested = true;
@@ -476,66 +490,113 @@ public final class NativeTunerController {
     }
 
     private void launchImpl(final Callback<Void> callback) {
+        synchronized (mSessionLock) {
+            mLaunchOwner = callback;
+        }
+
         new Thread(() -> {
-            if (Utils.runAsRoot("true") != 0) {
-                failLaunch(callback, new RootAccessDeniedError("Root access was not granted"));
-                return;
+            synchronized (mLaunchLock) {
+                if (mLaunchOwner == callback) {
+                    launchWorker(callback);
+                }
             }
-
-            final NativeProcessSession previousSession;
-            synchronized (mSessionLock) {
-                previousSession = mNativeSession;
-                mNativeSession = null;
-            }
-            if (previousSession != null) {
-                previousSession.stop(5000L);
-            }
-
-            killRunningBinary();
-            Utils.sleep(150);
-            try {
-                startNativeProcess(5000L);
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-                failLaunch(callback, "Native tuner launch was interrupted", e);
-                return;
-            } catch (final IOException e) {
-                failLaunch(callback, "Failed to launch native tuner process", e);
-                return;
-            }
-
-            // Prefer the root helper's reported backend when available: SELinux may hide
-            // /sys/class/video4linux/radio0/name from the unprivileged app process.
-            final TunerDriver resolvedDriver = TunerDriverDetector.resolveNativeBackend(mDriverKind, mNativeBackend);
-            if (
-                    mNativeBackend != null &&
-                    !mNativeBackend.trim().isEmpty() &&
-                    !"none".equalsIgnoreCase(mNativeBackend.trim()) &&
-                    TunerDriverDetector.fromNativeBackend(mNativeBackend) == null
-            ) {
-                Log.w(TAG, "Unknown native backend token '" + mNativeBackend + "', keeping " + mDriverKind);
-            }
-
-            mDriverKind = resolvedDriver;
-            mStorage.setDetectedBackend(resolvedDriver.name());
-
-            if (mDriverKind == TunerDriver.NONE) {
-                failLaunch(callback, "Native tuner reported unsupported backend 'none'", null);
-                return;
-            }
-
-            // Legacy initialization can spend six seconds waiting for fm_dl,
-            // followed by device stabilization delays and the native response delay.
-            sendCommand(new Request("init", 10000)
-                    .onResponse(data -> {
-                        if (isOkResponse(data)) {
-                            callback.onResult(null);
-                        } else {
-                            failLaunch(callback, "Failed to initialize tuner: " + data, null);
-                        }
-                    })
-                    .onError(error -> failLaunch(callback, "Native tuner did not respond to init", error)));
         }, "NativeTunerLaunch").start();
+    }
+
+    private void launchWorker(final Callback<Void> callback) {
+        if (Utils.runAsRoot("true") != 0) {
+            failLaunch(callback, new RootAccessDeniedError("Root access was not granted"));
+            return;
+        }
+
+        final NativeProcessSession previousSession;
+
+        synchronized (mSessionLock) {
+            if (mLaunchOwner != callback) {
+                return;
+            }
+
+            previousSession = mNativeSession;
+            mNativeSession = null;
+        }
+
+        if (previousSession != null) {
+            previousSession.stop(5000L);
+        }
+
+        killRunningBinary();
+        Utils.sleep(150);
+
+        if (mLaunchOwner != callback) {
+            return;
+        }
+
+        final NativeProcessSession session;
+
+        try {
+            session = startNativeProcess(5000L);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            failLaunch(callback, "Native tuner launch was interrupted", e);
+            return;
+        } catch (final IOException e) {
+            failLaunch(callback, "Failed to launch native tuner process", e);
+            return;
+        }
+
+        // Publish only after the handshake. A cancelled worker closes its own process.
+        final boolean cancelled;
+
+        synchronized (mSessionLock) {
+            cancelled = mLaunchOwner != callback;
+
+            if (!cancelled) {
+                mNativeSession = session;
+                mDisableRequested = false;
+            }
+        }
+
+        if (cancelled) {
+            session.stop(5000L);
+            return;
+        }
+
+        final String backend = session.getNativeBackend();
+        // Prefer the root helper's reported backend when available: SELinux may hide
+        // /sys/class/video4linux/radio0/name from the unprivileged app process.
+        final TunerDriver resolvedDriver = TunerDriverDetector.resolveNativeBackend(mDriverKind, backend);
+
+        if (
+                backend != null &&
+                !backend.trim().isEmpty() &&
+                !"none".equalsIgnoreCase(backend.trim()) &&
+                TunerDriverDetector.fromNativeBackend(backend) == null
+        ) {
+            Log.w(TAG, "Unknown native backend token '" + backend + "', keeping " + mDriverKind);
+        }
+
+        mDriverKind = resolvedDriver;
+        mStorage.setDetectedBackend(resolvedDriver.name());
+
+        if (mDriverKind == TunerDriver.NONE) {
+            failLaunch(callback, "Native tuner reported unsupported backend 'none'", null);
+            return;
+        }
+
+        // Legacy initialization can spend six seconds waiting for fm_dl,
+        // followed by device stabilization delays and the native response delay.
+        session.send(new Request("init", 10000)
+                .onResponse(data -> {
+                    if (isOkResponse(data)) {
+                        if (mLaunchOwner == callback) {
+                            callback.onResult(null);
+                        }
+                    } else {
+                        failLaunch(callback, "Failed to initialize tuner: " + data, null);
+                    }
+                })
+                .onError(error -> failLaunch(callback, "Native tuner did not respond to init", error))
+        );
     }
 
     private void failLaunch(
@@ -550,7 +611,27 @@ public final class NativeTunerController {
             final Callback<Void> callback,
             final Error error
     ) {
-        killImpl(result -> callback.onError(error));
+        final NativeProcessSession session;
+
+        synchronized (mSessionLock) {
+            if (mLaunchOwner != callback) {
+                return;
+            }
+
+            session = mNativeSession;
+            mNativeSession = null;
+            mDisableRequested = true;
+        }
+
+        if (session == null) {
+            callback.onError(error);
+        } else {
+            stopSessionAsync(session, result -> {
+                if (mLaunchOwner == callback) {
+                    callback.onError(error);
+                }
+            });
+        }
     }
 
     private void enableImpl(final Callback<Void> callback) {
@@ -601,22 +682,6 @@ public final class NativeTunerController {
         stopSessionAsync(session, null);
     }
 
-    private void killImpl(final Callback<Void> callback) {
-        final NativeProcessSession session;
-        synchronized (mSessionLock) {
-            session = mNativeSession;
-            mNativeSession = null;
-            mDisableRequested = true;
-        }
-
-        if (session == null) {
-            callback.onResult(null);
-            return;
-        }
-
-        stopSessionAsync(session, callback);
-    }
-
     private void stopSessionAsync(final NativeProcessSession session, final Callback<Void> callback) {
         new Thread(() -> {
             final boolean stopped = session.stop(5000L);
@@ -626,7 +691,8 @@ public final class NativeTunerController {
                 }
             }
             if (!stopped) {
-                killRunningBinary();
+                // stop() exhausted this helper's shutdown and PID-specific escalation.
+                Log.e(TAG, "Native session did not stop. Leaving other helpers untouched.");
             }
             if (callback != null) {
                 callback.onResult(null);
@@ -646,7 +712,13 @@ public final class NativeTunerController {
         session.send(request);
     }
 
-    private void startNativeProcess(final long timeoutMs) throws IOException, InterruptedException {
+    private NativeProcessSession startNativeProcess(final long timeoutMs) throws IOException, InterruptedException {
+        final NativeProcessSession session = createNativeSession();
+        session.start(timeoutMs);
+        return session;
+    }
+
+    private NativeProcessSession createNativeSession() {
         final NativeProcessSession[] sessionHolder = new NativeProcessSession[1];
         final NativeProcessSession session = new NativeProcessSession(
                 getBinaryPath(),
@@ -734,26 +806,7 @@ public final class NativeTunerController {
                 exitCode -> handleUnexpectedNativeExit(sessionHolder[0], exitCode)
         );
         sessionHolder[0] = session;
-
-        synchronized (mSessionLock) {
-            if (mNativeSession != null) {
-                throw new IOException("Native process session is already active");
-            }
-            mNativeSession = session;
-            mDisableRequested = false;
-        }
-
-        try {
-            session.start(timeoutMs);
-            mNativeBackend = session.getNativeBackend();
-        } catch (final IOException | InterruptedException e) {
-            synchronized (mSessionLock) {
-                if (mNativeSession == session) {
-                    mNativeSession = null;
-                }
-            }
-            throw e;
-        }
+        return session;
     }
 
     private void handleNativeDisabled(final NativeProcessSession session) {
@@ -902,7 +955,7 @@ public final class NativeTunerController {
     }
 
     private void killRunningBinary() {
-        Utils.runAsRoot(String.format("killall %1$s 1>/dev/null 2>/dev/null", getBinaryName()));
+        mKillByName.run();
     }
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")

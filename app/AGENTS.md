@@ -135,7 +135,8 @@ Key flows:
   lifecycle, frequency, patch, search, antenna, error, and exit notifications
   strictly through typed `FMEventCallback` (no broadcasts, no `stopService`).
   `launch()`: root probe, stop any previous session, `killall fmbin-*`, 5 s
-  ready handshake, `init` with 10 s timeout. `enable()` sends one atomic
+  ready handshake, `init` with 10 s timeout. A cancelled launch cannot publish
+  its helper or deliver a late init failure to a replacement session. `enable()` sends one atomic
   `enable` command formatted by `TunerCommandFormat` for the detected
   `TunerDriver` (frequency clamped to `BandUtils` band limits, with unsupported
   preferences sanitized to safe defaults so persisted values never trigger
@@ -157,7 +158,8 @@ handshake `{"type":"ready","pid":N,"backend":"..."}` (updating
 `NativeTunerController`/`FMService` driver kind when sysfs is hidden by SELinux),
 serial command queue (`<id>\t<command>\n`; `\t`, `\r`, `\n` are forbidden inside
 a command), timeout scheduler, and stop escalation (`shutdown` → stdin close →
-TERM → KILL by handshake PID). Native stderr is drained to logcat tag `fmbin`
+TERM → KILL by handshake PID). A failed asynchronous stop only logs the failure.
+Native stderr is drained to logcat tag `fmbin`
 (while Java bridge events log under `rfm/native`, and other app subsystems use
 `rfm/service`, `rfm/audio`, `rfm/record`, `rfm/diag`, `rfm/shell`, `rfm/app`);
 stdout is protocol JSON only. `NativeEventParser` validates `state` patches
