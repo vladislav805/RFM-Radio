@@ -188,7 +188,9 @@ impl Backend for V4l2QcomBackend {
             return self.core.rollback_enable(e);
         }
 
-        if let Err(e) = self.set_soft_mute(config.soft_mute) {
+        let is_rtc = self.core.variant == QcomVariant::Rtc6226;
+
+        if is_rtc && let Err(e) = self.set_soft_mute(config.soft_mute) {
             return self.core.rollback_enable(e);
         }
 
@@ -196,7 +198,7 @@ impl Backend for V4l2QcomBackend {
             return self.core.rollback_enable(e);
         }
 
-        if !self.core.apply_mute(false) {
+        if !self.core.unmute(Some(config.soft_mute)) {
             return self.core.rollback_enable(ERR_FAILED);
         }
 
@@ -271,7 +273,7 @@ impl Backend for V4l2QcomBackend {
     }
 
     fn seek(&self, direction: i32) -> BackendResult {
-        if self.core.spectrum_active.load(Ordering::Acquire) {
+        if self.core.is_busy() {
             return Err(ERR_FAILED);
         }
 
@@ -424,7 +426,10 @@ impl Backend for V4l2QcomBackend {
             return Err(ERR_FAILED);
         }
 
-        if !self.core.scan_state.lock().unwrap().start() {
+        let scan_rejected = self.core.scan_muted.load(Ordering::Acquire)
+            || !self.core.scan_state.lock().unwrap().start();
+
+        if scan_rejected {
             log_msg!(
                 self.core.log,
                 "search",
@@ -567,12 +572,12 @@ impl Backend for V4l2QcomBackend {
             "set soft_mute={}",
             i32::from(enabled)
         );
-        let ok = self
-            .core
-            .v4l2
-            .set_ctrl(qcom_controls::V4L2_CTRL_SOFT_MUTE, i32::from(enabled));
 
-        if ok { Ok(()) } else { Err(ERR_FAILED) }
+        if self.core.set_requested_soft_mute(enabled) {
+            Ok(())
+        } else {
+            Err(ERR_FAILED)
+        }
     }
 
     fn set_notch_filter(&self, mode: i32) -> BackendResult {

@@ -321,6 +321,7 @@ impl QcomCore {
         }
 
         self.disabled_notified.store(false, Ordering::Release);
+        self.scan_muted.store(false, Ordering::Release);
         self.current_frequency_khz.store(0, Ordering::Release);
         self.trusted_pi.store(0, Ordering::Release);
         self.thread_running.store(true, Ordering::Release);

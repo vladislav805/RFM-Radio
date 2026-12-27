@@ -347,6 +347,7 @@ pub(super) struct QcomCore {
     /// Latched to `false` once `V4L2_CTRL_IRIS_SINR` fails so polling falls back to RMSSI only.
     pub(super) sinr_supported: AtomicBool,
     pub(super) extended_signal_info: AtomicBool,
+    pub(super) requested_soft_mute: Mutex<Option<bool>>,
     pub(super) scan_muted: AtomicBool,
     pub(super) spectrum_active: AtomicBool,
     pub(super) spectrum_cancel: AtomicBool,
@@ -402,6 +403,7 @@ impl QcomCore {
             metric_resume_at_ms: AtomicU64::new(0),
             sinr_supported: AtomicBool::new(true),
             extended_signal_info: AtomicBool::new(false),
+            requested_soft_mute: Mutex::new(None),
             scan_muted: AtomicBool::new(false),
             spectrum_active: AtomicBool::new(false),
             spectrum_cancel: AtomicBool::new(false),
@@ -441,7 +443,9 @@ impl QcomCore {
 
     /// Returns `true` while a seek, scan, or spectrum sweep is active.
     pub(super) fn is_busy(&self) -> bool {
-        self.spectrum_active.load(Ordering::Acquire) || self.scan_state.lock().unwrap().busy()
+        self.spectrum_active.load(Ordering::Acquire)
+            || self.scan_muted.load(Ordering::Acquire)
+            || self.scan_state.lock().unwrap().busy()
     }
 
     pub(super) fn can_request_signal_metric(&self) -> bool {

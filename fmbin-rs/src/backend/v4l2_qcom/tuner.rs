@@ -300,9 +300,81 @@ impl QcomCore {
         self.v4l2.set_ctrl(v4l2::V4L2_CID_AUDIO_MUTE, mode as i32)
     }
 
+    fn reconcile_soft_mute(&self, desired: bool, initial: bool) -> bool {
+        let id = qcom_controls::V4L2_CTRL_SOFT_MUTE;
+        let actual = self.v4l2.get_ctrl(id);
+
+        if actual == Some(i32::from(desired)) {
+            return true;
+        }
+
+        // Known hard mute implementations either preserve the byte or force ON.
+        // With no usable readback, only OFF needs recovery after startup.
+        if desired && !initial && !matches!(actual, Some(0 | 1)) {
+            log_msg!(
+                self.log,
+                "audio",
+                "soft mute unavailable; retaining requested ON"
+            );
+            return true;
+        }
+
+        self.v4l2.set_ctrl(id, i32::from(desired))
+    }
+
+    pub(super) fn set_requested_soft_mute(&self, enabled: bool) -> bool {
+        if self.variant == QcomVariant::Rtc6226 {
+            return self
+                .v4l2
+                .set_ctrl(qcom_controls::V4L2_CTRL_SOFT_MUTE, i32::from(enabled));
+        }
+
+        let mut requested = self.requested_soft_mute.lock().unwrap();
+
+        if !self.reconcile_soft_mute(enabled, true) {
+            return false;
+        }
+
+        *requested = Some(enabled);
+        true
+    }
+
+    pub(super) fn unmute(&self, startup: Option<bool>) -> bool {
+        self.unmute_locked(startup, &mut self.requested_soft_mute.lock().unwrap())
+    }
+
+    fn unmute_locked(&self, startup: Option<bool>, requested: &mut Option<bool>) -> bool {
+        if !self.apply_mute(false) {
+            log_msg!(self.log, "error", "hard unmute failed");
+            return false;
+        }
+
+        let desired = startup
+            .or(*requested)
+            .filter(|_| self.variant == QcomVariant::Iris);
+
+        if let Some(desired) = desired {
+            if !self.reconcile_soft_mute(desired, startup.is_some()) {
+                log_msg!(
+                    self.log,
+                    "error",
+                    "soft mute restoration failed desired={desired}"
+                );
+                return false;
+            }
+
+            *requested = Some(desired);
+        }
+
+        true
+    }
+
     pub(super) fn unmute_after_scan(&self) {
-        if self.scan_muted.swap(false, Ordering::AcqRel) {
-            let _ = self.apply_mute(false);
+        let mut requested = self.requested_soft_mute.lock().unwrap();
+
+        if self.scan_muted.load(Ordering::Acquire) {
+            let _ = self.unmute_locked(None, &mut requested);
+            self.scan_muted.store(false, Ordering::Release);
         }
     }
 

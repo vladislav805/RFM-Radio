@@ -773,12 +773,15 @@ set region band
 set stereo/mono
 set AF behavior
 tune initial frequency
-unmute last
+unmute
+reconcile Iris soft mute
 ```
 
 Iris writes both band limits and requested audmode on each S_TUNER. Stereo
 events report reception only. If the region control fails after S_TUNER, try
-to restore the previous range.
+to restore the previous range. After hard unmute, compare cached Soft Mute
+with intent. If readback is unavailable, apply the startup request or recover
+OFF after scan/spectrum. RTC6226 keeps its pre-tune write.
 
 RDS setup must occur before band setup. Existing code records that the driver
 rejects `RDS_ON` if band is configured first. Preserve this ordering unless

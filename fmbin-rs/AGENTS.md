@@ -128,7 +128,7 @@ Events:
 ## Vendor & Driver Invariants (do not reorder without device evidence)
 
 - **Qualcomm V4L2 (`v4l2_qcom`, Iris & RTC6226)**:
-  - Enable order: prepare (`emphasis` → `spacing` → `antenna`) → RDS setup (`RDS_ON` before band!) → `apply_band()` → `stereo` → `auto_af` → `soft_mute` → `set_frequency` → unmute (`NoMute`) last. The driver rejects `RDS_ON` if band is configured first.
+  - Enable order: prepare (`emphasis` → `spacing` → `antenna`) → RDS setup (`RDS_ON` before band!) → `apply_band()` → `stereo` → `auto_af` → RTC6226 soft mute → `set_frequency` → unmute (`NoMute`) → reconcile Iris soft mute. Both Iris S_TUNER paths include the range and requested audmode. MONO/STEREO events only update reception status. The driver rejects `RDS_ON` if band is configured first.
   - Bootstrap supports `Direct` (both `init.svc.fm_dl` and `fm_qsoc_patches` absent) and `FirmwareThenDirect` (pre-clears `hw.fm.init=0`, starts `fm_dl`, loads `/system/lib/modules/radio-iris-transport.ko` if present, falls back to direct mode if `hw.fm.init` times out or `fm_qsoc_patches` fails). Keep legacy SMD/Rome/module paths for `minSdk = 21` devices.
   - RTC6226 full scan can end with `TUNE_SUCC` at the region's lower edge followed by `SEEK_COMPLETE` without `SCAN_NEXT`. Collect only that pending edge on normal completion. Iris still requires `SCAN_NEXT`.
   - `V4l2ScanState` (`SeekStarting` + `tune_pending` + `seek_tune_seen`) closes two real cross-thread races between `VIDIOC_S_HW_FREQ_SEEK` on the command thread and `event_thread_loop()` consuming `EVT_SEEK_COMPLETE` + `EVT_TUNE_SUCC`. Do not simplify away `SeekStarting`.

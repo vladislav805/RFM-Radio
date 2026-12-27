@@ -106,6 +106,9 @@ struct FakeV4l2 {
     events_cv: std::sync::Condvar,
     buffers: Mutex<HashMap<usize, VecDeque<io::Result<Vec<u8>>>>>,
     sinr_value: Mutex<Option<i32>>,
+    soft: AtomicI32,
+    force_soft: AtomicBool,
+    reject_soft: AtomicBool,
     calls: Mutex<Vec<&'static str>>,
     tuner_signal: AtomicI32,
     tuner_rxsubchans: AtomicI32,
@@ -135,6 +138,9 @@ impl FakeV4l2 {
             events_cv: std::sync::Condvar::new(),
             buffers: Mutex::new(HashMap::new()),
             sinr_value: Mutex::new(Some(14)),
+            soft: AtomicI32::new(1),
+            force_soft: AtomicBool::new(false),
+            reject_soft: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
             tuner_signal: AtomicI32::new((-72i8) as u8 as i32),
             tuner_rxsubchans: AtomicI32::new(v4l2::V4L2_TUNER_SUB_STEREO as i32),
@@ -198,6 +204,15 @@ impl V4l2Device for FakeV4l2 {
     }
 
     fn get_ctrl(&self, _fd: i32, id: u32) -> io::Result<i32> {
+        if id == qcom_controls::V4L2_CTRL_SOFT_MUTE {
+            let n = self.soft.load(Ordering::SeqCst);
+            return if n < 0 {
+                Err(io::Error::from_raw_os_error(libc::EINVAL))
+            } else {
+                Ok(n)
+            };
+        }
+
         if id == qcom_controls::V4L2_CTRL_IRIS_SINR {
             return self
                 .sinr_value
@@ -220,6 +235,19 @@ impl V4l2Device for FakeV4l2 {
                     .lock()
                     .unwrap()
                     .push(if value == 0 { "unmute" } else { "mute" });
+
+                if self.force_soft.load(Ordering::SeqCst) {
+                    self.soft.store(1, Ordering::SeqCst);
+                }
+            }
+
+            qcom_controls::V4L2_CTRL_SOFT_MUTE => {
+                if self.reject_soft.load(Ordering::SeqCst) {
+                    return Err(io::Error::from_raw_os_error(libc::EINVAL));
+                }
+
+                self.soft.store(value, Ordering::SeqCst);
+                self.calls.lock().unwrap().push("soft");
             }
 
             _ => {}
@@ -765,11 +793,12 @@ fn spectrum_sweeps_50khz_and_restores_spacing_and_mute() {
         region: StartupRegion::Japan, // 76000..95000 kHz -> 381 points
         spacing_khz: 100,
         stereo: true,
-        soft_mute: true,
+        soft_mute: false,
         antenna: 0,
         auto_af: false,
     };
     backend.enable(&cfg).unwrap();
+    dev.force_soft.store(true, Ordering::SeqCst);
     dev.auto_tune_event.store(true, Ordering::SeqCst);
     dev.ctrls_written.lock().unwrap().clear();
     dev.freq_writes_khz.lock().unwrap().clear();
@@ -828,6 +857,7 @@ fn spectrum_sweeps_50khz_and_restores_spacing_and_mute() {
         Some(protocol::MuteMode::NoMute as i32)
     );
 
+    assert_eq!(dev.soft.load(Ordering::SeqCst), 0);
     backend.shutdown();
 }
 
@@ -1528,5 +1558,58 @@ fn legacy_rx_probes_before_mute_and_consumes_ready_without_tx() {
         assert_eq!(calls.contains(&"ready"), ready);
         assert_eq!(sys.sleep_calls.load(Ordering::SeqCst) >= 100, !ready);
         backend.disable().unwrap();
+    }
+}
+
+#[test]
+fn iris_soft_mute_reconciles_after_unmute_only_when_needed() {
+    for desired in [false, true] {
+        for forces_on in [false, true] {
+            let dev = FakeV4l2::new();
+            dev.force_soft.store(forces_on, Ordering::SeqCst);
+            dev.push_event(Ok(vec![0]));
+            let backend = V4l2QcomBackend::with_deps(
+                QcomVariant::Iris,
+                dev.clone(),
+                RecordingEventSink::new(),
+                FakeQcomSysOps::direct(dev.clone()),
+            );
+            backend
+                .enable(&StartupConfig {
+                    frequency_khz: 102400,
+                    region: StartupRegion::Europe,
+                    spacing_khz: 100,
+                    stereo: true,
+                    soft_mute: desired,
+                    antenna: 0,
+                    auto_af: false,
+                })
+                .unwrap();
+            assert_eq!(dev.soft.load(Ordering::SeqCst), i32::from(desired));
+
+            for read in [i32::from(desired), -1, 2] {
+                dev.calls.lock().unwrap().clear();
+                backend.core.apply_mute(true);
+                backend.core.scan_muted.store(true, Ordering::Release);
+                dev.soft.store(read, Ordering::SeqCst);
+                backend.core.unmute_after_scan();
+                backend.core.unmute_after_scan();
+                let calls = dev.calls.lock().unwrap().clone();
+                let restore = !desired && (forces_on || read != 0);
+                assert_eq!(
+                    calls,
+                    if restore {
+                        vec!["mute", "unmute", "soft"]
+                    } else {
+                        vec!["mute", "unmute"]
+                    }
+                );
+            }
+
+            dev.reject_soft.store(true, Ordering::SeqCst);
+            dev.soft.store(i32::from(desired), Ordering::SeqCst);
+            assert!(backend.set_soft_mute(!desired).is_err());
+            backend.disable().unwrap();
+        }
     }
 }
