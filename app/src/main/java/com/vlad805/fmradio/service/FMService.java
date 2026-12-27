@@ -39,6 +39,8 @@ import com.vlad805.fmradio.recordings.RecordingAudioPlayer;
 import com.vlad805.fmradio.enums.ButtonAction;
 import com.vlad805.fmradio.enums.Direction;
 import com.vlad805.fmradio.enums.RecordingFormat;
+import com.vlad805.fmradio.RFMApplication;
+import com.vlad805.fmradio.service.fm.RecordError;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.models.FavoriteStation;
@@ -123,6 +125,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
     private RadioState mState;
     private boolean mSessionActive = false;
     private boolean mSpectrumActive = false;
+    private boolean mCaptureActive;
+    private boolean mRecordAction;
     private boolean mDestroyed = false;
     private boolean mLastNotifiedRecording = false;
     private Boolean mLastSessionPlaying;
@@ -140,6 +144,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
     };
 
     private final SharedPreferences.OnSharedPreferenceChangeListener mPreferenceChangeListener = this::onPreferenceChanged;
+    private final RFMApplication.VisibilityListener mAppVisibilityListener = () -> runOnMainThread(this::onAppBecameVisible);
 
     private final FavoriteController.OnFavoritesChangeListener mFavoritesListener =
             (currentListName, stations) -> runOnMainThread(() -> {
@@ -256,6 +261,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
         mStorage.registerOnChangeListener(mPreferenceChangeListener);
 
+        if (getApplication() instanceof RFMApplication) {
+            ((RFMApplication) getApplication()).addVisibilityListener(mAppVisibilityListener);
+        }
+
         mTunerDriverKind = TunerDriverDetector.getTunerDriver();
         mTunerDriver = mTunerDriverKind != TunerDriver.NONE
                 ? new NativeTunerController(this, mTunerDriverKind)
@@ -302,7 +311,16 @@ public class FMService extends Service implements RadioServiceController, FMEven
             }
 
             case ACTION_RECORD_START: {
-                startRecord();
+                // Private notification/widget PendingIntent. MediaSession commands
+                // and delayed binder calls do not inherit this exemption.
+                mRecordAction = true;
+
+                try {
+                    startRecord();
+                } finally {
+                    mRecordAction = false;
+                }
+
                 break;
             }
 
@@ -632,6 +650,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
         if (mStorage != null) {
             mStorage.unregisterOnChangeListener(mPreferenceChangeListener);
+        }
+
+        if (getApplication() instanceof RFMApplication) {
+            ((RFMApplication) getApplication()).removeVisibilityListener(mAppVisibilityListener);
         }
 
         if (mFavoriteController != null) {
@@ -989,7 +1011,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                         !isHciQcom,
                         refreshAudioRoute
                 );
-                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy);
+                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy, this::setCaptureActive);
                 routingAudio.setRemoteVolumeHost(this::setMediaSessionRemoteVolume);
                 audioService = routingAudio;
                 break;
@@ -1012,7 +1034,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                             }
                         }
                 );
-                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy);
+                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy, this::setCaptureActive);
                 routingAudio.setRemoteVolumeHost(this::setMediaSessionRemoteVolume);
                 audioService = routingAudio;
                 break;
@@ -1414,9 +1436,78 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 recording
         );
 
-        final int serviceType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                : 0;
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType);
+        ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification,
+                foregroundType(Build.VERSION.SDK_INT, mCaptureActive)
+        );
+    }
+
+    // The caller passes SDK_INT explicitly so the API boundaries can be tested on the JVM.
+    @android.annotation.SuppressLint("InlinedApi")
+    static int foregroundType(int sdk, boolean capturing) {
+        if (sdk < Build.VERSION_CODES.Q) {
+            return 0;
+        }
+
+        return ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK |
+                (sdk >= Build.VERSION_CODES.R && capturing ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0);
+    }
+
+    static boolean canOpenCapture(int sdk, boolean visible, boolean userAction) {
+        return sdk < Build.VERSION_CODES.R || visible || userAction;
+    }
+
+    private void onAppBecameVisible() {
+        if (
+                mDestroyed ||
+                !mSessionActive ||
+                mState == null ||
+                mState.getStatus() != TunerStatus.ENABLED ||
+                !(mAudioService instanceof RoutingAudioService)
+        ) {
+            return;
+        }
+
+        ((RoutingAudioService) mAudioService).retryDeferredPreRoll();
+    }
+
+    private void setCaptureActive(boolean active) throws RecordError {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || mCaptureActive == active) {
+            return;
+        }
+
+        if (
+                active &&
+                (
+                    mDestroyed ||
+                    !mSessionActive ||
+                    !canOpenCapture(
+                            Build.VERSION.SDK_INT,
+                            ((RFMApplication) getApplication()).hasVisibleActivity(),
+                            mRecordAction
+                    )
+                )
+        ) {
+            throw RecordError.captureDeferred("Open RFM Radio to start FM capture");
+        }
+
+        mCaptureActive = active;
+
+        if (mDestroyed || !mSessionActive) {
+            return;
+        }
+
+        try {
+            updateNotification();
+        } catch (RuntimeException denied) {
+            mCaptureActive = false;
+            Log.w(TAG, "Cannot update FM capture foreground type", denied);
+
+            if (active) {
+                throw new RecordError("Open RFM Radio and allow audio recording");
+            }
+        }
     }
 }

@@ -67,7 +67,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 ## FMService
 
 `service/FMService.java`. Manifest: runs in the main app process (single-process),
-`foregroundServiceType="mediaPlayback"`, not exported. Implements
+`foregroundServiceType="mediaPlayback|microphone"`, not exported. Implements
 `RadioServiceController` (exposed via `FMService.LocalBinder`) and
 `FMEventCallback`, and registers strong-referenced listeners on
 `Storage.get(this)` and `FavoriteController.get(this)`.
@@ -384,6 +384,21 @@ used by `NativeTunerController`: `init` 10000, `enable`/`disable` 5000,
   Each worker owns and releases both devices. Stop detaches its history and
   unblocks native I/O asynchronously. Partial output writes advance by shorts.
   Both capture paths append once per read and use the same queued writer.
+
+The routed reader is shared by history, recording and the Bluetooth bridge.
+On API 30+ the service adds the microphone foreground type before opening it
+and drops it on failure or last close. A cold request needs RECORD_AUDIO and
+a visible activity or a direct notification/widget action. Android can still
+deny promotion. When playback starts in the background with pre-roll enabled,
+`RoutingAudioService` defers pre-roll silently (`RecordError.captureDeferred`)
+instead of showing an error toast and activates it via
+`RFMApplication.VisibilityListener` → `retryDeferredPreRoll()` on the next
+`0 → 1` activity visibility transition (guarded against duplicate readers,
+retry loops after genuine errors, missing permission, disabled history, or
+teardown). Explicit recording starts still require immediate eligibility and
+report failures visibly. On API 29+ the recording callback and active
+configuration query check client silencing for this session. Failure preserves
+partial PCM and discards history. Quiet samples alone carry no such information.
 
 ## service/recording/
 

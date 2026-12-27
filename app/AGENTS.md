@@ -185,6 +185,16 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 
 ## Audio
 
+- `FMService` retains playback foreground status and adds microphone on API 30+
+  only for an eligible open of the shared FM reader. Automatic pre-roll capture
+  requested during a background playback start defers silently when foreground
+  microphone promotion is ineligible (`RecordError.captureDeferred`) and
+  recovers automatically via `RFMApplication.VisibilityListener` →
+  `RoutingAudioService.retryDeferredPreRoll()` on the next `0 → 1` activity
+  visibility transition (without retrying after genuine errors, permission
+  denial, pre-roll off, or shutdown). Explicit recording starts and manual
+  setting changes still surface errors visibly. Match silencing by session on
+  API 29+. A confirmed interruption fails the writer and clears history.
 - `RoutingAudioService` (API ≥ 26): owns audio focus, a brief 200 ms silent
   `MODE_STATIC AudioTrack` pulse (`AudioService.pulsePlaybackActivity()`, fired
   on `ENABLED` on Android 12+ so the system assigns `FMService`'s
