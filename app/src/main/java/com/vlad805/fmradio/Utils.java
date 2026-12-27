@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
@@ -19,9 +18,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.InetAddress;
-import java.net.URL;
-import java.net.UnknownHostException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
@@ -233,71 +231,42 @@ public class Utils {
 				.show();
 	}
 
-	public static final class NoInternetException extends IOException {
-		public NoInternetException() {
-			super("No Internet connection");
-		}
-	}
-
 	public interface FetchCallback {
-		void onSuccess(final JSONObject result);
-		default void onError(final Throwable exception) {
-			exception.printStackTrace();
-		}
+		void onSuccess(JSONObject result);
+		void onError(Throwable exception);
 	}
 
-	public static boolean isInternetAvailable() {
-		try {
-			final InetAddress address = InetAddress.getByName("www.google.com");
-
-			//noinspection EqualsBetweenInconvertibleTypes
-			return address != null && !address.equals("");
-		} catch (final UnknownHostException e) {
-			// Log error
-		}
-		return false;
-	}
-
-	public static void fetch(final String urlString, final FetchCallback callback) {
-		// Create new thread, cause requests to network not allowed in main thread (UI thread)
+	public static void fetch(final String url, final Handler handler, final FetchCallback callback) {
 		new Thread(() -> {
-			// Check if Internet available
-			if (!isInternetAvailable()) {
-				uiThread(() -> callback.onError(new NoInternetException()));
-				return;
-			}
-
 			try {
-				final URL url = new URL(urlString);
-				final HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-				connection.setRequestMethod("GET");
-				connection.setReadTimeout(10000);
-				connection.setConnectTimeout(15000);
-				connection.setDoOutput(true);
-				connection.connect();
-
-				final BufferedReader br = new BufferedReader(new InputStreamReader(url.openStream()));
-				final StringBuilder sb = new StringBuilder();
-
-				String line;
-				while ((line = br.readLine()) != null) {
-					sb.append(line).append("\n");
-				}
-				br.close();
-
-				final JSONObject json = new JSONObject(sb.toString());
-
-				// Return result to main/UI thread
-				uiThread(() -> callback.onSuccess(json));
-			} catch (final IOException | JSONException e) {
-				// Return error to main/UI thread
-				uiThread(() -> callback.onError(e));
+				final JSONObject json = fetchJson(url);
+				handler.post(() -> callback.onSuccess(json));
+			} catch (final IOException | JSONException | IllegalArgumentException e) {
+				handler.post(() -> callback.onError(e));
 			}
-		}).start();
+		}, "FetchJson").start();
 	}
 
-	public static void uiThread(final Runnable run) {
-		new Handler(Looper.getMainLooper()).post(run);
+	private static JSONObject fetchJson(final String url) throws IOException, JSONException {
+		final HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
+		connection.setConnectTimeout(15_000);
+		connection.setReadTimeout(10_000);
+
+		try (
+			BufferedReader reader = new BufferedReader(
+					new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)
+			)
+		) {
+			final StringBuilder body = new StringBuilder();
+			String line;
+			while ((line = reader.readLine()) != null) {
+				body.append(line).append('\n');
+			}
+
+			return new JSONObject(body.toString());
+		} finally {
+			connection.disconnect();
+		}
 	}
 
 	@NonNull

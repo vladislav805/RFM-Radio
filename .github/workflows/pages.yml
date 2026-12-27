@@ -30,13 +30,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Build static site and update feeds
+      - name: Build static site and app_version.json
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp -R web _site
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" |
             node .github/scripts/generate-releases.ts _site
       - uses: actions/upload-pages-artifact@v4
         with:

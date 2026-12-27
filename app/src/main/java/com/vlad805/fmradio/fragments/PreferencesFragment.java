@@ -97,9 +97,9 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 
 import static com.vlad805.fmradio.Utils.fetch;
 
@@ -111,6 +111,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	private static final String TAG = "rfm/diag";
 	private static final int REQUEST_RECORD_AUDIO_FOR_PRE_ROLL = 1001;
 	private static final String KEY_ABOUT = "pref_about";
+	private static final String APP_VERSION_URL = "https://vladislav805.github.io/RFM-Radio/app_version.json";
 	private static final String KEY_INFO_VERSION = "pref_info_version";
 	private static final String KEY_DIAGNOSTICS_SAVE = "pref_diagnostics_save";
 	private static final String KEY_INFO_DIAGNOSTICS = "pref_info_diagnostics";
@@ -1366,19 +1367,24 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 	}
 
 	private void checkVersion() {
-		final Context ctx = getContext();
-		mProgress = ProgressDialog.create(ctx).text(R.string.pref_version_check_progress).show();
-		fetch("https://rfm.velu.ga/app_version.json", new Utils.FetchCallback() {
+		final Context ctx = requireContext();
+		final ProgressDialog progress = ProgressDialog.create(ctx).text(R.string.pref_version_check_progress).show();
+		mProgress = progress;
+		fetch(APP_VERSION_URL, mHandler, new Utils.FetchCallback() {
 			@Override
 			public void onSuccess(final JSONObject json) {
-				mProgress.hide();
-				if (!isAdded() || ctx == null) {
+				if (!isAdded() || mProgress != progress) {
 					return;
 				}
 
+				progress.hide();
 				final JSONObject latest = json.optJSONObject("latest");
-
-				if (latest == null) {
+				if (
+						latest == null ||
+						latest.optInt("build") <= 0 ||
+						latest.optString("version").isEmpty() ||
+						latest.optString("url").isEmpty()
+				) {
 					Toast.makeText(
 							ctx,
 							getString(
@@ -1414,15 +1420,12 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 					);
 				}
 
-				final MaterialAlertDialogBuilder ab = new MaterialAlertDialogBuilder(Objects.requireNonNull(ctx));
+				final MaterialAlertDialogBuilder ab = new MaterialAlertDialogBuilder(ctx);
 				ab.setTitle(title).setMessage(content);
 
 				if (!isFresh) {
-					ab.setPositiveButton(R.string.pref_version_check_need_update_ok, (dialog, which) -> {
-						final Intent intent = new Intent(Intent.ACTION_VIEW);
-						intent.setData(Uri.parse(latest.optString("url")));
-						PreferencesFragment.this.startActivity(intent);
-					});
+					ab.setPositiveButton(R.string.pref_version_check_need_update_ok, (dialog, which) ->
+							Utils.browseUrl(ctx, latest.optString("url")));
 				}
 
 				ab.setNegativeButton(android.R.string.cancel, (dialog, which) -> dialog.cancel());
@@ -1432,12 +1435,12 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 
 			@Override
 			public void onError(final Throwable exception) {
-				mProgress.hide();
-				if (!isAdded() || ctx == null) {
+				if (!isAdded() || mProgress != progress) {
 					return;
 				}
 
-				final String reason = exception instanceof Utils.NoInternetException
+				progress.hide();
+				final String reason = exception instanceof UnknownHostException
 						? getString(R.string.pref_version_check_no_internet)
 						: exception.getMessage();
 				Toast.makeText(ctx, getString(R.string.pref_version_check_error, reason), Toast.LENGTH_LONG).show();

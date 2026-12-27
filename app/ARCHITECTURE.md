@@ -578,6 +578,8 @@ shared-axis transition. Back reverses the motion under the fixed toolbar.
 The fragment applies `TunerDriver` capability gating (disabling unsupported options and
 filtering Exynos to narrow 76–90 MHz Japan band), antenna numeric validation,
 pre-roll warning/permission prompt, and version check clicks in Java.
+The update check reads `latest` from GitHub Pages' `app_version.json`.
+The Update button opens the GitHub release page from `latest.url`.
 Categories: Tuner, RDS, Recording, App, Notifications, Info. Store: standard
 AndroidX `DefaultSharedPreferences` wrapped by typed getters/setters on
 `Storage.get(context)` (retaining `applicationContext`). Low-level storage
