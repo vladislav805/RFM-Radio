@@ -185,28 +185,36 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  reproducible:
-    name: Verify reproducible release APKs
+  reproducible-build:
+    name: Build reproducible release APKs (${{ matrix.id }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: write
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - id: a
+            checkout_path: a
+            fetch_depth: 1
+            tz: UTC
+            locale: C
+            umask: "022"
+            gradle_args: ""
+          - id: b
+            checkout_path: reproducible-build-b
+            fetch_depth: 0
+            tz: Asia/Tokyo
+            locale: C.UTF-8
+            umask: "002"
+            gradle_args: "--max-workers=2"
 
     steps:
-      - name: Checkout build A (shallow, no submodule tags)
+      - name: Checkout build ${{ matrix.id }}
         uses: actions/checkout@v7
         with:
-          path: a
+          path: ${{ matrix.checkout_path }}
           submodules: recursive
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Checkout build B (full history and submodule tags)
-        uses: actions/checkout@v7
-        with:
-          path: reproducible-build-b
-          submodules: recursive
-          fetch-depth: 0
+          fetch-depth: ${{ matrix.fetch_depth }}
           persist-credentials: false
 
       - name: Set up Java
@@ -216,9 +224,9 @@ jobs:
           java-version: "17"
           cache: gradle
           cache-dependency-path: |
-            a/**/*.gradle
-            a/gradle.properties
-            a/gradle/wrapper/gradle-wrapper.properties
+            ${{ matrix.checkout_path }}/**/*.gradle
+            ${{ matrix.checkout_path }}/gradle.properties
+            ${{ matrix.checkout_path }}/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -260,7 +268,7 @@ jobs:
             "ndk;${ANDROID_NDK}"
 
       - name: Set up Rust toolchain and Android targets
-        working-directory: a
+        working-directory: ${{ matrix.checkout_path }}
         run: |
           rustc --version
           cargo --version
@@ -273,29 +281,63 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-          key: cargo-${{ runner.os }}-${{ hashFiles('a/fmbin-rs/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ hashFiles('*/fmbin-rs/Cargo.lock') }}
 
-      - name: Build release APKs (build A)
-        working-directory: a
+      - name: Build release APKs (build ${{ matrix.id }})
+        working-directory: ${{ matrix.checkout_path }}
         env:
-          TZ: UTC
-          LC_ALL: C
-          LANG: C
-        run: bash ./gradlew --no-daemon --stacktrace :app:assembleRelease
-
-      - name: Build release APKs (build B)
-        working-directory: reproducible-build-b
-        env:
-          TZ: Asia/Tokyo
-          LC_ALL: C.UTF-8
-          LANG: C.UTF-8
+          TZ: ${{ matrix.tz }}
+          LC_ALL: ${{ matrix.locale }}
+          LANG: ${{ matrix.locale }}
+          BUILD_UMASK: ${{ matrix.umask }}
+          GRADLE_ARGS: ${{ matrix.gradle_args }}
         run: |
-          umask 002
-          bash ./gradlew --no-daemon --stacktrace --max-workers=2 :app:assembleRelease
+          umask "${BUILD_UMASK}"
+          # shellcheck disable=SC2086
+          bash ./gradlew --no-daemon --stacktrace ${GRADLE_ARGS} :app:assembleRelease
+
+      - name: Upload release APKs (build ${{ matrix.id }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: reproducible-apks-${{ matrix.id }}
+          path: ${{ matrix.checkout_path }}/app/build/outputs/apk/*/release/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  reproducible:
+    name: Verify reproducible release APKs
+    needs:
+      - reproducible-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout verification scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+          sparse-checkout-cone-mode: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download release APKs (build A)
+        uses: actions/download-artifact@v8
+        with:
+          name: reproducible-apks-a
+          path: a/app/build/outputs/apk
+
+      - name: Download release APKs (build B)
+        uses: actions/download-artifact@v8
+        with:
+          name: reproducible-apks-b
+          path: reproducible-build-b/app/build/outputs/apk
 
       - name: Compare release APKs
         id: compare
-        run: bash a/.github/scripts/verify-reproducible-apks.sh a reproducible-build-b
+        run: bash .github/scripts/verify-reproducible-apks.sh a reproducible-build-b
 
       - name: Generate diffoscope reports on mismatch
         if: failure() && steps.compare.outcome == 'failure'
