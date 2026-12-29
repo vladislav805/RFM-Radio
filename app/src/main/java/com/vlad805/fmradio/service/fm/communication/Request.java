@@ -1,11 +1,14 @@
 package com.vlad805.fmradio.service.fm.communication;
 
+import com.vlad805.fmradio.service.fm.FMEventCallback;
+
 /**
  * vlad805 (c) 2020
  */
 public class Request {
 	private final String command;
 	private final int timeout;
+	final FMEventCallback.Scan scan;
 	private OnReceivedResponse listener;
 	private OnRequestError errorListener;
 
@@ -18,6 +21,11 @@ public class Request {
 	}
 
 	public Request(final String command, final int timeout) {
+		this(command, timeout, null);
+	}
+
+	public Request(final String command, final int timeout, final FMEventCallback.Scan scan) {
+		this.scan = scan;
 		this.command = command;
 		this.timeout = timeout;
 	}

@@ -62,7 +62,13 @@ impl QcomSysOps for FakeQcomSysOps {
     }
 
     fn write_prop(&self, name: &str, value: &str) -> bool {
-        self.props.lock().unwrap().insert(name.into(), value.into());
+        let mut props = self.props.lock().unwrap();
+
+        if name == "ctl.start" && value == "fm_dl" && self.shell_rc.load(Ordering::SeqCst) == 0 {
+            props.insert("hw.fm.init".into(), "1".into());
+        }
+
+        props.insert(name.into(), value.into());
         true
     }
 
@@ -89,6 +95,10 @@ impl QcomSysOps for FakeQcomSysOps {
 }
 
 struct FakeV4l2 {
+    tuners: Mutex<Vec<v4l2::V4l2Tuner>>,
+    during_tune: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    reject_tuner: AtomicBool,
+    reject_region: AtomicBool,
     ctrls_written: Mutex<Vec<(u32, i32)>>,
     freq_writes_khz: Mutex<Vec<u32>>,
     freq_reads_khz: Mutex<VecDeque<u32>>,
@@ -97,6 +107,10 @@ struct FakeV4l2 {
     events_cv: std::sync::Condvar,
     buffers: Mutex<HashMap<usize, VecDeque<io::Result<Vec<u8>>>>>,
     sinr_value: Mutex<Option<i32>>,
+    soft: AtomicI32,
+    force_soft: AtomicBool,
+    reject_soft: AtomicBool,
+    calls: Mutex<Vec<&'static str>>,
     tuner_signal: AtomicI32,
     tuner_rxsubchans: AtomicI32,
     fd_flags: AtomicI32,
@@ -109,11 +123,20 @@ struct FakeV4l2 {
     reject_dwell_zero: AtomicBool,
     reject_sinr_th: AtomicBool,
     auto_tune_event: AtomicBool,
+    /// Simulates Qualcomm Iris kernel `radio-iris.c` cached `station_freq` + band-offset shift on `G_TUNER`.
+    iris_band_shift_model: AtomicBool,
+    iris_lower_khz: AtomicI32,
+    iris_offset_khz: AtomicI32,
+    iris_cached_freq_khz: AtomicI32,
 }
 
 impl FakeV4l2 {
     fn new() -> Arc<Self> {
         Arc::new(Self {
+            tuners: Mutex::new(Vec::new()),
+            during_tune: Mutex::new(None),
+            reject_tuner: AtomicBool::new(false),
+            reject_region: AtomicBool::new(false),
             ctrls_written: Mutex::new(Vec::new()),
             freq_writes_khz: Mutex::new(Vec::new()),
             freq_reads_khz: Mutex::new(VecDeque::new()),
@@ -122,6 +145,10 @@ impl FakeV4l2 {
             events_cv: std::sync::Condvar::new(),
             buffers: Mutex::new(HashMap::new()),
             sinr_value: Mutex::new(Some(14)),
+            soft: AtomicI32::new(1),
+            force_soft: AtomicBool::new(false),
+            reject_soft: AtomicBool::new(false),
+            calls: Mutex::new(Vec::new()),
             tuner_signal: AtomicI32::new((-72i8) as u8 as i32),
             tuner_rxsubchans: AtomicI32::new(v4l2::V4L2_TUNER_SUB_STEREO as i32),
             fd_flags: AtomicI32::new(libc::O_RDWR | libc::O_NONBLOCK),
@@ -134,6 +161,10 @@ impl FakeV4l2 {
             reject_dwell_zero: AtomicBool::new(false),
             reject_sinr_th: AtomicBool::new(false),
             auto_tune_event: AtomicBool::new(false),
+            iris_band_shift_model: AtomicBool::new(false),
+            iris_lower_khz: AtomicI32::new(87_500),
+            iris_offset_khz: AtomicI32::new(0),
+            iris_cached_freq_khz: AtomicI32::new(87_500),
         })
     }
 
@@ -184,6 +215,15 @@ impl V4l2Device for FakeV4l2 {
     }
 
     fn get_ctrl(&self, _fd: i32, id: u32) -> io::Result<i32> {
+        if id == qcom_controls::V4L2_CTRL_SOFT_MUTE {
+            let n = self.soft.load(Ordering::SeqCst);
+            return if n < 0 {
+                Err(io::Error::from_raw_os_error(libc::EINVAL))
+            } else {
+                Ok(n)
+            };
+        }
+
         if id == qcom_controls::V4L2_CTRL_IRIS_SINR {
             return self
                 .sinr_value
@@ -197,6 +237,36 @@ impl V4l2Device for FakeV4l2 {
 
     fn set_ctrl(&self, _fd: i32, id: u32, value: i32) -> io::Result<()> {
         self.ctrls_written.lock().unwrap().push((id, value));
+
+        match id {
+            qcom_controls::V4L2_CTRL_STATE => self.calls.lock().unwrap().push("state"),
+            0x009b_0971 => self.calls.lock().unwrap().push("tx"),
+            v4l2::V4L2_CID_AUDIO_MUTE => {
+                self.calls
+                    .lock()
+                    .unwrap()
+                    .push(if value == 0 { "unmute" } else { "mute" });
+
+                if self.force_soft.load(Ordering::SeqCst) {
+                    self.soft.store(1, Ordering::SeqCst);
+                }
+            }
+
+            qcom_controls::V4L2_CTRL_SOFT_MUTE => {
+                if self.reject_soft.load(Ordering::SeqCst) {
+                    return Err(io::Error::from_raw_os_error(libc::EINVAL));
+                }
+
+                self.soft.store(value, Ordering::SeqCst);
+                self.calls.lock().unwrap().push("soft");
+            }
+
+            _ => {}
+        }
+
+        if id == qcom_controls::V4L2_CTRL_REGION && self.reject_region.load(Ordering::SeqCst) {
+            return Err(io::Error::from_raw_os_error(libc::EIO));
+        }
 
         if id == qcom_controls::V4L2_CTRL_RDS_ON && self.fail_rds_on.load(Ordering::SeqCst) {
             return Err(io::Error::from_raw_os_error(libc::EIO));
@@ -219,6 +289,12 @@ impl V4l2Device for FakeV4l2 {
     }
 
     fn get_tuner(&self, _fd: i32, tuner: &mut v4l2::V4l2Tuner) -> io::Result<()> {
+        self.calls.lock().unwrap().push("probe");
+        if self.iris_band_shift_model.load(Ordering::SeqCst) {
+            let shifted = self.iris_lower_khz.load(Ordering::SeqCst)
+                + self.iris_offset_khz.load(Ordering::SeqCst);
+            self.iris_cached_freq_khz.store(shifted, Ordering::SeqCst);
+        }
         tuner.signal = self.tuner_signal.load(Ordering::SeqCst);
         tuner.rxsubchans = self.tuner_rxsubchans.load(Ordering::SeqCst) as u32;
         tuner.rangelow = khz_to_freq(87_500);
@@ -227,10 +303,25 @@ impl V4l2Device for FakeV4l2 {
     }
 
     fn set_tuner(&self, _fd: i32, _tuner: &v4l2::V4l2Tuner) -> io::Result<()> {
+        self.tuners.lock().unwrap().push(*_tuner);
+
+        if self.reject_tuner.load(Ordering::SeqCst) {
+            return Err(io::Error::from_raw_os_error(libc::EIO));
+        }
+
+        if self.iris_band_shift_model.load(Ordering::SeqCst) {
+            self.iris_lower_khz
+                .store(freq_to_khz(_tuner.rangelow) as i32, Ordering::SeqCst);
+        }
+
         Ok(())
     }
 
     fn get_frequency(&self, _fd: i32, freq: &mut v4l2::V4l2Frequency) -> io::Result<()> {
+        if self.iris_band_shift_model.load(Ordering::SeqCst) {
+            freq.frequency = khz_to_freq(self.iris_cached_freq_khz.load(Ordering::SeqCst) as u32);
+            return Ok(());
+        }
         freq.frequency = khz_to_freq(
             self.freq_reads_khz
                 .lock()
@@ -242,10 +333,20 @@ impl V4l2Device for FakeV4l2 {
     }
 
     fn set_frequency(&self, _fd: i32, freq: &v4l2::V4l2Frequency) -> io::Result<()> {
-        self.freq_writes_khz
-            .lock()
-            .unwrap()
-            .push(freq_to_khz(freq.frequency));
+        let khz = freq_to_khz(freq.frequency);
+        self.freq_writes_khz.lock().unwrap().push(khz);
+
+        if self.iris_band_shift_model.load(Ordering::SeqCst) {
+            let lower = self.iris_lower_khz.load(Ordering::SeqCst);
+            self.iris_offset_khz
+                .store(khz as i32 - lower, Ordering::SeqCst);
+            self.iris_cached_freq_khz
+                .store(khz as i32, Ordering::SeqCst);
+        }
+
+        if let Some(callback) = self.during_tune.lock().unwrap().take() {
+            callback();
+        }
 
         if self.auto_tune_event.load(Ordering::SeqCst) {
             self.push_event(Ok(vec![1])); // TAVARUA_EVT_TUNE_SUCC
@@ -298,6 +399,10 @@ impl V4l2Device for FakeV4l2 {
 
         match guard.0.pop_front() {
             Some(Ok(bytes)) => {
+                if bytes.first() == Some(&protocol::TAVARUA_EVT_RADIO_READY) {
+                    self.calls.lock().unwrap().push("ready");
+                }
+
                 if bytes.len() > dst.len() {
                     return Err(io::Error::from_raw_os_error(libc::EMSGSIZE));
                 }
@@ -723,11 +828,12 @@ fn spectrum_sweeps_50khz_and_restores_spacing_and_mute() {
         region: StartupRegion::Japan, // 76000..95000 kHz -> 381 points
         spacing_khz: 100,
         stereo: true,
-        soft_mute: true,
+        soft_mute: false,
         antenna: 0,
         auto_af: false,
     };
     backend.enable(&cfg).unwrap();
+    dev.force_soft.store(true, Ordering::SeqCst);
     dev.auto_tune_event.store(true, Ordering::SeqCst);
     dev.ctrls_written.lock().unwrap().clear();
     dev.freq_writes_khz.lock().unwrap().clear();
@@ -786,6 +892,7 @@ fn spectrum_sweeps_50khz_and_restores_spacing_and_mute() {
         Some(protocol::MuteMode::NoMute as i32)
     );
 
+    assert_eq!(dev.soft.load(Ordering::SeqCst), 0);
     backend.shutdown();
 }
 
@@ -1408,4 +1515,701 @@ fn search_station_list_uses_offsets_on_rtc6226_and_absolute_on_iris() {
         vec![87_500, 101_100]
     );
     backend_iris.shutdown();
+}
+
+#[test]
+fn iris_complete_tuner_writes_preserve_policy() {
+    let dev = FakeV4l2::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        RecordingEventSink::new(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+    backend.init().unwrap();
+    let check = |low, high, mode| {
+        let t = *dev.tuners.lock().unwrap().last().unwrap();
+        assert_eq!(
+            (t.index, t.tuner_type, t.rangelow, t.rangehigh, t.audmode),
+            (
+                0,
+                v4l2::V4L2_TUNER_RADIO,
+                khz_to_freq(low),
+                khz_to_freq(high),
+                mode
+            )
+        );
+    };
+
+    backend.set_stereo(true).unwrap();
+    check(87500, 108000, 1);
+    backend.core.on_stereo_mode_event(false);
+    backend.set_region(StartupRegion::Europe).unwrap();
+    check(87500, 108000, 1);
+    backend.set_stereo(false).unwrap();
+    backend.core.on_stereo_mode_event(true);
+    backend.set_region(StartupRegion::Japan).unwrap();
+    check(76000, 95000, 0);
+    dev.reject_tuner.store(true, Ordering::SeqCst);
+    assert!(backend.set_stereo(true).is_err());
+    dev.reject_tuner.store(false, Ordering::SeqCst);
+    dev.reject_region.store(true, Ordering::SeqCst);
+    assert!(backend.set_region(StartupRegion::Europe).is_err());
+    check(76000, 95000, 0);
+    backend.set_stereo(true).unwrap();
+    check(76000, 95000, 1);
+}
+
+#[test]
+fn iris_refresh_preserves_identity_but_explicit_tune_resets() {
+    let dev = FakeV4l2::new();
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev),
+    );
+    backend.init().unwrap();
+    let core = &backend.core;
+    core.on_tune_success(102400);
+
+    for (explicit, freq) in [(false, 102400), (true, 102400), (false, 100900), (false, 0)] {
+        let mut patch = core.patch_for_pi(0x7895).unwrap();
+        patch.ps = Some("  METRO ".into());
+        patch.rt = Some("News".into());
+        patch.pi = Some("7895".into());
+        core.sink.send_radio_state_patch(&patch);
+        sink.take_lines();
+
+        if explicit {
+            backend.set_frequency(freq).unwrap();
+        }
+
+        core.on_tune_success(freq);
+        let lines = sink.take_lines().join("");
+        let reset = explicit || freq != 102400;
+        assert_eq!(lines.contains(r#""ps":"""#), reset, "{lines}");
+        assert_eq!(core.trusted_pi.load(Ordering::Acquire) == 0, reset);
+    }
+}
+
+#[test]
+fn legacy_rx_probes_before_mute_and_consumes_ready_without_tx() {
+    for ready in [true, false] {
+        let dev = FakeV4l2::new();
+        let sys = FakeQcomSysOps::firmware(dev.clone(), "1", 0);
+        let backend = V4l2QcomBackend::with_deps(
+            QcomVariant::Iris,
+            dev.clone(),
+            RecordingEventSink::new(),
+            sys.clone(),
+        );
+
+        if ready {
+            dev.push_event(Ok(vec![protocol::TAVARUA_EVT_RADIO_READY]));
+        }
+
+        backend
+            .enable(&StartupConfig {
+                frequency_khz: 102400,
+                region: StartupRegion::Europe,
+                spacing_khz: 100,
+                stereo: true,
+                soft_mute: true,
+                antenna: 0,
+                auto_af: false,
+            })
+            .unwrap();
+        let calls = dev.calls.lock().unwrap().clone();
+        assert!(!calls.contains(&"tx"), "{calls:?}");
+        assert_eq!(&calls[..3], &["state", "probe", "mute"]);
+        assert_eq!(calls.contains(&"ready"), ready);
+        assert_eq!(sys.sleep_calls.load(Ordering::SeqCst) >= 100, !ready);
+        backend.disable().unwrap();
+    }
+}
+
+#[test]
+fn iris_soft_mute_reconciles_after_unmute_only_when_needed() {
+    for desired in [false, true] {
+        for forces_on in [false, true] {
+            let dev = FakeV4l2::new();
+            dev.force_soft.store(forces_on, Ordering::SeqCst);
+            dev.push_event(Ok(vec![0]));
+            let backend = V4l2QcomBackend::with_deps(
+                QcomVariant::Iris,
+                dev.clone(),
+                RecordingEventSink::new(),
+                FakeQcomSysOps::direct(dev.clone()),
+            );
+            backend
+                .enable(&StartupConfig {
+                    frequency_khz: 102400,
+                    region: StartupRegion::Europe,
+                    spacing_khz: 100,
+                    stereo: true,
+                    soft_mute: desired,
+                    antenna: 0,
+                    auto_af: false,
+                })
+                .unwrap();
+            assert_eq!(dev.soft.load(Ordering::SeqCst), i32::from(desired));
+
+            for read in [i32::from(desired), -1, 2] {
+                dev.calls.lock().unwrap().clear();
+                backend.core.apply_mute(true);
+                backend.core.scan_muted.store(true, Ordering::Release);
+                dev.soft.store(read, Ordering::SeqCst);
+                backend.core.unmute_after_scan();
+                backend.core.unmute_after_scan();
+                let calls = dev.calls.lock().unwrap().clone();
+                let restore = !desired && (forces_on || read != 0);
+                assert_eq!(
+                    calls,
+                    if restore {
+                        vec!["mute", "unmute", "soft"]
+                    } else {
+                        vec!["mute", "unmute"]
+                    }
+                );
+            }
+
+            dev.reject_soft.store(true, Ordering::SeqCst);
+            dev.soft.store(i32::from(desired), Ordering::SeqCst);
+            assert!(backend.set_soft_mute(!desired).is_err());
+            backend.disable().unwrap();
+        }
+    }
+}
+
+#[test]
+fn iris_inline_confirmation_keeps_new_pi_and_expires_only_persistent_loss() {
+    let dev = FakeV4l2::new();
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+    backend.init().unwrap();
+    let core = backend.core.clone();
+    *dev.during_tune.lock().unwrap() = Some(Box::new(move || {
+        core.on_tune_success(102400);
+        let mut patch = core.patch_for_pi(0x7895).unwrap();
+        patch.ps = Some("  METRO ".into());
+        core.sink.send_radio_state_patch(&patch);
+    }));
+    backend.set_frequency(102400).unwrap();
+    sink.take_lines();
+    backend.core.on_tune_success(102400);
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x7895);
+    assert!(!sink.take_lines().join("").contains("rds"));
+    *backend.core.sync_lost.lock().unwrap() =
+        Some(std::time::Instant::now() - Duration::from_secs(11));
+    backend.core.expire_lost_sync();
+    assert!(sink.take_lines().join("").contains(r#""ps":"""#));
+}
+
+#[test]
+fn iris_region_round_trip_preserves_legal_station_and_reanchors_shifted_band() {
+    for stereo in [true, false] {
+        let dev = FakeV4l2::new();
+        dev.iris_band_shift_model.store(true, Ordering::SeqCst);
+        dev.auto_tune_event.store(true, Ordering::SeqCst);
+        dev.push_event(Ok(vec![protocol::TAVARUA_EVT_RADIO_READY]));
+        let sink = RecordingEventSink::new();
+        let backend = V4l2QcomBackend::with_deps(
+            QcomVariant::Iris,
+            dev.clone(),
+            sink.clone(),
+            FakeQcomSysOps::direct(dev.clone()),
+        );
+
+        let cfg = StartupConfig {
+            frequency_khz: 88_400,
+            region: StartupRegion::Europe,
+            spacing_khz: 100,
+            stereo,
+            soft_mute: true,
+            antenna: 0,
+            auto_af: false,
+        };
+        backend.enable(&cfg).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+
+        // Establish RDS on 88.4 MHz.
+        dev.push_buffer(
+            protocol::TAVARUA_BUF_PS_RDS,
+            Ok(build_iris_ps_payload(0x7261, 9, b"* ABTO *")),
+        );
+        sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+        sink.take_lines();
+        dev.freq_writes_khz.lock().unwrap().clear();
+
+        // 1. EU 88.4 -> JP (76.0..95.0): legal in both bands. Must stay on 88400 with no RDS wipe,
+        //    and firmware's shifted channel offset (76900) must be re-anchored back to 88400.
+        backend.set_region(StartupRegion::Japan).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+
+        // Simulate metric poll (GET_STATION_PARAM via G_TUNER) while in JP.
+        let _ = backend.core.read_rmssi_raw();
+        assert_eq!(
+            backend.core.read_frequency_khz(),
+            88_400,
+            "stereo={stereo}: G_FREQUENCY in JP must stay anchored at 88400, not 76900"
+        );
+        let jp_lines = sink.take_lines().join("");
+        assert!(
+            !jp_lines.contains(r#""ps":"""#),
+            "stereo={stereo}: {jp_lines}"
+        );
+        assert!(!jp_lines.contains("76900"), "stereo={stereo}: {jp_lines}");
+        assert!(!jp_lines.contains("87500"), "stereo={stereo}: {jp_lines}");
+
+        // 2. JP 88.4 -> EU (87.5..108.0): MUST keep 88400, NEVER clamp to 87500, and keep RDS.
+        backend.set_region(StartupRegion::Europe).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        let _ = backend.core.read_rmssi_raw();
+        assert_eq!(backend.core.read_frequency_khz(), 88_400);
+        let eu_lines = sink.take_lines().join("");
+        assert!(
+            !eu_lines.contains("87500"),
+            "stereo={stereo}: jumped to 87500! {eu_lines}"
+        );
+        assert!(
+            !eu_lines.contains(r#""ps":"""#),
+            "stereo={stereo}: wiped RDS! {eu_lines}"
+        );
+
+        // 3. EU 88.4 -> US (same lower band 87500): ZERO S_FREQUENCY writes!
+        dev.freq_writes_khz.lock().unwrap().clear();
+        backend.set_region(StartupRegion::UnitedStates).unwrap();
+        assert!(
+            dev.freq_writes_khz.lock().unwrap().is_empty(),
+            "stereo={stereo}: same-lower-band EU->US should not issue S_FREQUENCY"
+        );
+        backend.set_region(StartupRegion::Europe).unwrap();
+
+        // 4. Repeat cycle EU -> JP -> EU stays on 88400 and jump +1 goes to 88500.
+        backend.set_region(StartupRegion::Japan).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        let _ = backend.core.read_rmssi_raw();
+        backend.set_region(StartupRegion::Europe).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        assert_eq!(backend.core.read_frequency_khz(), 88_400);
+
+        // 5. Failed REGION control leaves frequency & region untouched.
+        dev.reject_region.store(true, Ordering::SeqCst);
+        assert_eq!(
+            backend.set_region(StartupRegion::Japan),
+            Err(ERR_CANT_SET_REGION)
+        );
+        dev.reject_region.store(false, Ordering::SeqCst);
+        assert_eq!(
+            *backend.core.current_region.lock().unwrap(),
+            StartupRegion::Europe
+        );
+        assert_eq!(backend.core.read_frequency_khz(), 88_400);
+
+        // 6. Out-of-range control: JP 80.0 -> EU MUST clamp and tune to 87500 with RDS reset.
+        backend.set_region(StartupRegion::Japan).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        backend.set_frequency(80_000).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        sink.take_lines();
+
+        backend.set_region(StartupRegion::Europe).unwrap();
+        sync_iris_events(&backend, &dev, vec![]);
+        let oor_lines = sink.take_lines().join("");
+        assert!(
+            oor_lines.contains(r#""frequency":87500"#),
+            "stereo={stereo}: JP 80.0 -> EU must clamp to 87500: {oor_lines}"
+        );
+        assert_eq!(backend.core.read_frequency_khz(), 87_500);
+
+        backend.shutdown();
+    }
+}
+
+#[test]
+fn iris_quarantines_single_transient_pi_and_confirms_two_consecutive_changes() {
+    let dev = FakeV4l2::new();
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+    backend.init().unwrap();
+    let core = &backend.core;
+    core.on_tune_success(103400);
+
+    // Initial PS 0x7709 establishes trusted PI immediately.
+    let mut initial = core.patch_for_pi(0x7709).unwrap();
+    initial.ps = Some("  DFM   ".into());
+    initial.pi = Some("7709".into());
+    core.sink.send_radio_state_patch(&initial);
+    sink.take_lines();
+
+    // Phase 18 rolex_afon sequence: single differing PI 0x7F0D is quarantined without reset
+    // and without clearing sync_lost.
+    *core.sync_lost.lock().unwrap() = Some(std::time::Instant::now());
+    assert!(core.patch_for_pi(0x7F0D).is_none());
+    assert_eq!(core.trusted_pi.load(Ordering::Acquire), 0x7709);
+    assert!(core.sync_lost.lock().unwrap().is_some());
+
+    // Returning to 0x7709 clears pending candidate without emitting a metadata reset.
+    let back = core.patch_for_pi(0x7709).unwrap();
+    assert!(back.ps.is_none());
+    assert!(core.sync_lost.lock().unwrap().is_none());
+
+    // Zero PI does not reset or confirm a candidate; alternating candidates stay quarantined.
+    assert!(core.patch_for_pi(0x7F0D).is_none());
+    assert!(core.patch_for_pi(0).is_some());
+    assert!(core.patch_for_pi(0x7F0E).is_none());
+    assert!(core.patch_for_pi(0x7F0D).is_none());
+    assert_eq!(core.trusted_pi.load(Ordering::Acquire), 0x7709);
+
+    // Second consecutive matching 0x7F0D confirms change and produces one metadata reset.
+    let confirmed = core.patch_for_pi(0x7F0D).unwrap();
+    assert_eq!(confirmed.ps.as_deref(), Some(""));
+    assert_eq!(confirmed.pi.as_deref(), Some("7f0d"));
+    assert_eq!(core.trusted_pi.load(Ordering::Acquire), 0x7F0D);
+
+    // RTC6226 keeps its legacy non-quarantining PI behavior.
+    let rtc_dev = FakeV4l2::new();
+    let rtc = V4l2QcomBackend::with_deps(
+        QcomVariant::Rtc6226,
+        rtc_dev.clone(),
+        RecordingEventSink::new(),
+        FakeQcomSysOps::direct(rtc_dev),
+    );
+    rtc.init().unwrap();
+    assert!(rtc.core.patch_for_pi(0x7709).is_some());
+    assert!(rtc.core.patch_for_pi(0x7F0D).is_some());
+    assert_eq!(rtc.core.trusted_pi.load(Ordering::Acquire), 0x7F0D);
+}
+
+fn build_iris_ps_payload(pi: u16, pty: u8, ps8: &[u8; 8]) -> Vec<u8> {
+    let mut buf = vec![1, pty, (pi >> 8) as u8, (pi & 0xFF) as u8, 0];
+    buf.extend_from_slice(ps8);
+    buf
+}
+
+fn build_iris_rt_payload(pi: u16, pty: u8, ab_flag: u8, text: &[u8]) -> Vec<u8> {
+    let mut buf = vec![
+        text.len() as u8,
+        pty,
+        (pi >> 8) as u8,
+        (pi & 0xFF) as u8,
+        ab_flag,
+    ];
+    buf.extend_from_slice(text);
+    buf
+}
+
+fn sync_iris_events(backend: &V4l2QcomBackend, dev: &FakeV4l2, mut events: Vec<u8>) {
+    backend
+        .core
+        .power_on_completed
+        .store(false, Ordering::Release);
+    events.push(protocol::TAVARUA_EVT_RADIO_READY);
+    dev.push_event(Ok(events));
+
+    for _ in 0..500 {
+        if backend.core.power_on_completed.load(Ordering::Acquire) {
+            return;
+        }
+
+        thread::sleep(Duration::from_millis(1));
+    }
+
+    panic!("timed out waiting for Iris event thread barrier");
+}
+
+#[test]
+fn iris_rt_first_publishes_initial_pi_and_preserves_identity_on_followups() {
+    let dev = FakeV4l2::new();
+    dev.push_event(Ok(vec![protocol::TAVARUA_EVT_RADIO_READY]));
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+
+    let cfg = StartupConfig {
+        frequency_khz: 103_400,
+        region: StartupRegion::Europe,
+        spacing_khz: 100,
+        stereo: true,
+        soft_mute: true,
+        antenna: 0,
+        auto_af: false,
+    };
+    backend.enable(&cfg).unwrap();
+
+    dev.freq_reads_khz.lock().unwrap().push_back(103_400);
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_TUNE_SUCC]);
+    sink.take_lines();
+
+    // Fresh tune -> RT(A) only (leading zero + hex letters): PI published immediately in Iris hex.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0A1B, 10, 0, b"FIRST RT ONLY")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x0A1B);
+    let first_rt = sink.take_lines();
+    assert_eq!(first_rt.len(), 1, "{first_rt:?}");
+    assert!(first_rt[0].contains(r#""pi":"a1b""#), "{first_rt:?}");
+    assert!(
+        first_rt[0].contains(r#""rt":"FIRST RT ONLY""#),
+        "{first_rt:?}"
+    );
+    assert!(!first_rt[0].contains(r#""ps":"""#), "{first_rt:?}");
+
+    // Later PS(A) and repeated RT(A) preserve identity without redundant PI output.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0A1B, 10, b"  DFM   ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    let later_ps = sink.take_lines();
+    assert_eq!(later_ps.len(), 1, "{later_ps:?}");
+    assert!(later_ps[0].contains(r#""ps":"  DFM   ""#), "{later_ps:?}");
+    assert!(!later_ps[0].contains(r#""pi":"#), "{later_ps:?}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0A1B, 10, 0, b"FIRST RT ONLY")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    assert!(sink.take_lines().is_empty());
+
+    // Sync-loss expiry clears PI and subsequent RT(A) re-publishes it cleanly.
+    *backend.core.sync_lost.lock().unwrap() =
+        Some(std::time::Instant::now() - Duration::from_secs(11));
+    backend.core.expire_lost_sync();
+    let expired = sink.take_lines().join("");
+    assert!(expired.contains(r#""pi":"""#), "{expired}");
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0);
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7709, 10, 0, b"AFTER LOSS")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let after_loss = sink.take_lines();
+    assert_eq!(after_loss.len(), 1, "{after_loss:?}");
+    assert!(after_loss[0].contains(r#""pi":"7709""#), "{after_loss:?}");
+
+    backend.shutdown();
+}
+
+#[test]
+fn iris_zero_pi_omits_pi_update_and_guard_preserves_change_and_retune_invariants() {
+    let dev = FakeV4l2::new();
+    dev.push_event(Ok(vec![protocol::TAVARUA_EVT_RADIO_READY]));
+    let sink = RecordingEventSink::new();
+    let backend = V4l2QcomBackend::with_deps(
+        QcomVariant::Iris,
+        dev.clone(),
+        sink.clone(),
+        FakeQcomSysOps::direct(dev.clone()),
+    );
+
+    let cfg = StartupConfig {
+        frequency_khz: 102_800,
+        region: StartupRegion::Europe,
+        spacing_khz: 100,
+        stereo: true,
+        soft_mute: true,
+        antenna: 0,
+        auto_af: false,
+    };
+    backend.enable(&cfg).unwrap();
+
+    dev.freq_reads_khz.lock().unwrap().push_back(102_800);
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_TUNE_SUCC]);
+    sink.take_lines();
+
+    // 1. Fresh PS(0) leaves identity unknown (no "0" or ""), PS text still emitted.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0000, 11, b"ZERO PS ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0);
+    let fresh_zero = sink.take_lines();
+    assert_eq!(fresh_zero.len(), 1, "{fresh_zero:?}");
+    assert!(
+        fresh_zero[0].contains(r#""ps":"ZERO PS ""#),
+        "{fresh_zero:?}"
+    );
+    assert!(!fresh_zero[0].contains(r#""pi":"#), "{fresh_zero:?}");
+
+    // 2. PS(A) -> PS(0) -> RT(0) -> RT(A) retains A and never publishes "0".
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x7709, 10, b"  DFM   ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    let ps_a = sink.take_lines().join("");
+    assert!(ps_a.contains(r#""pi":"7709""#), "{ps_a}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0000, 12, b"DFM ALT ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x7709);
+    let ps_zero = sink.take_lines();
+    assert_eq!(ps_zero.len(), 1, "{ps_zero:?}");
+    assert!(ps_zero[0].contains(r#""ps":"DFM ALT ""#), "{ps_zero:?}");
+    assert!(ps_zero[0].contains(r#""pty":12"#), "{ps_zero:?}");
+    assert!(!ps_zero[0].contains(r#""pi":"#), "{ps_zero:?}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0000, 10, 0, b"RT ZERO")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let rt_zero = sink.take_lines();
+    assert_eq!(rt_zero.len(), 1, "{rt_zero:?}");
+    assert!(rt_zero[0].contains(r#""rt":"RT ZERO""#), "{rt_zero:?}");
+    assert!(!rt_zero[0].contains(r#""pi":"#), "{rt_zero:?}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7709, 10, 0, b"RT BACK A")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let rt_a = sink.take_lines();
+    assert_eq!(rt_a.len(), 1, "{rt_a:?}");
+    assert!(rt_a[0].contains(r#""rt":"RT BACK A""#), "{rt_a:?}");
+    assert!(!rt_a[0].contains(r#""pi":"#), "{rt_a:?}");
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x7709);
+
+    // 3. A -> conflicting RT(B) -> A keeps A and emits no candidate payload.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0F0D, 10, 1, b"CONFLICT")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    assert!(sink.take_lines().is_empty());
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7709, 10, 0, b"STILL A")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let still_a = sink.take_lines();
+    assert_eq!(still_a.len(), 1, "{still_a:?}");
+    assert!(still_a[0].contains(r#""rt":"STILL A""#), "{still_a:?}");
+    assert!(!still_a[0].contains("CONFLICT"), "{still_a:?}");
+    assert!(!still_a[0].contains(r#""ps":"""#), "{still_a:?}");
+    assert!(!still_a[0].contains(r#""pi":"#), "{still_a:?}");
+
+    // 4. A -> PS(B) -> RT(B) confirms B with exactly one station reset and lowercase hex PI.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0F0D, 11, b"NEWSTAT ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    assert!(sink.take_lines().is_empty());
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0F0D, 11, 0, b"NEW SONG")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let confirmed_b = sink.take_lines();
+    assert_eq!(confirmed_b.len(), 1, "{confirmed_b:?}");
+    assert_eq!(
+        confirmed_b[0].matches(r#""ps":"""#).count(),
+        1,
+        "{confirmed_b:?}"
+    );
+    assert!(confirmed_b[0].contains(r#""pi":"f0d""#), "{confirmed_b:?}");
+    assert!(
+        confirmed_b[0].contains(r#""rt":"NEW SONG""#),
+        "{confirmed_b:?}"
+    );
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x0F0D);
+
+    // 5. Preserve existing A -> B -> zero -> B policy.
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x7703, 11, b"CAND C  ")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_PS_RDS]);
+    assert!(sink.take_lines().is_empty());
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0000, 11, 0, b"ZERO MID")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let mid_zero = sink.take_lines();
+    assert_eq!(mid_zero.len(), 1, "{mid_zero:?}");
+    assert!(!mid_zero[0].contains(r#""pi":"#), "{mid_zero:?}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7703, 11, 0, b"CONFIRMED C")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let confirmed_c = sink.take_lines();
+    assert_eq!(confirmed_c.len(), 1, "{confirmed_c:?}");
+    assert!(confirmed_c[0].contains(r#""pi":"7703""#), "{confirmed_c:?}");
+    assert!(
+        confirmed_c[0].contains(r#""rt":"CONFIRMED C""#),
+        "{confirmed_c:?}"
+    );
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0x7703);
+
+    // 6. Retune after 0x7703 -> zero PI leaves new station unknown until valid nonzero PI arrives.
+    dev.freq_reads_khz.lock().unwrap().push_back(104_200);
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_TUNE_SUCC]);
+    let retune = sink.take_lines().join("");
+    assert!(retune.contains(r#""pi":"""#), "{retune}");
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_PS_RDS,
+        Ok(build_iris_ps_payload(0x0000, 10, b"ANON PS ")),
+    );
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x0000, 10, 0, b"ANON RT")),
+    );
+    sync_iris_events(
+        &backend,
+        &dev,
+        vec![
+            protocol::TAVARUA_EVT_NEW_PS_RDS,
+            protocol::TAVARUA_EVT_NEW_RT_RDS,
+        ],
+    );
+    let anon = sink.take_lines().join("");
+    assert!(anon.contains(r#""ps":"ANON PS ""#), "{anon}");
+    assert!(anon.contains(r#""rt":"ANON RT""#), "{anon}");
+    assert!(!anon.contains(r#""pi":"#), "{anon}");
+    assert_eq!(backend.core.trusted_pi.load(Ordering::Acquire), 0);
+
+    dev.push_buffer(
+        protocol::TAVARUA_BUF_RT_RDS,
+        Ok(build_iris_rt_payload(0x7709, 10, 0, b"KNOWN RT")),
+    );
+    sync_iris_events(&backend, &dev, vec![protocol::TAVARUA_EVT_NEW_RT_RDS]);
+    let known = sink.take_lines();
+    assert_eq!(known.len(), 1, "{known:?}");
+    assert!(known[0].contains(r#""pi":"7709""#), "{known:?}");
+    assert!(known[0].contains(r#""rt":"KNOWN RT""#), "{known:?}");
+
+    backend.shutdown();
 }

@@ -57,6 +57,49 @@ public final class NativeEventParser {
         handle(wrapObject(json));
     }
 
+    @Nullable
+    static int[] parseSearchDone(@NonNull final JSONObject json) {
+        return parseSearchDone(wrapObject(json));
+    }
+
+    @Nullable
+    static int[] parseSearchDone(@NonNull final JsonObjectView json) {
+        return parseIntArray(json.optArray("stations"));
+    }
+
+    static void handleSearch(@NonNull final JSONObject json, @NonNull final FMEventCallback.Scan scan) {
+        handleSearch(wrapObject(json), scan);
+    }
+
+    static void handleSearch(@NonNull final JsonObjectView json, @NonNull final FMEventCallback.Scan scan) {
+        switch (json.optString("type", "")) {
+            case "search_progress": {
+                final int count = json.optInt("count", -1);
+
+                if (count >= 0) {
+                    scan.onSearchProgress(count);
+                }
+
+                break;
+            }
+
+            case "search_done": {
+                final int[] stations = parseSearchDone(json);
+
+                if (stations != null) {
+                    scan.onSearchDone(stations);
+                }
+
+                break;
+            }
+
+            case "search_failed": {
+                scan.onSearchFailed();
+                break;
+            }
+        }
+    }
+
     void handle(@NonNull final JsonObjectView json) {
         final String type = json.optString("type", "");
         switch (type) {
@@ -77,27 +120,6 @@ public final class NativeEventParser {
             case "seek_done": {
                 // Command completion is authoritative for Java enable lifecycle,
                 // and seek frequencies arrive via "state" patches.
-                break;
-            }
-
-            case "search_progress": {
-                final int count = json.optInt("count", -1);
-                if (count >= 0) {
-                    callback.onSearchProgress(count);
-                }
-                break;
-            }
-
-            case "search_done": {
-                final int[] stations = parseIntArray(json.optArray("stations"));
-                if (stations != null) {
-                    callback.onSearchDone(stations);
-                }
-                break;
-            }
-
-            case "search_failed": {
-                callback.onSearchFailed();
                 break;
             }
 

@@ -52,8 +52,8 @@ Key flows:
   promotes the service via `startService(ACTION_START)`, and runs
   `prepareBinary() → INSTALLED → launch() → LAUNCHED → attachAudioService() +
   enable() → ENABLED → onEnabled() + startForeground()`.
-  `ROOT_ACCESS_DENIED` and `FATAL_ERROR` clean up audio/tuner and call
-  `stopSelf()`.
+  `ROOT_ACCESS_DENIED` and `FATAL_ERROR` clean up scan ownership, pending
+  pre-scan restoration, audio, and tuner and call `stopSelf()`.
 - **Playback session teardown (`stopPlaybackSession()`)**: separated from
   `onDestroy()` so calling `disable()` while `MainActivity` stays bound does
   not leave a zombie `fmbin`. Stops recording and audio (clearing
@@ -135,7 +135,8 @@ Key flows:
   lifecycle, frequency, patch, search, antenna, error, and exit notifications
   strictly through typed `FMEventCallback` (no broadcasts, no `stopService`).
   `launch()`: root probe, stop any previous session, `killall fmbin-*`, 5 s
-  ready handshake, `init` with 10 s timeout. `enable()` sends one atomic
+  ready handshake, `init` with 10 s timeout. A cancelled launch cannot publish
+  its helper or deliver a late init failure to a replacement session. `enable()` sends one atomic
   `enable` command formatted by `TunerCommandFormat` for the detected
   `TunerDriver` (frequency clamped to `BandUtils` band limits, with unsupported
   preferences sanitized to safe defaults so persisted values never trigger
@@ -147,8 +148,8 @@ Key flows:
   for `regionName`, `spacingKhz`, `shouldApplyPreference`, and the atomic
   `enable` command.
 - `Request` — command object; default timeout 1000 ms, per-command overrides
-  (init 10 s, enable/disable 5 s, seekhw 4 s, jump 1.5 s, searchhw 60 s,
-  slimbus 2 s).
+  (init 10 s, enable/disable 5 s, setfreq 4 s on HCI and 1 s otherwise, seekhw 4 s, jump 4 s on HCI and 1.5 s otherwise, searchhw 6 s on HCI and 4 s otherwise,
+  slimbus 2 s). On HCI, both `setFrequency` and `jump` wait for the hardware `state` patch rather than reporting success from the dispatch reply, and surface errors on failure/timeout (`setFrequency` also clears the duplicate-tune filter).
 
 ## Communication Layer
 
@@ -157,7 +158,8 @@ handshake `{"type":"ready","pid":N,"backend":"..."}` (updating
 `NativeTunerController`/`FMService` driver kind when sysfs is hidden by SELinux),
 serial command queue (`<id>\t<command>\n`; `\t`, `\r`, `\n` are forbidden inside
 a command), timeout scheduler, and stop escalation (`shutdown` → stdin close →
-TERM → KILL by handshake PID). Native stderr is drained to logcat tag `fmbin`
+TERM → KILL by handshake PID). A failed asynchronous stop only logs the failure.
+Native stderr is drained to logcat tag `fmbin`
 (while Java bridge events log under `rfm/native`, and other app subsystems use
 `rfm/service`, `rfm/audio`, `rfm/record`, `rfm/diag`, `rfm/shell`, `rfm/app`);
 stdout is protocol JSON only. `NativeEventParser` validates `state` patches
@@ -178,11 +180,22 @@ Russian and Polish labels.
 keeps the current value. A station reset or stopping the tuner clears it.
 `RadioUIView` shows TP beside PS when the flag is true. When the station supplies
 a country code, the PI line includes its ISO code and flag (e.g. `DE 🇩🇪 · D210`).
-For Qualcomm V4L2, `jump` also updates the displayed frequency through the
-`state` patch from the tune event. Its numeric reply acknowledges the target.
+For Qualcomm V4L2, RTC6226, and `HCI_QCOM`, `jump` also updates the displayed
+frequency through the `state` patch from the tune event. Its numeric reply
+acknowledges the target.
 
 ## Audio
 
+- `FMService` retains playback foreground status and adds microphone on API 30+
+  only for an eligible open of the shared FM reader. Automatic pre-roll capture
+  requested during a background playback start defers silently when foreground
+  microphone promotion is ineligible (`RecordError.captureDeferred`) and
+  recovers automatically via `RFMApplication.VisibilityListener` →
+  `RoutingAudioService.retryDeferredPreRoll()` on the next `0 → 1` activity
+  visibility transition (without retrying after genuine errors, permission
+  denial, pre-roll off, or shutdown). Explicit recording starts and manual
+  setting changes still surface errors visibly. Match silencing by session on
+  API 29+. A confirmed interruption fails the writer and clears history.
 - `RoutingAudioService` (API ≥ 26): owns audio focus, a brief 200 ms silent
   `MODE_STATIC AudioTrack` pulse (`AudioService.pulsePlaybackActivity()`, fired
   on `ENABLED` on Android 12+ so the system assigns `FMService`'s
@@ -195,7 +208,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   on `FMService`'s `MediaSessionCompat`, and software gain compensation). Does
   not poll recording progress (`RecordService` is the sole progress source).
 - `LightAudioService` (API < 26, legacy): `AudioRecord` (source 1998) →
-  `AudioTrack` bridge loop at 44.1 kHz, retaining `FOR_MEDIA` speaker routing.
+  `AudioTrack` bridge loop at 44.1 kHz with worker-owned devices, retaining `FOR_MEDIA` speaker routing.
 - Both implement `IAudioRecordable` (start/stop record, `updateRds`) and feed
   the configurable pre-roll ring buffer (0/5/10/15/30 s) in `PcmRecorderSession`.
 - `AudioService.requestForFocus` is the only AudioFocus point
@@ -210,7 +223,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   history bound to PCM positions; writer thread with a bounded queue
   (backpressure).
 - `RecordService` (abstract): IDLE/RECORDING/FINISHING/DONE state machine,
-  temp file in `cacheDir/recordings`, publication via `RecordingStorage`
+  independent metadata lock, temp file in `cacheDir/recordings`, publication via `RecordingStorage`
   (MediaStore on API ≥ 29, direct file below), typed `RecordingListener`
   callbacks (`onRecordingStarted`, throttled 750 ms `onRecordingProgress`,
   `onRecordingCompleted(RecordingResult)`, `onRecordingFailed(Throwable)`).
@@ -241,6 +254,18 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   all share `FavoriteController.get(...)` and subscribe to changes directly.
 - `FavoritesRecyclerView` delegates station selection and add-current-station
   requests to `MainActivity` via `OnStationActionListener`.
+- Each scan owns its request callbacks. `NativeProcessSession` validates
+  `search_done` payloads before clearing `scanRequest` so malformed frames
+  cannot consume the terminal slot, arms a bounded 2 s per-scan recovery timer
+  if no valid follow-up (`search_done`/`search_failed`/`search_progress`)
+  arrives, and cancels that timer on cancel/restart/progress/disconnect.
+  `FMService` rechecks scan ownership on the main looper before notifying the
+  original listeners and is the single owner of pre-scan station restoration
+  (for cancelled, failed, and empty scans, superseded by any newer
+  tune/seek/jump/scan/spectrum/stop/error), while `NativeTunerController`
+  invalidates the HCI duplicate-tune filter on `hwSearch`/`jump`/`hwSeek`/
+  `startSpectrum`/`enable`/`disable`/`kill` so fast restores always reach
+  `fmbin`, and `StationScanCoordinator` tunes only non-empty scan results.
 - A full hardware search result (`EventListener.onSearchDone`) replaces the
   current list via `FavoriteController.replaceCurrentListStations(...)`.
 
@@ -251,9 +276,8 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `onboarding_completed` nor `detected_backend` is set). After
   onboarding, verifies `su` present and `TunerDriverDetector.getTunerDriver(this)`
   != `NONE`, else `StartupBlockedActivity`. Binds `RadioClient` in `onStart()` and unbinds in
-  `onStop()`. On `SET_INITIAL`, applies `PowerMode.NORMAL` if `ENABLED` and
-  runs `app_auto_startup` once only when `IDLE`. In `onStop()`, applies
-  `PowerMode.LOW` if `isLowPowerMode()` and `ENABLED`, and cancels/dismisses
+  `onStop()`. Reception stays in NORMAL across UI transitions. On `SET_INITIAL`
+  run `app_auto_startup` once only when `IDLE`. In `onStop()`, cancel/dismiss
   active `HW_SEARCH` when finishing or recreating (also dismissing in
   `onDestroy()` to avoid `WindowLeaked`).
 - `SettingsActivity` binds `RadioClient` in `onStart()`/`onStop()` to receive
@@ -261,7 +285,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
 - Settings (`PreferencesFragment` + `res/xml/preferences.xml` + `res/values/arrays.xml`):
   `tuner_region` (1=EU, 2=JP, 3=JP wide, 4=US), `tuner_spacing` (1=50, 2=100,
   3=200 kHz), `tuner_stereo`, `tuner_soft_mute`, `tuner_notch_filter`,
-  `tuner_antenna`, `tuner_signal_threshold`, `tuner_power_mode`, `rds_auto_af`,
+  `tuner_antenna`, `tuner_signal_threshold`, `rds_auto_af`,
   `recording_directory`/`recording_filename` (templates `$f $y $m $d $h $i $s
   $r`), `recording_mode`, `recording_save_past`,
   `recording_show_notify`, `app_auto_startup`, `app_favorites_columns`, `app_theme`,
@@ -271,7 +295,7 @@ For Qualcomm V4L2, `jump` also updates the displayed frequency through the
   `supportsNotchFilter`, `supportsAntenna`, `supportsAutoAf`,
   `supportsJapanWide`, `supportsStereoDetection`, `supportsClockTime`, `getJapanStandardUpperKhz`);
   `V4L2_RTC6226` disables no-op `notch_filter`, `antenna`, and `auto_af` controls
-  while keeping `soft_mute`, `power_mode`, `jp_wide`, stereo detection, and AF
+  while keeping `soft_mute`, `jp_wide`, stereo detection, and AF
   display; unresolved `NONE` does not disable UI controls.
 - Preference store: standard AndroidX `DefaultSharedPreferences` wrapped by
   typed getters/setters on `Storage.get(context)`; changes reach `FMService`

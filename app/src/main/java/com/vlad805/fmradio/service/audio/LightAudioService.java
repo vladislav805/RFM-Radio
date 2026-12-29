@@ -15,17 +15,13 @@ import com.vlad805.fmradio.helper.Audio;
 import com.vlad805.fmradio.service.fm.RecordError;
 import com.vlad805.fmradio.service.recording.IFMRecorder;
 import com.vlad805.fmradio.service.recording.PcmFormat;
+import com.vlad805.fmradio.service.recording.PcmRecorderSession;
 
 /**
  * vlad805 (c) 2019
  */
 public class LightAudioService extends AudioService {
-	private Thread mThread;
-
-	private AudioTrack mAudioTrack;
-	private AudioRecord mAudioRecorder;
-
-	private volatile boolean mIsActive = false;
+	private volatile Worker mWorker;
 	private final boolean mUseForceUse;
 	private final Runnable mRefreshAudioRoute;
 	private final QualcommRoutedAudio.ForceUseSink mForceUseSink;
@@ -83,7 +79,7 @@ public class LightAudioService extends AudioService {
 
 	@Override
 	protected boolean isAudioActive() {
-		return mIsActive;
+		return mWorker != null;
 	}
 
 	@Override
@@ -106,159 +102,259 @@ public class LightAudioService extends AudioService {
 	}
 
 	private void applyTrackRoute(@NonNull final AudioOutput output) {
-		final AudioTrack track = mAudioTrack;
+		final Worker worker = mWorker;
 
-		if (track == null || mAudioManager == null) {
-			return;
+		if (worker != null) {
+			worker.route(output);
 		}
-
-		final AudioDeviceInfo preferred = AudioOutputDevices.findOutputDevice(mAudioManager, output);
-		track.setPreferredDevice(preferred);
 	}
 
 	@Override
-	public void startAudio() {
-		if (mIsActive) {
+	public synchronized void startAudio() {
+		if (mWorker != null) {
 			return;
 		}
-
 		final AudioOutput initialOutput = resolvePlaybackStartOutput();
-		mIsActive = true;
-		registerAudioDeviceCallback();
+		final Worker worker = createWorker();
+		mWorker = worker;
 
-		if (mUseForceUse) {
-			mForceUseSink.setForceSpeaker(initialOutput == AudioOutput.SPEAKER);
+		try {
+			registerAudioDeviceCallback();
+
+			if (mUseForceUse) {
+				mForceUseSink.setForceSpeaker(initialOutput == AudioOutput.SPEAKER);
+			}
+
+			notifyOutputChanged(initialOutput);
+			worker.start();
+		} catch (RuntimeException error) {
+			stopAudio();
+			throw error;
 		}
-
-		notifyOutputChanged(initialOutput);
-		mThread = new Thread(mReadWrite);
-		mThread.start();
 	}
 
 	@Override
-	public void stopAudio() {
-		if (!mIsActive) {
+	public synchronized void stopAudio() {
+		final Worker worker = mWorker;
+
+		if (worker == null) {
 			return;
 		}
 
-		mIsActive = false;
+		mWorker = null;
+		worker.interrupt();
+		// Native stop unblocks read/write. Only the worker releases its objects.
+		final PcmRecorderSession session = mPcmSession;
+		mPcmSession = createPcmSession(mPreRollSeconds);
+		applyPendingPreRollSeconds();
+		new Thread(() -> {
+			worker.unblock();
+			session.stopAsync();
+			session.clearHistory();
+		}, "FmLoopbackStop").start();
 		unregisterAudioDeviceCallback();
 		mRouteController.onPlaybackStop();
 
 		if (mUseForceUse) {
 			mForceUseSink.setForceSpeaker(false);
 		}
-
-		if (mThread != null) {
-			mThread.interrupt();
-		}
-
-		closeAll();
 	}
 
-	private void closeAll() {
-		mIsActive = false;
-		stopRecord();
-		mPcmSession.clearHistory();
-
-		if (mAudioTrack != null) {
-			mAudioTrack.release();
-			mAudioTrack = null;
-		}
-
-		if (mAudioRecorder != null) {
-			if (mAudioRecorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
-				mAudioRecorder.stop();
-			}
-			mAudioRecorder.release();
-			mAudioRecorder = null;
-		}
+	Worker createWorker() {
+		return new Worker();
 	}
 
-	private final Runnable mReadWrite = () -> {
-		final PcmFormat pcmFormat = getPcmFormat();
-		final int bufferSize = AudioTrack.getMinBufferSize(
-				pcmFormat.sampleRateHz(),
-				AudioFormat.CHANNEL_IN_STEREO,
-				AudioFormat.ENCODING_PCM_16BIT
-		);
+	class Worker extends Thread {
+		private AudioTrack track;
+		private AudioRecord input;
+		private volatile boolean published;
 
-		if (bufferSize <= 0) {
-			Log.e(TAG, "Invalid AudioTrack bufferSize=" + bufferSize);
-			closeAll();
-			return;
+		Worker() {
+			super("FmLoopback");
 		}
 
-		mAudioTrack = new AudioTrack(
-				AudioManager.STREAM_MUSIC,
-				pcmFormat.sampleRateHz(),
-				AudioFormat.CHANNEL_OUT_STEREO,
-				AudioFormat.ENCODING_PCM_16BIT,
-				bufferSize,
-				AudioTrack.MODE_STREAM
-		);
+		int initialize() {
+			final PcmFormat format = getPcmFormat();
+			final int size = AudioTrack.getMinBufferSize(
+					format.sampleRateHz(),
+					AudioFormat.CHANNEL_OUT_STEREO,
+					AudioFormat.ENCODING_PCM_16BIT
+			);
 
-		if (mAudioTrack.getState() != AudioTrack.STATE_INITIALIZED) {
-			Log.e(TAG, "AudioTrack init failed, state=" + mAudioTrack.getState());
-			closeAll();
-			return;
-		}
-
-		applyTrackRoute(getOutput());
-
-		mAudioRecorder = getAudioRecorder();
-		if (mAudioRecorder == null) {
-			Log.e(TAG, "AudioRecord init failed: recorder is null");
-			closeAll();
-			return;
-		}
-
-		if (mAudioRecorder.getState() != AudioRecord.STATE_INITIALIZED) {
-			Log.e(TAG, "AudioRecord init failed, state=" + mAudioRecorder.getState());
-			closeAll();
-			return;
-		}
-
-		if (!pcmFormat.matches(mAudioRecorder.getSampleRate(), mAudioRecorder.getChannelCount())) {
-			Log.e(TAG, "AudioRecord format mismatch: rate=" + mAudioRecorder.getSampleRate()
-					+ " channels=" + mAudioRecorder.getChannelCount());
-			closeAll();
-			return;
-		}
-
-		try {
-			mAudioRecorder.startRecording();
-		} catch (Throwable t) {
-			Log.e(TAG, "AudioRecord.startRecording failed", t);
-			closeAll();
-			return;
-		}
-		mAudioTrack.play();
-
-		int bytes;
-		final short[] buffer = new short[bufferSize];
-
-		while (mIsActive) {
-			bytes = mAudioRecorder.read(buffer, 0, bufferSize);
-			if (bytes <= 0) {
-				Log.w(TAG, "AudioRecord.read returned " + bytes);
-				continue;
+			if (size <= 0) {
+				throw new IllegalStateException("Invalid playback buffer");
 			}
 
-			if (mIsActive) {
-				mPcmSession.append(buffer, bytes);
-				mAudioTrack.write(buffer, 0, bytes);
+			track = new AudioTrack(
+					AudioManager.STREAM_MUSIC,
+					format.sampleRateHz(),
+					AudioFormat.CHANNEL_OUT_STEREO,
+					AudioFormat.ENCODING_PCM_16BIT,
+					size,
+					AudioTrack.MODE_STREAM
+			);
+
+			if (track.getState() != AudioTrack.STATE_INITIALIZED || mWorker != this) {
+				throw new IllegalStateException("Playback initialization failed or cancelled");
+			}
+
+			input = getAudioRecorder();
+
+			if (input == null || !format.matches(input.getSampleRate(), input.getChannelCount())) {
+				throw new IllegalStateException("Invalid FM input");
+			}
+
+			return size;
+		}
+
+		synchronized void route(AudioOutput output) {
+			if (published && mAudioManager != null) {
+				final AudioDeviceInfo device = AudioOutputDevices.findOutputDevice(mAudioManager, output);
+				track.setPreferredDevice(device);
 			}
 		}
-	};
+
+		void begin() {
+			route(getOutput());
+
+			if (mWorker != this) {
+				return;
+			}
+
+			input.startRecording();
+
+			if (input.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+				throw new IllegalStateException("FM input did not start");
+			}
+
+			if (mWorker == this) {
+				track.play();
+			}
+		}
+
+		synchronized void unblock() {
+			if (!published) {
+				return;
+			}
+
+			published = false;
+
+			try {
+				if (input != null) {
+					input.stop();
+				}
+			} catch (RuntimeException error) {
+				Log.w(TAG, "Cannot stop FM input", error);
+			}
+
+			try {
+				if (track != null) {
+					track.pause();
+				}
+			} catch (RuntimeException error) {
+				Log.w(TAG, "Cannot pause playback", error);
+			}
+		}
+
+		void releaseDevices() {
+			try {
+				if (input != null) {
+					input.release();
+				}
+			} finally {
+				if (track != null) {
+					track.release();
+				}
+			}
+		}
+
+		int read(short[] data) {
+			return input.read(data, 0, data.length);
+		}
+
+		int write(short[] data, int offset, int length) {
+			return track.write(data, offset, length);
+		}
+
+		@Override
+		public void run() {
+			try {
+				final short[] data = new short[initialize()];
+
+				synchronized (LightAudioService.this) {
+					if (mWorker != this) {
+						return;
+					}
+
+					published = true;
+				}
+
+				synchronized (this) {
+					if (!published || mWorker != this) {
+						return;
+					}
+
+					begin();
+				}
+
+				int emptyReads = 0;
+
+				while (mWorker == this) {
+					final int count = read(data);
+
+					if (count == 0 && ++emptyReads < 3) {
+						continue;
+					}
+
+					if (count <= 0 || count > data.length || count % 2 != 0) {
+						throw new IllegalStateException("FM read failed: " + count);
+					}
+
+					emptyReads = 0;
+					final PcmRecorderSession session = mPcmSession;
+
+					if (mWorker != this) {
+						return;
+					}
+
+					session.append(data, count);
+
+					for (int offset = 0; offset < count && mWorker == this;) {
+						final int n = write(data, offset, count - offset);
+
+						if (n <= 0 || n > count - offset || n % 2 != 0) {
+							throw new IllegalStateException("Playback write failed: " + n);
+						}
+
+						offset += n;
+					}
+				}
+			} catch (RuntimeException error) {
+				synchronized (LightAudioService.this) {
+					if (mWorker == this) {
+						Log.e(TAG, "FM loopback failed", error);
+						mPcmSession.failAsync(error);
+						stopAudio();
+					}
+				}
+			} finally {
+				unblock();
+				releaseDevices();
+			}
+		}
+	}
 
 	@Override
-	public void startRecord(final IFMRecorder recorder) throws RecordError {
+	public synchronized void startRecord(final IFMRecorder recorder) throws RecordError {
+		if (mWorker == null) {
+			throw new RecordError("FM input is not active");
+		}
+
 		mPcmSession.start(recorder);
 	}
 
 	@Override
-	public void stopRecord() {
+	public synchronized void stopRecord() {
 		mPcmSession.stopAsync();
 		applyPendingPreRollSeconds();
 	}

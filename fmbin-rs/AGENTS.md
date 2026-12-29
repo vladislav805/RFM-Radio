@@ -39,7 +39,7 @@ Release profile uses `opt-level = "z"`, `lto = true`, `codegen-units = 1`,
 | `src/sys/android.rs` | `__system_property_get`/`set`, `access(X_OK)`, `system()`, cached `dlopen` for `android::AudioSystem::setForceUse` |
 | `src/backend/mod.rs` | `Backend` trait (`Send + Sync`, `&self`), `BackendKind`, `BackendResult` |
 | `src/backend/factory.rs` | Runtime backend detection (`detect_backend_kind`, `classify_backend_kind`) and instantiation |
-| `src/backend/qcom_controls.rs` | Shared Qualcomm Tavarua/Iris private V4L2 CIDs (`0x0800_0000+`) and RDS text logger |
+| `src/backend/qcom_controls.rs` | Shared Qualcomm Tavarua/Iris private V4L2 CIDs (`0x0800_0000+`), `SameFreqPiGuard` (2-hit same-frequency PI confirmation), and RDS text logger |
 | `src/backend/v4l2_base.rs` | `V4l2Handle` (atomic `fd_radio`, `set_ctrl`/`get_ctrl`) and 62.5 Hz ↔ kHz helpers |
 | `src/backend/v4l2_qcom/` | Qualcomm V4L2 (`QcomVariant::Iris`) and Richwave RTC6226 (`QcomVariant::Rtc6226`): `mod.rs`, `protocol.rs`, `state.rs` (`QcomCore`, `V4l2ScanState`), `tuner.rs`, `rds.rs`, `events.rs`, `bootstrap.rs`, `spectrum.rs`, `tests.rs` |
 | `src/backend/v4l2_exynos/` | Samsung Exynos S610 (`s610-radio`): `mod.rs`, `protocol.rs`, `state.rs` (`ExynosCore`, `VolumeState`), `tuner.rs`, `rds.rs` (`S610RdsDecoder` + RDS thread), `search.rs`, `spectrum.rs`, `tests.rs` |
@@ -58,16 +58,14 @@ All `unsafe` code is confined to five files:
 
 All parsers, state machines, and backend logic outside those files are 100% safe Rust.
 
-## Code Style Conventions
+## Source Organization
+
+Follow the [project code style](../CODE_STYLE.md), including the Rust conventions.
 
 - Keep tests in separate files (`tests.rs` inside backend modules or `tests/*.rs`), never inline at the bottom of production source files.
 - Keep mirrored kernel/NDK ABI definitions clearly separated in `src/sys/v4l2_abi.rs` with comments stating the source header and layout assertions.
 - Keep full vendor control tables and enum variants (e.g., `qcom_controls.rs`, `v4l2_exynos/protocol.rs`, `v4l2_qcom/protocol.rs`, `hci_qcom/protocol.rs`) even when some opcodes are not currently sent — they serve as the driver reference.
-- Prefer module-qualified imports (`parser::...`, `qcom_controls::...`, `protocol::...`, `v4l2::...`) over long multi-line `use { ... }` lists.
 - All three backends share a uniform module layout (`mod.rs` public `Backend` facade, `protocol.rs` driver constants/structs, `state.rs` `*Core` + state machines, `tuner.rs` low-level hardware I/O, `rds.rs` RDS setup/decoding, `spectrum.rs` 50 kHz sweep worker, `events.rs` where an async event loop exists, plus one chip-specific module: `bootstrap.rs` / `search.rs` / `ffi.rs`) and consistent internal `*Core` method naming (`open_device`, `apply_*`, `read_*`, `publish_*`, `is_busy`, `start_*_thread` / `stop_*_thread`).
-- Format all Rust code with `cargo fmt` (`cargo fmt --check` is enforced in CI).
-- Avoid deeply nested multi-line `if` conditions; extract intermediate `let` bindings for readability.
-- Write doc comments (`///` for items, `//!` for modules) explaining hardware invariants, byte layouts, and driver quirks.
 
 ## Backends & Detection
 
@@ -130,7 +128,7 @@ Events:
 ## Vendor & Driver Invariants (do not reorder without device evidence)
 
 - **Qualcomm V4L2 (`v4l2_qcom`, Iris & RTC6226)**:
-  - Enable order: prepare (`emphasis` → `spacing` → `antenna`) → RDS setup (`RDS_ON` before band!) → `apply_band()` → `stereo` → `auto_af` → `soft_mute` → `set_frequency` → unmute (`NoMute`) last. The driver rejects `RDS_ON` if band is configured first.
+  - Enable order: prepare (`emphasis` → `spacing` → `antenna`) → RDS setup (`RDS_ON` before band!) → `apply_band()` → `stereo` → `auto_af` → RTC6226 soft mute → `set_frequency` → unmute (`NoMute`) → reconcile Iris soft mute. Both Iris S_TUNER paths include the range and requested audmode. MONO/STEREO events only update reception status. The driver rejects `RDS_ON` if band is configured first. On Iris `set_region`, read the settled frequency before `apply_band()`, and when the lower band edge changes on a legal frequency refresh cached `station_freq` via `G_TUNER` and re-anchor with `apply_frequency_khz()` (without `tune_pending` so `TUNE_SUCC` stays a refresh preserving RDS) only if firmware shifted the channel-offset frequency.
   - Bootstrap supports `Direct` (both `init.svc.fm_dl` and `fm_qsoc_patches` absent) and `FirmwareThenDirect` (pre-clears `hw.fm.init=0`, starts `fm_dl`, loads `/system/lib/modules/radio-iris-transport.ko` if present, falls back to direct mode if `hw.fm.init` times out or `fm_qsoc_patches` fails). Keep legacy SMD/Rome/module paths for `minSdk = 21` devices.
   - RTC6226 full scan can end with `TUNE_SUCC` at the region's lower edge followed by `SEEK_COMPLETE` without `SCAN_NEXT`. Collect only that pending edge on normal completion. Iris still requires `SCAN_NEXT`.
   - `V4l2ScanState` (`SeekStarting` + `tune_pending` + `seek_tune_seen`) closes two real cross-thread races between `VIDIOC_S_HW_FREQ_SEEK` on the command thread and `event_thread_loop()` consuming `EVT_SEEK_COMPLETE` + `EVT_TUNE_SUCC`. Do not simplify away `SeekStarting`.
@@ -144,6 +142,7 @@ Events:
   - `HCI_OP_SET_STEREO_MODE` encodes `0 = stereo`, `1 = mono`. `HCI_OP_SET_ANTENNA` and non-zero `HCI_OP_SET_NOTCH_FILTER` errors during `enable()` are non-fatal (some Qualcomm controllers fix antenna in hardware).
   - Processed RDS (`HCI_OP_SET_RDS_GRP_PROC = 0xEF | (auto_af ? 0x10 : 0)`) delivers PS (with TP, TA, and M/S!), incremental RT, AF, ECC, and RT+.
   - Raw RDS (`HCI_OP_SET_RDS_GRP_MASK = (1<<3)|(1<<5)|(1<<8)|(1<<20)`) delivers 12-byte groups (`8 B data + 4 B blockStatus`) over `HCI_EV_RDS_RX_DATA`; all four `blockStatus` bytes must satisfy `(status & 0xF8) == 0x78` before decoding 4A (Clock-Time) and 10A (PTYN).
+  - Drain cancellation separately from its ACK before another search (`CancelKind::Scan` drains `SEARCH_COMPLETE` + the `02`/`04` restore pair; `CancelKind::Seek` completes on `SEARCH_COMPLETE` + `00`/`02` because strong restored stations omit `04` and race-completed seeks emit `00`; `CancelKind::LateSeekTune` drains at most one stray tune within 500 ms and publishes it coherently when idle). An explicit `set_frequency()` while seek/scan is active cancels via `HCI_OP_CANCEL_SEARCH` and drains the cancellation tail silently before transmitting `HCI_OP_TUNE_STATION`; stray late `sub_event == 2` cancel-restore tunes cannot overwrite a confirmed manual station, and `TUNE_STATION` error/timeout rollback reconciles UI if `published_frequency_khz != confirmed_frequency_khz`. Idle completion updates `confirmed`/`current`/`published` and publishes coherently so native state and UI cannot diverge; explicit `set_frequency` supersedes the drain without flashing `108000` or stale seek frequencies. On controllers reporting search command status (`search_status_seen`), gate replacement events with per-operation `awaiting_search_status` (cleared on cancel, transmit failure, error `CMD_STATUS`, timeout, and `disable`/`enable`). Untagged events after acceptance remain ambiguous.
   - Ordinary `seek()` requires both `HCI_EV_SEARCH_COMPLETE` and `HCI_EV_TUNE_STATUS` (in either order) before emitting `seek_done`. Full `search()` waits for an exact `EV_TUNE_STATUS(upper_band_khz)` confirmation (failing closed on timeout or rejection so late tune events are never recorded as stations), starts `HCI_SEARCH_MODE_SCAN` (which wraps immediately to `lower_band_khz` so the lower band edge is checked first), cancels on frequency wrap or 64 stations, and emits `search_done` on `HCI_EV_SEARCH_COMPLETE`.
   - Shutdown waits up to 2 s for `HCI_OP_DISABLE_RECV` completion, calls `fm_hci_close` and waits up to 500 ms for `fm_hci_close_done`, and `main()` then calls `signal::exit_immediately()` (`_exit`) to bypass `libfm-hci.so`'s global `fm_hci_t` destructor crash (`SIGABRT` on joinable RX `std::thread`).
 - **Samsung Exynos S610 (`v4l2_exynos`, `s610-radio`)**:
@@ -153,6 +152,14 @@ Events:
   - `S610_CID_RDS_ON = 1` (raw 3-byte blocks; do NOT use `5` which enables the in-kernel parser); `drain_rds_fifo()` polls before reading because `s610_radio_fops_read` blocks when `is_rds_new == 0`; `rds_generation` discards stale FIFO batches after retune; `rds_decoder` lock is held across `send_radio_state_patch()` in both `rds_worker` and `reset_rds_state()` so stale metadata can never be published after a station reset; `S610RdsDecoder` drops blocks with `errors != 0` and requires 2 consecutive hits for PI/PTY/PS/country.
   - `V4L2_CID_AUDIO_VOLUME` (`0..15`) attenuates upstream of PCM capture; `VolumeState { desired, applied }` avoids blocking `set_volume` during active seek/scan and syncs on completion.
   - `use_soft_mute` is hardcoded `TRUE` in `fm_low.c` (`set_soft_mute` is a no-op); `G_TUNER` echoes configured `audmode` only (no live stereo pilot detection); `S610_CID_RSSI_CURR` returns an unsigned byte that must be sign-extended; `S610_CID_SNR_CURR` is clamped to `[-128, 127]`.
+
+HCI and Iris keep RDS on idle same-frequency refreshes. Explicit tunes,
+confirmed PI changes (two consecutive differing nonzero PS/RT packets via
+`SameFreqPiGuard`; a single differing packet is quarantined without mutating
+state, and auxiliary RT+/ECC/AF/raw packets drop mismatched nonzero PIs without
+advancing the guard; RTC6226 is unchanged) and persistent lock loss invalidate
+station fields. Qualcomm RT+ offsets are raw-byte ranges without a reliable text
+version.
 
 ## Signal Metrics Polling
 

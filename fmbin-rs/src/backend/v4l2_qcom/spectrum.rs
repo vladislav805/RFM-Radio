@@ -144,7 +144,7 @@ impl QcomCore {
             }
 
             if muted {
-                let _ = self.apply_mute(false);
+                let _ = self.unmute(None);
             }
         }
 

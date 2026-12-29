@@ -92,14 +92,6 @@
                 app:title="@string/pref_tuner_signal_threshold"
                 app:useSimpleSummaryProvider="true" />
 
-            <SwitchPreferenceCompat
-                app:defaultValue="false"
-                app:icon="@drawable/ic_power"
-                app:key="tuner_power_mode"
-                app:summaryOff="@string/pref_tuner_power_mode_normal"
-                app:summaryOn="@string/pref_tuner_power_mode_low"
-                app:title="@string/pref_tuner_power_mode" />
-
         </PreferenceCategory>
 
     </PreferenceScreen>

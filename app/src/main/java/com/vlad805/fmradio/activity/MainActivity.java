@@ -25,7 +25,6 @@ import com.vlad805.fmradio.controller.StateListener;
 import com.vlad805.fmradio.controller.StationScanCoordinator;
 import com.vlad805.fmradio.controller.TunerStatus;
 import com.vlad805.fmradio.enums.Direction;
-import com.vlad805.fmradio.enums.PowerMode;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.RadioPermissionHelper;
 import com.vlad805.fmradio.helper.Toast;
@@ -278,10 +277,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
 
         if (mRadioClient != null) {
-            if (mStorage.isLowPowerMode() && mRadioClient.getState().getStatus() == TunerStatus.ENABLED) {
-                mRadioClient.setPowerMode(PowerMode.LOW);
-            }
-
             mRadioClient.disconnect();
         }
 
@@ -541,10 +536,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             handleChangingState(state.getStatus());
 
             if (isInitial) {
-                if (state.getStatus() == TunerStatus.ENABLED) {
-                    mRadioClient.setPowerMode(PowerMode.NORMAL);
-                }
-
                 if (!mAutoStartupChecked) {
                     mAutoStartupChecked = true;
 

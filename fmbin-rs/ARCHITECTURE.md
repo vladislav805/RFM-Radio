@@ -330,7 +330,17 @@ Java-side response handling details:
 - `NativeTunerController.enable()` sends the complete seven-parameter `enable`
   command atomically.
 - `HCI_QCOM` `setFrequency` suppresses a repeated tune within 1500 ms
-  (`DUPLICATE_TUNE_WINDOW_MS`).
+  (`DUPLICATE_TUNE_WINDOW_MS`, cleared on non-`ok` reply or error); both
+  `setFrequency` and `jump` use a 4000 ms timeout and wait for the hardware
+  `state` patch rather than faking frequency from the dispatch reply.
+  `set_frequency` (and `jump`, which delegates to it) on `hci_qcom` cancels any
+  active seek or scan via `HCI_OP_CANCEL_SEARCH` + `drain_cancel()` before
+  transmitting `HCI_OP_TUNE_STATION` and reconciles UI state on rejected or
+  timed-out tunes.
+- On Qualcomm Iris (`v4l2_qcom`), `set_region` preserves a legal settled
+  frequency across lower-band changes by refreshing cached station parameters
+  via `VIDIOC_G_TUNER` after `recv_conf` writes and re-anchoring the tuner if
+  the driver shifted its internal frequency offset.
 - The recorder sample rate comes from `AudioService.getPcmFormat()`: 48000 Hz on
   `RoutingAudioService` (API ≥ 26) and 44100 Hz on `LightAudioService` (API < 26).
 
@@ -566,54 +576,47 @@ calling `disabled_cb`. Waiting for that callback does not fix the RX destructor.
 
 ### Tune, Jump, and Seek
 
-Tune writes the IRIS frequency control. The tune callback updates frequency,
-clears station-specific RDS state, and emits a state patch.
+HCI sends TUNE_STATION and keeps the latest request separate from confirmed
+frequency. Jump uses configured spacing and wraps at region limits. Ordinary
+seek pairs SEARCH_COMPLETE and TUNE_STATUS in either order. Explicit tunes
+and real frequency changes reset station-specific fields. Idle refreshes at
+the same confirmed frequency keep RDS and update reception metrics.
 
-HAL `jump` uses configured spacing and wraps at region limits. Direction is
-normalized by sign.
-
-Seek configures search mode and dwell, then writes the IRIS seek control. The
-immediate `seekhw` response only acknowledges command acceptance. Java does not
-parse it as a frequency. `HeliumScanState::seeking` tracks an accepted ordinary
-seek so `seek_complete_cb` updates frequency, clears RDS, emits the
-authoritative state patch, and sends a single `seek_done` only for a live
-`seekhw` request (rejecting overlapping `seekhw` / `searchhw` while active).
-Both callbacks use `make_station_metadata_reset_patch()` for PS, RT, PI,
-country, PTY, TP, AF and all RT+ fields. A standalone seek completion thus
-clears the previous track in the frequency update before emitting `seek_done`.
+On HCI and Iris, same-frequency PI changes are guarded by `SameFreqPiGuard`:
+an initial nonzero PI is accepted immediately, `pi == 0` is accepted without
+resetting or confirming a candidate, a single differing nonzero PS/RT packet is
+quarantined before mutating metadata or sync-loss state, and a second
+consecutive matching differing nonzero PS/RT packet confirms the station change
+and emits one `station_metadata_reset()` (clearing AF and RT+). Auxiliary
+packets (RT+, ECC, AF, raw RDS) drop mismatched nonzero PIs against the trusted
+PI without advancing the guard; RTC6226 keeps its existing PI behavior. An
+explicit lock loss has a 10 s grace period checked by normal polling. Lock
+recovery or fresh accepted PS/RT cancels expiry. HCI also checks the polled
+sync flag. Vendor RT+ offsets can outlive the text that supplied them. An
+invalid replacement item range clears that field while awaiting more text. A
+valid range alone cannot establish which message was intended.
 
 ### Full Search
 
-HAL full search currently uses a sequential scan state machine rather than the
-defined strong-list search mode:
+HCI tunes to the upper band edge and waits for confirmation before scanning
+upward. It collects up to 64 unique frequencies and cancels on wrap or capacity.
+A terminal event publishes the sorted result, including an empty list.
+Metric polling fails stalled scans after 60 s without progress and checks
+missing replacement Command Status against the scan setup timeout.
 
-```text
-tune to upper band edge (region high limit)
-set scan search mode and dwell
-seek upward (wraps immediately to lower band edge)
-collect unique frequencies from scan_next_cb
-finish when seek_complete_cb reports the vendor's terminal SEARCH_COMPLETE
-retain wrap detection as a fallback for vendor variants
-sort frequencies
-send search_done
-```
-
-Both sequential backends use the shared `ScanResultCollector` for validation,
-deduplication, the 64-station bound, and sorted result snapshots. HAL retains
-its own callback lifecycle and wrap fallback. At most 64 frequencies are
-retained. The scan has no timeout. If callback
-ordering provides neither terminal completion nor a detectable wrap, search may
-remain active indefinitely. Terminal completion sends an empty station list when
-the scan found no stations. Device testing confirmed that the HAL may emit the
-terminal seek-complete callback twice and then tune back to the lower band; only
-the first callback completes the active scan and sends `search_done`, and the
-duplicate callback is ignored because neither `scan.active` nor `scan.seeking`
-remains set.
-
-A Qualcomm search-list callback is also registered and can independently parse
-and emit station results. If a vendor emits both scan-next and search-list
-callbacks, two different completion messages are possible. Deduplication is
-local to repeated search-list payloads and does not unify both mechanisms.
+CANCEL_SEARCH acknowledgment is separate from completion. Before a new
+search, drain the cancellation tail (`CancelKind::Scan` waits for
+`SEARCH_COMPLETE` plus the matching `02`/`04` restore pair; `CancelKind::Seek`
+completes on `SEARCH_COMPLETE` plus `02` because strong restored stations on
+Helium do not emit `04`; `CancelKind::LateSeekTune` absorbs one late tune
+within 500 ms when seek already saw `SEARCH_COMPLETE`), bounded by the setup
+timeout. Completing a drain while idle updates `confirmed`/`current` and
+publishes coherently to prevent native/UI split-brain. An explicit tune
+supersedes the drain without flashing the scan-edge frequency. After observing
+successful SEARCH_STATIONS status (`search_status_seen`), gate replacement
+events with per-operation `awaiting_search_status` (cleared on cancel, transmit
+failure, error `CMD_STATUS`, timeout, and `disable`/`enable`). Events after
+acceptance have no operation identifier and can still be ambiguous.
 
 ### RMSSI and SINR
 
@@ -744,8 +747,7 @@ Bootstrap mode selection is pure (`select_v4l2_bootstrap_mode()`):
   is an intra-backend transport fallback and does not cross into `HciQcomBackend`.
 
 On the legacy firmware path (`direct_v4l2_transport_ == false`), after
-`STATE=RX`, `command_setup_receiver()` issues two non-fatal vendor steps
-(`V4L2_CID_TUNE_POWER_LEVEL = 7` and a `VIDIOC_G_TUNER` probe), configures mute,
+`STATE=RX`, `setup_receiver()` issues a non-fatal `VIDIOC_G_TUNER` probe, configures mute,
 emphasis, spacing, and antenna, starts the event thread, and performs a bounded
 (1 s) non-fatal wait for `TAVARUA_EVT_RADIO_READY` before returning.
 
@@ -774,8 +776,15 @@ set region band
 set stereo/mono
 set AF behavior
 tune initial frequency
-unmute last
+unmute
+reconcile Iris soft mute
 ```
+
+Iris writes both band limits and requested audmode on each S_TUNER. Stereo
+events report reception only. If the region control fails after S_TUNER, try
+to restore the previous range. After hard unmute, compare cached Soft Mute
+with intent. If readback is unavailable, apply the startup request or recover
+OFF after scan/spectrum. RTC6226 keeps its pre-tune write.
 
 RDS setup must occur before band setup. Existing code records that the driver
 rejects `RDS_ON` if band is configured first. Preserve this ordering unless

@@ -7,6 +7,10 @@ use crate::log_msg;
 use crate::radio::rmssi::format_hex_dump;
 use crate::rds::parser::{RDS_TEXT_HEADER_SIZE, RdsTextPayload};
 
+/// Grace period for an explicit loss of RDS lock without fresh PS or RT.
+/// Checked during normal polling. A single tune status never starts this clock.
+pub(super) const RDS_LOSS_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Base offset for Qualcomm V4L2 private FM controls (`V4L2_CID_PRIVATE_BASE`).
 pub const V4L2_PRIVATE_BASE: u32 = 0x0800_0000;
 
@@ -98,4 +102,80 @@ pub fn log_qcom_rds_text(log: Logger, kind: &str, payload: &[u8], text: &RdsText
         text.text,
         text.text.len()
     );
+}
+
+/// Decision made when observing a PS or RT packet's Program Identification (PI) on the same frequency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PiDecision {
+    /// Normal accepted packet (`pi == 0`, initial nonzero PI, or matches trusted PI).
+    Accept,
+
+    /// Single differing nonzero PI packet; quarantine the entire packet without mutating state.
+    Quarantine,
+
+    /// Second consecutive matching differing nonzero PI packet; confirm station change and reset once.
+    ConfirmedChange,
+}
+
+/// Guards same-frequency station identity against a single corrupted or adjacent-channel PI packet.
+///
+/// Only PS and RT packets advance this guard. Auxiliary RDS packets (RT+, ECC, AF, raw groups)
+/// should check [`Self::matches_trusted`] and drop mismatched nonzero PIs without advancing the guard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SameFreqPiGuard {
+    trusted: Option<u16>,
+    pending_candidate: Option<u16>,
+}
+
+impl SameFreqPiGuard {
+    pub(crate) const fn new() -> Self {
+        Self {
+            trusted: None,
+            pending_candidate: None,
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.trusted = None;
+        self.pending_candidate = None;
+    }
+
+    pub(crate) fn set_trusted(&mut self, pi: u16) {
+        self.trusted = (pi != 0).then_some(pi);
+        self.pending_candidate = None;
+    }
+
+    pub(crate) fn trusted(&self) -> Option<u16> {
+        self.trusted
+    }
+
+    pub(crate) fn matches_trusted(&self, pi: u16) -> bool {
+        pi == 0 || self.trusted.is_none_or(|trusted| trusted == pi)
+    }
+
+    pub(crate) fn observe(&mut self, pi: u16) -> PiDecision {
+        if pi == 0 {
+            return PiDecision::Accept;
+        }
+
+        let Some(trusted) = self.trusted else {
+            self.trusted = Some(pi);
+            self.pending_candidate = None;
+            return PiDecision::Accept;
+        };
+
+        if pi == trusted {
+            self.pending_candidate = None;
+            return PiDecision::Accept;
+        }
+
+        if self.pending_candidate == Some(pi) {
+            self.trusted = Some(pi);
+            self.pending_candidate = None;
+            return PiDecision::ConfirmedChange;
+        }
+
+        self.pending_candidate = Some(pi);
+        PiDecision::Quarantine
+    }
 }

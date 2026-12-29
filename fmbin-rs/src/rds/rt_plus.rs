@@ -148,7 +148,13 @@ impl RtPlusContext {
 
             let is_item = tag.content_type <= parser::RT_PLUS_LAST_ITEM_TYPE;
 
+            // A replacement range may refer to a longer prefix still in flight.
+            // Do not display a value decoded from the previous range meanwhile.
             if !has_item_flags && is_item {
+                if tag.start.saturating_add(tag.length) > self.raw_text.len() {
+                    self.fields.values[tag.content_type as usize].clear();
+                }
+
                 self.vendor_item_tags.push(tag);
             }
 

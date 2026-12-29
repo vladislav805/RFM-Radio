@@ -18,7 +18,7 @@ import java.util.List;
  * Coordinates the interactive FM band scan flow: confirmation dialog, live progress
  * dialog, cancellation, and persisting discovered frequencies to the active favorites list.
  */
-public final class StationScanCoordinator implements EventListener {
+public class StationScanCoordinator implements EventListener {
     private final Context mContext;
     private final RadioClient mRadioClient;
     private final FavoriteController mFavoriteController;
@@ -27,7 +27,6 @@ public final class StationScanCoordinator implements EventListener {
     @Nullable
     private ProgressDialog mSearchProgress;
     private boolean mSearchActive = false;
-    private int mFrequencyBeforeScanKhz = 0;
 
     public StationScanCoordinator(
             @NonNull final Context context,
@@ -65,12 +64,15 @@ public final class StationScanCoordinator implements EventListener {
         }
     }
 
-    private void startSearch() {
-        mFrequencyBeforeScanKhz = mRadioClient.getState().getFrequency();
+    void startSearch() {
         mSearchActive = true;
         mRadioClient.hwSearch();
 
         dismissProgress();
+        showProgress();
+    }
+
+    void showProgress() {
         mSearchProgress = ProgressDialog.create(mContext)
                 .title(R.string.scan_stations_title)
                 .text(mContext.getString(R.string.scan_stations_progress_count, 0))
@@ -84,7 +86,7 @@ public final class StationScanCoordinator implements EventListener {
         mRadioClient.cancelHwSearch();
     }
 
-    private void dismissProgress() {
+    void dismissProgress() {
         if (mSearchProgress != null) {
             mSearchProgress.hide();
             mSearchProgress = null;
@@ -93,7 +95,13 @@ public final class StationScanCoordinator implements EventListener {
 
     @Override
     public void onSearchProgress(final int count) {
-        if (mSearchActive && mSearchProgress != null && count >= 0) {
+        if (mSearchActive && count >= 0) {
+            updateProgress(count);
+        }
+    }
+
+    void updateProgress(final int count) {
+        if (mSearchProgress != null) {
             mSearchProgress.text(mContext.getString(R.string.scan_stations_progress_count, count));
         }
     }
@@ -117,11 +125,7 @@ public final class StationScanCoordinator implements EventListener {
 
         if (frequencies.length > 0) {
             mRadioClient.setFrequency(frequencies[0]);
-        } else if (mFrequencyBeforeScanKhz > 0) {
-            mRadioClient.setFrequency(mFrequencyBeforeScanKhz);
         }
-
-        mFrequencyBeforeScanKhz = 0;
     }
 
     @Override
@@ -132,6 +136,10 @@ public final class StationScanCoordinator implements EventListener {
 
         mSearchActive = false;
         dismissProgress();
+        showFailure();
+    }
+
+    void showFailure() {
         mToast.text(R.string.scan_stations_failed).show();
     }
 
@@ -140,7 +148,7 @@ public final class StationScanCoordinator implements EventListener {
         if (mSearchActive) {
             mSearchActive = false;
             dismissProgress();
-            mToast.text(R.string.scan_stations_failed).show();
+            showFailure();
         }
     }
 }

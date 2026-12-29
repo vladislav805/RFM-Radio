@@ -5,7 +5,6 @@ import android.content.ServiceConnection;
 import androidx.annotation.NonNull;
 
 import com.vlad805.fmradio.enums.Direction;
-import com.vlad805.fmradio.enums.PowerMode;
 import com.vlad805.fmradio.service.audio.AudioOutput;
 
 import org.junit.Before;
@@ -57,7 +56,6 @@ public class RadioClientTest {
         client.enable();
         client.setFrequency(98500);
         client.jump(Direction.UP);
-        client.setPowerMode(PowerMode.NORMAL);
         client.setAudioOutput(AudioOutput.SPEAKER);
         assertTrue(controller.commands.isEmpty());
 
@@ -75,7 +73,7 @@ public class RadioClientTest {
 
         // Queued commands executed in exact FIFO order
         assertEquals(
-                Arrays.asList("enable", "setFrequency:98500", "jump:UP", "setPowerMode:normal", "setAudioOutput:SPEAKER"),
+                Arrays.asList("enable", "setFrequency:98500", "jump:UP", "setAudioOutput:SPEAKER"),
                 controller.commands
         );
 
@@ -91,7 +89,6 @@ public class RadioClientTest {
                         "enable",
                         "setFrequency:98500",
                         "jump:UP",
-                        "setPowerMode:normal",
                         "setAudioOutput:SPEAKER",
                         "hwSeek:DOWN",
                         "startRecord",
@@ -164,7 +161,6 @@ public class RadioClientTest {
         // Commands after disconnect() must also be dropped
         client.disconnect();
         client.disable();
-        client.setPowerMode(PowerMode.LOW);
         client.cancelHwSearch();
 
         client.connect();
@@ -248,11 +244,6 @@ public class RadioClientTest {
         @Override
         public boolean isSpectrumActive() {
             return false;
-        }
-
-        @Override
-        public void setPowerMode(@NonNull final PowerMode mode) {
-            commands.add("setPowerMode:" + mode.getValue());
         }
 
         @Override

@@ -5,6 +5,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use crate::backend::qcom_controls::SameFreqPiGuard;
 use crate::backend::v4l2_base::V4l2Handle;
 use crate::backend::v4l2_qcom::bootstrap::classify_v4l2_bootstrap_mode;
 use crate::backend::v4l2_qcom::protocol;
@@ -69,7 +70,8 @@ enum Status {
 #[derive(Debug)]
 pub struct V4l2ScanState {
     status: Status,
-    tune_pending: bool,
+    pub(super) tune_pending: bool,
+    pub(super) confirmed_khz: i32,
     seek_tune_seen: bool,
     pending_frequency_khz: i32,
     stations: ScanResultCollector,
@@ -86,6 +88,7 @@ impl V4l2ScanState {
         Self {
             status: Status::Idle,
             tune_pending: false,
+            confirmed_khz: 0,
             seek_tune_seen: false,
             pending_frequency_khz: 0,
             stations: ScanResultCollector::new(),
@@ -261,6 +264,7 @@ impl V4l2ScanState {
     }
 
     pub fn reset(&mut self) {
+        self.confirmed_khz = 0;
         self.status = Status::Idle;
         self.tune_pending = false;
         self.seek_tune_seen = false;
@@ -340,13 +344,16 @@ pub(super) struct QcomCore {
     pub(super) event_thread_running: AtomicBool,
     /// Last tuned or requested frequency in kHz, used to reject stale AF lists after retune.
     pub(super) current_frequency_khz: AtomicI32,
-    /// Last trusted RDS PI code (`0` when unknown/reset), used to reject stale RTC6226 AF lists.
+    /// Last trusted RDS PI code (`0` when unknown/reset), used to reject stale AF lists.
     pub(super) trusted_pi: AtomicI32,
+    /// Same-frequency PI confirmation guard for Qualcomm Iris (unused on RTC6226).
+    pub(super) pi_guard: Mutex<SameFreqPiGuard>,
     /// Monotonic timestamp (ms) until which signal polling pauses after a tune/jump (`METRIC_SETTLE_MS`).
     pub(super) metric_resume_at_ms: AtomicU64,
     /// Latched to `false` once `V4L2_CTRL_IRIS_SINR` fails so polling falls back to RMSSI only.
     pub(super) sinr_supported: AtomicBool,
     pub(super) extended_signal_info: AtomicBool,
+    pub(super) requested_soft_mute: Mutex<Option<bool>>,
     pub(super) scan_muted: AtomicBool,
     pub(super) spectrum_active: AtomicBool,
     pub(super) spectrum_cancel: AtomicBool,
@@ -365,6 +372,7 @@ pub(super) struct QcomCore {
     pub(super) qsoc_poweron_cmd: Mutex<String>,
     pub(super) storage: Mutex<protocol::FmCurrentStorage>,
     pub(super) scan_state: Mutex<V4l2ScanState>,
+    pub(super) sync_lost: Mutex<Option<std::time::Instant>>,
     pub(super) rt_plus: Mutex<RtPlusContext>,
     pub(super) event_thread_id: Mutex<Option<ThreadHandle>>,
     pub(super) event_thread: Mutex<Option<JoinHandle<()>>>,
@@ -399,9 +407,11 @@ impl QcomCore {
             event_thread_running: AtomicBool::new(false),
             current_frequency_khz: AtomicI32::new(0),
             trusted_pi: AtomicI32::new(0),
+            pi_guard: Mutex::new(SameFreqPiGuard::new()),
             metric_resume_at_ms: AtomicU64::new(0),
             sinr_supported: AtomicBool::new(true),
             extended_signal_info: AtomicBool::new(false),
+            requested_soft_mute: Mutex::new(None),
             scan_muted: AtomicBool::new(false),
             spectrum_active: AtomicBool::new(false),
             spectrum_cancel: AtomicBool::new(false),
@@ -415,6 +425,7 @@ impl QcomCore {
             qsoc_poweron_cmd: Mutex::new(String::new()),
             storage: Mutex::new(protocol::FmCurrentStorage::default()),
             scan_state: Mutex::new(V4l2ScanState::new()),
+            sync_lost: Mutex::new(None),
             rt_plus: Mutex::new(RtPlusContext::new(log)),
             event_thread_id: Mutex::new(None),
             event_thread: Mutex::new(None),
@@ -422,6 +433,11 @@ impl QcomCore {
             spectrum_tune_cond: Condvar::new(),
             spectrum_thread: Mutex::new(None),
         })
+    }
+
+    pub(super) fn reset_pi_state(&self) {
+        self.trusted_pi.store(0, Ordering::Release);
+        self.pi_guard.lock().unwrap().reset();
     }
 
     pub(super) fn finish_seek_or_scan(&self) -> V4l2ScanTerminal {
@@ -441,7 +457,9 @@ impl QcomCore {
 
     /// Returns `true` while a seek, scan, or spectrum sweep is active.
     pub(super) fn is_busy(&self) -> bool {
-        self.spectrum_active.load(Ordering::Acquire) || self.scan_state.lock().unwrap().busy()
+        self.spectrum_active.load(Ordering::Acquire)
+            || self.scan_muted.load(Ordering::Acquire)
+            || self.scan_state.lock().unwrap().busy()
     }
 
     pub(super) fn can_request_signal_metric(&self) -> bool {

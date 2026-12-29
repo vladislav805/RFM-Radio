@@ -205,9 +205,6 @@
     <string name="main_error_launching">Wystąpił błąd podczas uruchamiania tunera. Aplikacja nie może działać na tym urządzeniu.</string>
 	<string name="main_error_launching_title">Fatalny bład</string>
     <string name="pref_header_rds">RDS (Radio Data System)</string>
-    <string name="pref_tuner_power_mode_low">Gdy aplikacja działa w tle, tuner zużywa mniej energii.</string>
-	<string name="pref_tuner_power_mode_normal">Oszczędzanie energii jest wyłączone.</string>
-	<string name="pref_tuner_power_mode">Oszczędzanie energii</string>
 	<string name="pref_tuner_region">Region / zespół</string>
     <string name="pref_tuner_stereo">Stereo</string>
 	<string name="pref_tuner_stereo_on">Używaj stereo jeśli dostępne</string>

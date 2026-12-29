@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use crate::backend::qcom_controls::V4L2_CTRL_RDS_GROUP_MASK;
 use crate::backend::v4l2_base::freq_to_khz;
-use crate::backend::v4l2_qcom::protocol::{self, FmTunerState, StereoMode};
+use crate::backend::v4l2_qcom::protocol::{self, FmTunerState};
 use crate::backend::v4l2_qcom::state::{QcomCore, QcomVariant, V4l2ScanTerminal};
 use crate::log_msg;
 use crate::protocol::state::RadioStatePatch;
@@ -154,7 +154,59 @@ impl QcomCore {
         }
     }
 
-    fn on_stereo_mode_event(&self, is_stereo: bool) {
+    pub(super) fn on_tune_success(&self, freq: u32) {
+        let (seek_completed, in_scan, refresh) = {
+            let mut scan = self.scan_state.lock().unwrap();
+
+            let refresh = self.variant == QcomVariant::Iris
+                && freq > 0
+                && !scan.busy()
+                && !scan.tune_pending
+                && scan.confirmed_khz == freq as i32;
+
+            let completed = scan.on_tune(freq as i32);
+
+            scan.confirmed_khz = freq as i32;
+
+            if freq > 0 {
+                self.current_frequency_khz
+                    .store(freq as i32, Ordering::Release);
+            }
+
+            if !refresh {
+                self.reset_pi_state();
+            }
+
+            (completed, scan.is_scan_in_progress(), refresh)
+        };
+
+        log_msg!(self.log, "event", "tune frequency_khz={freq}");
+
+        if !refresh {
+            *self.sync_lost.lock().unwrap() = None;
+            self.rt_plus.lock().unwrap().reset();
+
+            if !in_scan {
+                let mut patch = RadioStatePatch::station_metadata_reset();
+
+                if freq > 0 || self.variant == QcomVariant::Rtc6226 {
+                    patch.frequency_khz = Some(freq as i32);
+                }
+
+                self.sink.send_radio_state_patch(&patch);
+            }
+        }
+
+        if seek_completed {
+            self.sink.send_native_event("seek_done");
+        }
+
+        if !self.is_busy() {
+            let _ = self.publish_metrics();
+        }
+    }
+
+    pub(super) fn on_stereo_mode_event(&self, is_stereo: bool) {
         if self.variant == QcomVariant::Rtc6226 {
             log_msg!(
                 self.log,
@@ -166,11 +218,6 @@ impl QcomCore {
         }
 
         log_msg!(self.log, "event", "stereo={}", i32::from(is_stereo));
-        self.storage.lock().unwrap().stereo_type = if is_stereo {
-            StereoMode::Stereo
-        } else {
-            StereoMode::Mono
-        };
         let mut patch = RadioStatePatch::empty();
         patch.stereo = Some(is_stereo);
         self.sink.send_radio_state_patch(&patch);
@@ -275,7 +322,7 @@ impl QcomCore {
         self.enabled.store(false, Ordering::Release);
         self.power_on_completed.store(false, Ordering::Release);
         self.current_frequency_khz.store(0, Ordering::Release);
-        self.trusted_pi.store(0, Ordering::Release);
+        self.reset_pi_state();
         self.spectrum_cancel.store(true, Ordering::Release);
         self.spectrum_tune_cond.notify_all();
         self.storage.lock().unwrap().state = FmTunerState::Off;
@@ -372,7 +419,7 @@ impl QcomCore {
                         self.scan_muted.store(false, Ordering::Release);
                         self.enabled.store(false, Ordering::Release);
                         self.current_frequency_khz.store(0, Ordering::Release);
-                        self.trusted_pi.store(0, Ordering::Release);
+                        self.reset_pi_state();
                         self.spectrum_cancel.store(true, Ordering::Release);
                         self.spectrum_tune_cond.notify_all();
                         self.storage.lock().unwrap().state = FmTunerState::Off;
@@ -390,34 +437,7 @@ impl QcomCore {
                             continue;
                         }
 
-                        let freq = self.read_frequency_khz();
-                        if freq > 0 {
-                            self.current_frequency_khz
-                                .store(freq as i32, Ordering::Release);
-                        }
-                        self.trusted_pi.store(0, Ordering::Release);
-                        let (seek_completed, in_scan) = {
-                            let mut scan = self.scan_state.lock().unwrap();
-                            let completed = scan.on_tune(freq as i32);
-                            (completed, scan.is_scan_in_progress())
-                        };
-                        self.rt_plus.lock().unwrap().reset();
-
-                        log_msg!(self.log, "event", "tune frequency_khz={freq}");
-
-                        if !in_scan {
-                            let mut patch = RadioStatePatch::station_metadata_reset();
-                            patch.frequency_khz = Some(freq as i32);
-                            self.sink.send_radio_state_patch(&patch);
-                        }
-
-                        if seek_completed {
-                            self.sink.send_native_event("seek_done");
-                        }
-
-                        if !self.is_busy() {
-                            let _ = self.publish_metrics();
-                        }
+                        self.on_tune_success(self.read_frequency_khz());
                     }
                     protocol::TAVARUA_EVT_SEEK_COMPLETE => {
                         let terminal = self.finish_seek_or_scan();
@@ -473,20 +493,20 @@ impl QcomCore {
                     protocol::TAVARUA_EVT_NEW_RT_RDS => {
                         if let Some(patch) = self.extract_radio_text() {
                             self.sink.send_radio_state_patch(&patch);
-                        } else {
-                            log_msg!(self.log, "rds", "failed to extract RT");
                         }
                     }
                     protocol::TAVARUA_EVT_NEW_PS_RDS => {
                         if let Some((pi, pty, ps)) = self.extract_program_service() {
-                            if pi != 0 {
-                                self.trusted_pi.store(pi as i32, Ordering::Release);
+                            if let Some(mut patch) = self.patch_for_pi(pi) {
+                                patch.ps = Some(ps);
+
+                                if self.variant != QcomVariant::Iris {
+                                    patch.pi = Some(format!("{pi:x}"));
+                                }
+
+                                patch.pty = Some(pty as i32);
+                                self.sink.send_radio_state_patch(&patch);
                             }
-                            let mut patch = RadioStatePatch::empty();
-                            patch.ps = Some(ps);
-                            patch.pi = Some(format!("{pi:x}"));
-                            patch.pty = Some(pty as i32);
-                            self.sink.send_radio_state_patch(&patch);
                         } else {
                             log_msg!(self.log, "rds", "failed to extract PS");
                         }
@@ -529,8 +549,20 @@ impl QcomCore {
                             self.sink.send_radio_state_patch(&patch);
                         }
                     }
-                    protocol::TAVARUA_EVT_RDS_AVAIL => log_msg!(self.log, "event", "rds_sync=1"),
+
+                    protocol::TAVARUA_EVT_RDS_AVAIL => {
+                        *self.sync_lost.lock().unwrap() = None;
+                        log_msg!(self.log, "event", "rds_sync=1");
+                    }
+
                     protocol::TAVARUA_EVT_RDS_NOT_AVAIL => {
+                        if self.variant == QcomVariant::Iris && !self.is_busy() {
+                            self.sync_lost
+                                .lock()
+                                .unwrap()
+                                .get_or_insert_with(std::time::Instant::now);
+                        }
+
                         log_msg!(self.log, "event", "rds_sync=0")
                     }
                     protocol::TAVARUA_EVT_NEW_ODA => {

@@ -6,6 +6,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use crate::backend::hci_qcom::ffi::FmHciTransport;
+use crate::backend::qcom_controls::{PiDecision, SameFreqPiGuard};
 use crate::log::Logger;
 use crate::protocol::state::{EventSink, RadioStatePatch};
 use crate::radio::config::{SignalThreshold, StartupRegion};
@@ -33,6 +34,66 @@ pub(super) struct PendingCmd {
     pub(super) payload: Vec<u8>,
 }
 
+/// Classification of the in-flight cancellation or timeout tail being drained.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CancelKind {
+    /// Scan cancellation: drain `SEARCH_COMPLETE` plus the observed `02`/`04` restore pair.
+    Scan,
+
+    /// Seek cancellation: drain `SEARCH_COMPLETE` plus the `02` restore tune
+    /// (Helium does not reliably emit a follow-up `04` on strong restored stations).
+    Seek,
+
+    /// Seek timed out after `SEARCH_COMPLETE` already arrived (no `CANCEL_SEARCH` sent);
+    /// absorb at most one stray `TUNE_STATUS` within a short bounded window.
+    LateSeekTune,
+}
+
+/// Cancellation ACK only confirms the command. On Helium an end and a
+/// restore tune can follow it.
+pub(super) struct CancelDrain {
+    pub kind: CancelKind,
+    pub started: Instant,
+    pub terminal: bool,
+    pub restore_khz: Option<i32>,
+}
+
+impl CancelDrain {
+    pub fn for_scan() -> Self {
+        Self {
+            kind: CancelKind::Scan,
+            started: Instant::now(),
+            terminal: false,
+            restore_khz: None,
+        }
+    }
+
+    pub fn for_seek(terminal: bool) -> Self {
+        Self {
+            kind: CancelKind::Seek,
+            started: Instant::now(),
+            terminal,
+            restore_khz: None,
+        }
+    }
+
+    pub fn for_late_seek_tune() -> Self {
+        Self {
+            kind: CancelKind::LateSeekTune,
+            started: Instant::now(),
+            terminal: true,
+            restore_khz: None,
+        }
+    }
+
+    pub fn timeout_ms(&self, scan_tune_timeout_ms: u64) -> u64 {
+        match self.kind {
+            CancelKind::Scan | CancelKind::Seek => scan_tune_timeout_ms,
+            CancelKind::LateSeekTune => scan_tune_timeout_ms.min(500),
+        }
+    }
+}
+
 /// Mutable state shared between the command thread, `libfm-hci.so` RX callback thread,
 /// and the spectrum sweep worker; protected by [`HciCore::state`].
 pub(super) struct HciState {
@@ -58,12 +119,24 @@ pub(super) struct HciState {
     pub(super) emphasis: i32,
     pub(super) rds_standard: i32,
 
+    // Internal scan/spectrum confirmations need not describe the UI station.
+    pub(super) published_frequency_khz: Option<u32>,
     pub(super) confirmed_frequency_khz: u32,
     pub(super) current_frequency_khz: u32,
     pub(super) tune_pending: bool,
     pub(super) tune_started_at: Option<Instant>,
     pub(super) scan_start_tune_freq_khz: Option<i32>,
     pub(super) scan_start_tune_failed: bool,
+
+    // Learned controller capability: once a transport emits CMD_STATUS for
+    // SEARCH_STATIONS, preserve that knowledge across enable/disable cycles
+    // on the same controller so post-enable searches stay protected.
+    pub(super) search_status_seen: bool,
+
+    // Per-operation pre-ACK gate; valid only while `seek_active || scan_active`.
+    pub(super) awaiting_search_status: bool,
+    pub(super) cancel: Option<CancelDrain>,
+    pub(super) scan_activity: Option<Instant>,
     pub(super) seek_active: bool,
     pub(super) seek_started_at: Option<Instant>,
     pub(super) seek_complete_received: bool,
@@ -90,6 +163,8 @@ pub(super) struct HciState {
     pub(super) last_ct: String,
     pub(super) last_rt_plus: Option<[u8; 15]>,
     pub(super) last_ecc: Option<[u8; 12]>,
+    pub(super) sync_lost: Option<Instant>,
+    pub(super) pi_guard: SameFreqPiGuard,
     pub(super) last_tp: Option<bool>,
     pub(super) last_ta: Option<bool>,
     pub(super) last_ms: Option<bool>,
@@ -117,12 +192,17 @@ impl HciState {
             spacing_khz: 100,
             emphasis: FM_EMPHASIS_50_US,
             rds_standard: FM_RDS_STANDARD_RDS,
+            published_frequency_khz: None,
             confirmed_frequency_khz: 87_500,
             current_frequency_khz: 87_500,
             tune_pending: false,
             tune_started_at: None,
             scan_start_tune_freq_khz: None,
             scan_start_tune_failed: false,
+            search_status_seen: false,
+            awaiting_search_status: false,
+            cancel: None,
+            scan_activity: None,
             seek_active: false,
             seek_started_at: None,
             seek_complete_received: false,
@@ -145,6 +225,8 @@ impl HciState {
             last_ct: String::new(),
             last_rt_plus: None,
             last_ecc: None,
+            sync_lost: None,
+            pi_guard: SameFreqPiGuard::new(),
             last_tp: None,
             last_ta: None,
             last_ms: None,
@@ -165,14 +247,23 @@ impl HciState {
         self.seek_started_at = None;
         self.seek_complete_received = false;
         self.seek_tune_received = false;
+
+        if !self.scan_active {
+            self.awaiting_search_status = false;
+        }
     }
 
     pub(super) fn reset_scan(&mut self) {
+        self.scan_activity = None;
         self.scan_active = false;
         self.scan_start_tune_freq_khz = None;
         self.scan_start_tune_failed = false;
         self.last_scan_frequency_khz = 0;
         self.scan_result.reset();
+
+        if !self.seek_active {
+            self.awaiting_search_status = false;
+        }
     }
 
     pub(super) fn clear_expired_tune_pending(&mut self, now: Instant, timeout_ms: u64) -> bool {
@@ -209,7 +300,33 @@ impl HciState {
         expired
     }
 
+    pub(super) fn observe_pi(&mut self, pi: u16, patch: &mut RadioStatePatch) -> PiDecision {
+        let previous_trusted = self.pi_guard.trusted();
+        let decision = self.pi_guard.observe(pi);
+
+        match decision {
+            PiDecision::Quarantine => {}
+            PiDecision::ConfirmedChange => {
+                self.reset_rds();
+                self.pi_guard.set_trusted(pi);
+                *patch = RadioStatePatch::station_metadata_reset();
+                patch.pi = Some(format!("{pi:04X}"));
+            }
+            PiDecision::Accept => {
+                self.sync_lost = None;
+
+                if pi != 0 && previous_trusted != Some(pi) {
+                    patch.pi = Some(format!("{pi:04X}"));
+                }
+            }
+        }
+
+        decision
+    }
+
     pub(super) fn reset_rds(&mut self) {
+        self.sync_lost = None;
+        self.pi_guard.reset();
         self.rt_plus.reset();
         self.ptyn_assembler.reset();
         self.last_ct.clear();

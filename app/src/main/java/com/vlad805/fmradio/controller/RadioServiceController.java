@@ -2,7 +2,6 @@ package com.vlad805.fmradio.controller;
 
 import androidx.annotation.NonNull;
 import com.vlad805.fmradio.enums.Direction;
-import com.vlad805.fmradio.enums.PowerMode;
 import com.vlad805.fmradio.service.audio.AudioOutput;
 
 /**
@@ -31,8 +30,6 @@ public interface RadioServiceController {
     void cancelSpectrum();
 
     boolean isSpectrumActive();
-
-    void setPowerMode(@NonNull PowerMode mode);
 
     void setExtendedSignalInfo(boolean enabled);
 

@@ -181,9 +181,6 @@
 	<string name="main_error_launching">Сталася помилка під час запуску тюнера. Застосунок не може працювати на цьому пристрої.</string>
 	<string name="main_error_launching_title">Критична помилка</string>
 	<string name="pref_header_rds">RDS (Radio Data System)</string>
-	<string name="pref_tuner_power_mode_low">Коли застосунок у фоні, тюнер споживатиме менше енергії.</string>
-	<string name="pref_tuner_power_mode_normal">Енергозбереження вимкнено.</string>
-	<string name="pref_tuner_power_mode">Енергозбереження</string>
 	<string name="pref_tuner_region">Регіон / діапазон</string>
 	<string name="pref_tuner_stereo">Стерео</string>
 	<string name="pref_tuner_stereo_on">Використовувати стерео, якщо доступно</string>

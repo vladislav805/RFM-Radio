@@ -14,11 +14,14 @@ public interface FMEventCallback {
 
     void onStatePatch(@NonNull RadioStatePatch patch);
 
-    void onSearchProgress(int count);
+    /** One callback per search, shared by the start reply and asynchronous scan events. */
+    interface Scan {
+        void onSearchProgress(int count);
 
-    void onSearchDone(@NonNull int[] stations);
+        void onSearchDone(@NonNull int[] stations);
 
-    void onSearchFailed();
+        void onSearchFailed();
+    }
 
     void onSpectrumPoint(int frequencyKhz, int rmssi, int sinr);
 

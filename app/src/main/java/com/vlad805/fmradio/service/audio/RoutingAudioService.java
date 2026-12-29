@@ -11,13 +11,18 @@ import android.media.AudioFormat;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Build;
 import android.os.Environment;
 import android.os.SystemClock;
 import android.util.Log;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.annotation.RequiresPermission;
 import androidx.core.content.ContextCompat;
 import androidx.media.VolumeProviderCompat;
@@ -47,6 +52,7 @@ public class RoutingAudioService extends AudioService {
 	private final Context mContext;
 	private final RoutedAudioPolicy mPolicy;
 	private boolean mIsActive = false;
+	private final PreRollRetryState mPreRollRetry = new PreRollRetryState();
 	private boolean mVolumeListenerRegistered = false;
 	private volatile RemoteVolumeHost mRemoteVolumeHost;
 	private volatile BluetoothPcmBridge mBluetoothBridge;
@@ -55,7 +61,14 @@ public class RoutingAudioService extends AudioService {
 	private final Object mCaptureLock = new Object();
 
 	/** FM input capture kept alive while pre-roll or on-demand recording is active. */
-	private AudioRecord mRecordingAudioRecord;
+	private volatile AudioRecord mRecordingAudioRecord;
+	private final Handler mMain = new Handler(Looper.getMainLooper());
+	private final CaptureForeground mForeground;
+	private Runnable mRemoveMonitor;
+
+	public interface CaptureForeground {
+		void setActive(boolean active) throws RecordError;
+	}
 
 	/** Worker continuously reading PCM from {@link #mRecordingAudioRecord}. */
 	private Thread mRecordingThread;
@@ -79,10 +92,12 @@ public class RoutingAudioService extends AudioService {
 		}
 	};
 
-	public RoutingAudioService(final Context context, final RoutedAudioPolicy policy) {
+	public RoutingAudioService(final Context context, final RoutedAudioPolicy policy,
+			final CaptureForeground foreground) {
 		super(context);
 		mContext = context.getApplicationContext();
 		mPolicy = policy;
+		mForeground = foreground;
 	}
 
 	public void setRemoteVolumeHost(final RemoteVolumeHost host) {
@@ -113,18 +128,149 @@ public class RoutingAudioService extends AudioService {
 		// Slimbus restart (afterOutputChanged is only for mid-session route switches).
 		mPolicy.onInitialRouteApplied(initialOutput);
 		notifyOutputChanged(initialOutput);
+		mPreRollRetry.onAutoStart(
+				isPreRollEnabled(),
+				hasRecordAudioPermission(),
+				this::startPcmCapture,
+				this::showPreRollToast,
+				() -> Log.i(TAG, "Deferring pre-roll capture until RFM Radio becomes visible")
+		);
+	}
 
-		if (isPreRollEnabled() && hasRecordAudioPermission()) {
+	/**
+	 * Attempts to start pre-roll capture that was deferred while playback started
+	 * without a visible activity on Android 11+ or before microphone permission was granted.
+	 */
+	public void retryDeferredPreRoll() {
+		mPreRollRetry.onRetryVisible(
+				mIsActive,
+				isPreRollEnabled(),
+				mRecordingAudioRecord != null,
+				hasRecordAudioPermission(),
+				this::startPcmCapture,
+				this::showPreRollToast,
+				() -> Log.i(TAG, "Deferring pre-roll capture until RFM Radio becomes visible")
+		);
+	}
+
+	private void showPreRollToast(final String message, final Throwable error) {
+		Log.w(TAG, "Cannot start pre-roll capture", error);
+		Toast.makeText(mContext, message, Toast.LENGTH_LONG).show();
+	}
+
+	interface PreRollCaptureStarter {
+		void start() throws RecordError;
+	}
+
+	interface PreRollErrorReporter {
+		void report(String message, Throwable error);
+	}
+
+	static final class PreRollRetryState {
+		boolean deferred;
+
+		void onAutoStart(
+				final boolean preRollEnabled,
+				final boolean hasPermission,
+				final PreRollCaptureStarter starter,
+				final PreRollErrorReporter errorReporter,
+				final Runnable onDeferred
+		) {
+			if (!preRollEnabled) {
+				deferred = false;
+				return;
+			}
+
+			if (!hasPermission) {
+				deferred = true;
+				return;
+			}
+
+			attemptStart(false, starter, errorReporter, onDeferred);
+		}
+
+		void onManualEnable(
+				final boolean audioActive,
+				final boolean preRollEnabled,
+				final boolean hasPermission,
+				final PreRollCaptureStarter starter,
+				final PreRollErrorReporter errorReporter,
+				final Runnable onDeferred
+		) {
+			if (!preRollEnabled) {
+				deferred = false;
+				return;
+			}
+
+			if (!audioActive) {
+				deferred = false;
+				return;
+			}
+
+			if (!hasPermission) {
+				deferred = true;
+				return;
+			}
+
+			attemptStart(true, starter, errorReporter, onDeferred);
+		}
+
+		void onRetryVisible(
+				final boolean audioActive,
+				final boolean preRollEnabled,
+				final boolean captureRunning,
+				final boolean hasPermission,
+				final PreRollCaptureStarter starter,
+				final PreRollErrorReporter errorReporter,
+				final Runnable onDeferred
+		) {
+			if (!audioActive || !preRollEnabled || captureRunning) {
+				deferred = false;
+				return;
+			}
+
+			if (!deferred || !hasPermission) {
+				return;
+			}
+
+			// Clear before attempting so a genuine hardware/HAL error cannot spin on every foreground transition.
+			deferred = false;
+			attemptStart(false, starter, errorReporter, onDeferred);
+		}
+
+		void clear() {
+			deferred = false;
+		}
+
+		private void attemptStart(
+				final boolean showDeferredToast,
+				final PreRollCaptureStarter starter,
+				final PreRollErrorReporter errorReporter,
+				final Runnable onDeferred
+		) {
 			try {
-				startPcmCapture();
-			} catch (RecordError error) {
-				Log.w(TAG, "Cannot start pre-roll capture", error);
+				starter.start();
+				deferred = false;
+			} catch (final RecordError error) {
+				if (error.isCaptureDeferred()) {
+					deferred = true;
+					onDeferred.run();
+
+					if (showDeferredToast) {
+						errorReporter.report(error.getMessage(), error);
+					}
+				} else {
+					deferred = false;
+					errorReporter.report(error.getMessage(), error);
+				}
 			}
 		}
 	}
 
 	@Override
 	public void stopAudio() {
+		mPreRollRetry.clear();
+
 		if (!mIsActive) {
 			Log.d(TAG, "stopAudio: already inactive");
 			return;
@@ -275,13 +421,11 @@ public class RoutingAudioService extends AudioService {
 
 		ensureRecordingPermissions();
 
-		if (mRecordingAudioRecord == null) {
-			startPcmCapture();
-		}
+		startPcmCapture();
 
 		try {
 			mPcmSession.start(recorder);
-		} catch (RecordError error) {
+		} catch (RecordError | RuntimeException error) {
 			if (!hasCaptureConsumers()) {
 				stopPcmCapture();
 			}
@@ -289,6 +433,7 @@ public class RoutingAudioService extends AudioService {
 		}
 
 		mPcmRecorder = recorder;
+		mPreRollRetry.clear();
 	}
 
 	/**
@@ -300,18 +445,41 @@ public class RoutingAudioService extends AudioService {
 	private void startPcmCapture() throws RecordError {
 		synchronized (mCaptureLock) {
 			if (mRecordingAudioRecord != null) {
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isSilenced(mRecordingAudioRecord)) {
+					captureFailed(mRecordingAudioRecord, new IOException("Android silenced FM input"));
+					throw new RecordError("Android silenced FM input");
+				}
+
 				return;
 			}
-			startPcmCaptureLocked();
+
+			if (!hasRecordAudioPermission()) {
+				throw new RecordError("Please allow microphone access before recording");
+			}
+
+			mForeground.setActive(true);
+			boolean started = false;
+
+			try {
+				startPcmCaptureLocked();
+				started = true;
+			} catch (RuntimeException error) {
+				Log.e(TAG, "FM capture initialization failed", error);
+				throw new RecordError("Cannot initialize FM capture");
+			} finally {
+				if (!started) {
+					if (mRecordingAudioRecord != null) {
+						stopPcmCapture();
+					} else {
+						mForeground.setActive(false);
+					}
+				}
+			}
 		}
 	}
 
 	@SuppressLint("MissingPermission")
 	private void startPcmCaptureLocked() throws RecordError {
-		if (!hasRecordAudioPermission()) {
-			throw new RecordError("Please allow microphone access before recording");
-		}
-
 		final AudioDeviceInfo fmTuner = findFmTunerInputDevice();
 		if (fmTuner == null) {
 			throw new RecordError("FM Tuner input device not found");
@@ -335,7 +503,15 @@ public class RoutingAudioService extends AudioService {
 
 		mPolicy.beforeCaptureStart();
 
-		final AudioRecord audioRecord = createFmAudioRecord(format, bufferSize * 2, fmTuner, pcmFormat);
+		final AudioRecord audioRecord;
+
+		try {
+			audioRecord = createFmAudioRecord(format, bufferSize * 2, fmTuner, pcmFormat);
+		} catch (RuntimeException error) {
+			mPolicy.onCaptureStartFailed();
+			throw error;
+		}
+
 		if (audioRecord == null) {
 			mPolicy.onCaptureStartFailed();
 			throw new RecordError("AudioRecord init failed");
@@ -343,6 +519,10 @@ public class RoutingAudioService extends AudioService {
 
 		mRecordingAudioRecord = audioRecord;
 		mPolicy.onCaptureStarted(mRemoteVolumeHost);
+
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+			monitorCapture(audioRecord);
+		}
 
 		// AudioRecord is created with bufferSize * 2 bytes; each PCM_16BIT sample is 2 bytes,
 		// so its internal ringbuffer holds bufferSize * 2 / 2 = bufferSize shorts.
@@ -358,6 +538,11 @@ public class RoutingAudioService extends AudioService {
 			try {
 				while (mRecordingAudioRecord == audioRecord && !Thread.currentThread().isInterrupted()) {
 					final int read = audioRecord.read(buffer, 0, buffer.length);
+
+					if (mRecordingAudioRecord != audioRecord) {
+						break;
+					}
+
 					if (read > 0) {
 						if (!isActiveFmCapture(audioRecord)) {
 							Log.e(TAG, "FM capture lost FM_TUNER route, stopping capture");
@@ -385,43 +570,99 @@ public class RoutingAudioService extends AudioService {
 						SystemClock.sleep(read < 0 ? 100 : 10);
 					}
 				}
+			} catch (RuntimeException error) {
+				captureFailure = error;
 			} finally {
-				boolean ownsAudioRecord = false;
-				synchronized (mCaptureLock) {
-					// If mRecordingAudioRecord still points to our instance, the worker exited on
-					// its own (not via stopPcmCapture()) and is responsible for cleanup.
-					if (mRecordingAudioRecord == audioRecord) {
-						mRecordingAudioRecord = null;
-						mRecordingThread = null;
-						ownsAudioRecord = true;
-						if (captureFailure != null) {
-							mPcmRecorder = null;
-						}
-						mPolicy.onCaptureStopped(mRemoteVolumeHost);
-					}
-				}
-				if (ownsAudioRecord) {
-					if (captureFailure != null) {
-						// Finalize any active recording as interrupted (no-op if only pre-roll capture was
-						// running) so already-captured audio is saved and the UI exits recording state.
-						mPcmSession.failAsync(captureFailure);
-
-						if (mBluetoothBridge != null) {
-							stopBluetoothBridge();
-							handleBluetoothCaptureLost();
-						}
-					}
-
-					audioRecord.release();
+				if (captureFailure != null) {
+					final Throwable failure = captureFailure;
+					mMain.post(() -> captureFailed(audioRecord, failure));
 				}
 			}
 		}, "Fm2RecordPcm");
 		mRecordingThread.start();
 	}
 
+	@RequiresApi(29)
+	private void monitorCapture(AudioRecord record) throws RecordError {
+		final int session = record.getAudioSessionId();
+		final AudioManager.AudioRecordingCallback callback = new AudioManager.AudioRecordingCallback() {
+			@Override
+			public void onRecordingConfigChanged(java.util.List<AudioRecordingConfiguration> configs) {
+				for (AudioRecordingConfiguration config : configs) {
+					if (silenced(session, config.getClientAudioSessionId(), config.isClientSilenced())) {
+						captureFailed(record, new IOException("Android silenced FM input"));
+						return;
+					}
+				}
+			}
+		};
+
+		record.registerAudioRecordingCallback(mMain::post, callback);
+		mRemoveMonitor = () -> record.unregisterAudioRecordingCallback(callback);
+
+		if (isSilenced(record)) {
+			mPcmSession.clearHistory();
+			throw new RecordError("Android silenced FM input");
+		}
+	}
+
+	@RequiresApi(29)
+	private static boolean isSilenced(AudioRecord record) {
+		try {
+			final AudioRecordingConfiguration current = record.getActiveRecordingConfiguration();
+
+			return current != null && silenced(
+					record.getAudioSessionId(),
+					current.getClientAudioSessionId(),
+					current.isClientSilenced()
+			);
+		} catch (RuntimeException error) {
+			Log.w(TAG, "Cannot query capture state", error);
+			return false;
+		}
+	}
+
+	static boolean silenced(int expected, int actual, boolean muted) {
+		return expected == actual && muted;
+	}
+
+	// Serialized with record start/stop and route changes on the main thread.
+	private void captureFailed(AudioRecord record, Throwable error) {
+		if (mRecordingAudioRecord != record) {
+			return;
+		}
+
+		final boolean recording = mPcmRecorder != null;
+		mPreRollRetry.clear();
+		mPcmRecorder = null;
+		mPcmSession.failAsync(error);
+		stopPcmCapture();
+		mPcmSession.clearHistory();
+
+		if (!recording) {
+			Toast.makeText(mContext, error.getMessage(), Toast.LENGTH_LONG).show();
+		}
+
+		if (mBluetoothBridge != null) {
+			stopBluetoothBridge();
+			handleBluetoothCaptureLost();
+		}
+
+		applyPendingPreRollSeconds();
+	}
+
 	@Override
 	public void stopRecord() {
 		if (mPcmRecorder == null) {
+			return;
+		}
+
+		if (
+				Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+				mRecordingAudioRecord != null &&
+				isSilenced(mRecordingAudioRecord)
+		) {
+			captureFailed(mRecordingAudioRecord, new IOException("Android silenced FM input"));
 			return;
 		}
 
@@ -442,18 +683,20 @@ public class RoutingAudioService extends AudioService {
 		final boolean enabled = preRollSeconds > 0;
 
 		if (!hasCaptureConsumers(enabled, mPcmRecorder != null, mBluetoothBridge != null)) {
+			mPreRollRetry.clear();
 			stopPcmCapture();
 		}
 
 		super.applyPreRollSeconds(preRollSeconds);
 
-		if (enabled && mIsActive && hasRecordAudioPermission()) {
-			try {
-				startPcmCapture();
-			} catch (RecordError error) {
-				Log.w(TAG, "Cannot start pre-roll capture", error);
-			}
-		}
+		mPreRollRetry.onManualEnable(
+				mIsActive,
+				enabled,
+				hasRecordAudioPermission(),
+				this::startPcmCapture,
+				this::showPreRollToast,
+				() -> Log.i(TAG, "Deferring pre-roll capture until RFM Radio becomes visible")
+		);
 	}
 
 	private boolean hasCaptureConsumers() {
@@ -485,6 +728,16 @@ public class RoutingAudioService extends AudioService {
 			return;
 		}
 
+		if (mRemoveMonitor != null) {
+			try {
+				mRemoveMonitor.run();
+			} catch (RuntimeException error) {
+				Log.w(TAG, "Cannot detach capture monitor", error);
+			}
+
+			mRemoveMonitor = null;
+		}
+
 		if (recordingThread != null) {
 			recordingThread.interrupt();
 		}
@@ -509,10 +762,15 @@ public class RoutingAudioService extends AudioService {
 				Thread.currentThread().interrupt();
 			}
 		}
-		audioRecord.release();
-		synchronized (mCaptureLock) {
-			if (mRecordingAudioRecord == null) {
-				mPolicy.onCaptureStopped(mRemoteVolumeHost);
+
+		try {
+			audioRecord.release();
+			mPolicy.onCaptureStopped(mRemoteVolumeHost);
+		} finally {
+			try {
+				mForeground.setActive(false);
+			} catch (RecordError error) {
+				Log.w(TAG, "Cannot drop capture foreground type", error);
 			}
 		}
 	}

@@ -28,7 +28,7 @@ use crate::backend::hci_qcom::state::{
 };
 use crate::backend::{Backend, BackendKind, BackendResult};
 use crate::log_msg;
-use crate::protocol::state::EventSink;
+use crate::protocol::state::{EventSink, RadioStatePatch};
 use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion};
 
 pub struct HciQcomBackend {
@@ -36,6 +36,25 @@ pub struct HciQcomBackend {
 }
 
 impl HciQcomBackend {
+    fn drain_cancel(&self) {
+        let s = self.core.state.lock().unwrap();
+        let Some(cancel) = &s.cancel else {
+            return;
+        };
+
+        let limit_ms = cancel.timeout_ms(self.core.scan_tune_timeout_ms);
+        let remaining = Duration::from_millis(limit_ms).saturating_sub(cancel.started.elapsed());
+        let (mut s, _) = self
+            .core
+            .event_cond
+            .wait_timeout_while(s, remaining, |s| s.enabled && s.cancel.is_some())
+            .unwrap();
+
+        if s.cancel.take().is_some() {
+            log_msg!(self.core.log, "search", "cancel drain expired");
+        }
+    }
+
     pub fn new(sink: Arc<dyn EventSink>) -> Self {
         Self::with_transport(Arc::new(RealFmHciTransport::new()), sink)
     }
@@ -190,9 +209,12 @@ impl Backend for HciQcomBackend {
             s.soft_mute = config.soft_mute;
             s.antenna = config.antenna;
             s.auto_af = config.auto_af;
+            s.published_frequency_khz = None;
             s.confirmed_frequency_khz = config.frequency_khz;
             s.current_frequency_khz = config.frequency_khz;
             s.disable_pending = false;
+            s.cancel = None;
+            s.awaiting_search_status = false;
             s.tune_pending = false;
             s.tune_started_at = None;
             s.reset_seek();
@@ -299,6 +321,9 @@ impl Backend for HciQcomBackend {
             }
 
             s.disable_pending = true;
+            s.cancel = None;
+            s.awaiting_search_status = false;
+            self.core.event_cond.notify_all();
             s.tune_pending = false;
             s.tune_started_at = None;
             s.reset_seek();
@@ -335,12 +360,38 @@ impl Backend for HciQcomBackend {
     }
 
     fn set_frequency(&self, frequency_khz: u32) -> BackendResult {
-        {
+        let (need_cancel, was_scan) = {
             let mut s = self.core.state.lock().unwrap();
 
-            if !s.enabled || s.spectrum_active {
+            if !s.enabled || s.disable_pending || s.spectrum_active {
                 log_msg!(self.core.log, "error", "FM receiver is not enabled or busy");
                 return Err("FM receiver is not enabled");
+            }
+
+            let was_scan = s.scan_active;
+            let need_cancel = s.seek_active || was_scan;
+
+            if need_cancel {
+                let end_seen = !was_scan && s.seek_complete_received;
+                let tune_seen = !was_scan && s.seek_tune_received;
+                let mut drain = if was_scan {
+                    state::CancelDrain::for_scan()
+                } else if end_seen {
+                    state::CancelDrain::for_late_seek_tune()
+                } else {
+                    state::CancelDrain::for_seek(false)
+                };
+
+                if tune_seen && s.confirmed_frequency_khz > 0 {
+                    drain.restore_khz = Some(s.confirmed_frequency_khz as i32);
+                }
+
+                s.cancel = Some(drain);
+                s.reset_seek();
+                s.reset_scan();
+            } else {
+                // An explicit tune supersedes asynchronous cancellation recovery.
+                s.cancel = None;
             }
 
             s.current_frequency_khz = frequency_khz;
@@ -349,6 +400,39 @@ impl Backend for HciQcomBackend {
             s.scan_start_tune_freq_khz = None;
             s.scan_start_tune_failed = false;
             s.reset_rds();
+            (need_cancel, was_scan)
+        };
+
+        if need_cancel {
+            let cancel_ok = self
+                .core
+                .send_cmd_sync_ok(
+                    protocol::HCI_OP_CANCEL_SEARCH,
+                    &[],
+                    "failed to cancel search before tune",
+                    CMD_TIMEOUT_MS,
+                )
+                .is_ok();
+
+            if was_scan {
+                self.core.apply_mute(false);
+            }
+
+            if cancel_ok {
+                self.drain_cancel();
+            }
+
+            let mut s = self.core.state.lock().unwrap();
+
+            if !s.enabled || s.disable_pending || s.spectrum_active {
+                log_msg!(self.core.log, "error", "FM receiver is not enabled or busy");
+                return Err("FM receiver is not enabled");
+            }
+
+            s.cancel = None;
+            s.current_frequency_khz = frequency_khz;
+            s.tune_pending = true;
+            s.tune_started_at = Some(Instant::now());
         }
 
         let freq_param = (frequency_khz as i32).to_le_bytes();
@@ -358,10 +442,30 @@ impl Backend for HciQcomBackend {
             .send_cmd_raw(protocol::HCI_OP_TUNE_STATION, &freq_param)
             .is_err()
         {
-            let mut s = self.core.state.lock().unwrap();
-            s.tune_pending = false;
-            s.tune_started_at = None;
-            s.current_frequency_khz = s.confirmed_frequency_khz;
+            let reconcile_khz = {
+                let mut s = self.core.state.lock().unwrap();
+                s.tune_pending = false;
+                s.tune_started_at = None;
+                s.current_frequency_khz = s.confirmed_frequency_khz;
+                let confirmed = s.confirmed_frequency_khz;
+                let mismatch =
+                    confirmed > 0 && !s.is_busy() && s.published_frequency_khz != Some(confirmed);
+
+                if mismatch {
+                    s.published_frequency_khz = Some(confirmed);
+                    s.reset_rds();
+                    Some(confirmed as i32)
+                } else {
+                    None
+                }
+            };
+
+            if let Some(freq) = reconcile_khz {
+                let mut patch = RadioStatePatch::station_metadata_reset();
+                patch.frequency_khz = Some(freq);
+                self.core.sink.send_radio_state_patch(&patch);
+            }
+
             log_msg!(self.core.log, "error", "failed to transmit tune command");
             return Err("failed to transmit tune command");
         }
@@ -400,22 +504,25 @@ impl Backend for HciQcomBackend {
     }
 
     fn seek(&self, direction: i32) -> BackendResult {
+        self.drain_cancel();
+
         {
             let mut s = self.core.state.lock().unwrap();
 
-            if !s.enabled || s.spectrum_active {
+            if !s.enabled || s.disable_pending || s.is_busy() || s.scan_muted {
                 log_msg!(self.core.log, "error", "FM receiver is not enabled or busy");
                 return Err("FM receiver is not enabled");
             }
 
+            s.reset_scan();
+            s.reset_rds();
             s.tune_pending = false;
             s.tune_started_at = None;
             s.seek_active = true;
             s.seek_started_at = Some(Instant::now());
             s.seek_complete_received = false;
             s.seek_tune_received = false;
-            s.reset_scan();
-            s.reset_rds();
+            s.awaiting_search_status = s.search_status_seen;
         }
 
         let req = protocol::HciFmSearchStationReq {
@@ -442,10 +549,11 @@ impl Backend for HciQcomBackend {
     }
 
     fn search(&self) -> BackendResult {
+        self.drain_cancel();
         let start_freq = {
             let mut s = self.core.state.lock().unwrap();
 
-            if !s.enabled || s.spectrum_active {
+            if !s.enabled || s.disable_pending || s.is_busy() || s.scan_muted {
                 log_msg!(self.core.log, "error", "FM receiver is not enabled or busy");
                 return Err("FM receiver is not enabled");
             }
@@ -518,6 +626,8 @@ impl Backend for HciQcomBackend {
 
             s.tune_pending = false;
             s.tune_started_at = None;
+            s.awaiting_search_status = s.search_status_seen;
+            s.scan_activity = Some(Instant::now());
             s.scan_active = true;
         }
 
@@ -545,9 +655,19 @@ impl Backend for HciQcomBackend {
         {
             let mut s = self.core.state.lock().unwrap();
 
-            if !s.enabled {
+            if !s.enabled || (!s.seek_active && !s.scan_active) {
                 return Ok(());
             }
+
+            let was_scan = s.scan_active;
+            let end_seen = !was_scan && s.seek_complete_received;
+            s.cancel = Some(if was_scan {
+                state::CancelDrain::for_scan()
+            } else if end_seen {
+                state::CancelDrain::for_late_seek_tune()
+            } else {
+                state::CancelDrain::for_seek(false)
+            });
 
             s.reset_seek();
             s.reset_scan();
@@ -830,6 +950,8 @@ impl Backend for HciQcomBackend {
     }
 
     fn request_signal_metric(&self) -> bool {
+        let mut reconcile_khz: Option<i32> = None;
+
         {
             let mut s = self.core.state.lock().unwrap();
             let now = Instant::now();
@@ -841,9 +963,50 @@ impl Backend for HciQcomBackend {
                     "previous tune confirmation timed out after {} ms; resuming polling",
                     self.core.tune_pending_timeout_ms
                 );
+                let confirmed = s.confirmed_frequency_khz;
+
+                if confirmed > 0 && !s.is_busy() && s.published_frequency_khz != Some(confirmed) {
+                    s.published_frequency_khz = Some(confirmed);
+                    s.reset_rds();
+                    reconcile_khz = Some(confirmed as i32);
+                }
             }
 
+            // Bound inactivity, not total scan time. Never publish a timed-out partial list.
+            if s.scan_activity.is_some_and(|start| {
+                let limit = if s.awaiting_search_status {
+                    self.core.scan_tune_timeout_ms
+                } else {
+                    60_000
+                };
+
+                now.saturating_duration_since(start) >= Duration::from_millis(limit)
+            }) {
+                s.reset_scan();
+                s.cancel = Some(state::CancelDrain::for_scan());
+                drop(s);
+                let _ = self.core.send_cmd_raw(protocol::HCI_OP_CANCEL_SEARCH, &[]);
+                self.core.apply_mute(false);
+                self.core.sink.send_native_event("search_failed");
+                return false;
+            }
+
+            let end_seen = s.seek_complete_received;
+
             if s.clear_expired_seek(now, self.core.seek_timeout_ms) {
+                s.cancel = Some(if end_seen {
+                    state::CancelDrain::for_late_seek_tune()
+                } else {
+                    state::CancelDrain::for_seek(false)
+                });
+                drop(s);
+
+                if !end_seen {
+                    let _ = self.core.send_cmd_raw(protocol::HCI_OP_CANCEL_SEARCH, &[]);
+                }
+
+                self.core.sink.send_native_event("seek_done");
+                s = self.core.state.lock().unwrap();
                 log_msg!(
                     self.core.log,
                     "search",
@@ -876,6 +1039,12 @@ impl Backend for HciQcomBackend {
 
             s.metric_pending = true;
             s.metric_started_at = Some(now);
+        }
+
+        if let Some(freq) = reconcile_khz {
+            let mut patch = RadioStatePatch::station_metadata_reset();
+            patch.frequency_khz = Some(freq);
+            self.core.sink.send_radio_state_patch(&patch);
         }
 
         if self

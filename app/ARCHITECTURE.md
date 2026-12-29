@@ -46,7 +46,7 @@ live in `Storage.java`.
 | (root) | 3 | `Storage` (`SharedPreferences` wrapper), `Utils`, `UtilsLocalization` |
 | `activity/` | 6 | see UI section |
 | `controller/` | 7 | `RadioServiceController`, `RadioClient`, `StateListener`, `EventListener`, `FavoriteController`, `RadioState`, `TunerStatus` |
-| `enums/` | 3 | `Direction`, `PowerMode`, `TunerDriver` (with backend capability flags) |
+| `enums/` | 2 | `Direction`, `TunerDriver` (with backend capability flags) |
 | `fragments/` | 1 | `PreferencesFragment` (declarative `res/xml/preferences.xml`) |
 | `helper/` | 7 + `helper/json/` 2 | `Audio`, `TunerDriverDetector`, `RecordSchemaHelper`, `JSONFile`, … |
 | `models/` | 3 | `FavoriteStation`, `FavoriteFile`, `RtPlusInfo` |
@@ -67,7 +67,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 ## FMService
 
 `service/FMService.java`. Manifest: runs in the main app process (single-process),
-`foregroundServiceType="mediaPlayback"`, not exported. Implements
+`foregroundServiceType="mediaPlayback|microphone"`, not exported. Implements
 `RadioServiceController` (exposed via `FMService.LocalBinder`) and
 `FMEventCallback`, and registers strong-referenced listeners on
 `Storage.get(this)` and `FavoriteController.get(this)`.
@@ -173,7 +173,7 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - `controller/RadioServiceController.java` — interface exposed by
   `FMService.LocalBinder`: `getState()`, `enable()`, `disable()`,
   `setFrequency()`, `jump()`, `hwSeek()`, `hwSearch()`, `cancelHwSearch()`,
-  `setPowerMode()`, `setAudioOutput()`, `startRecord()`, `stopRecord()`,
+  `setAudioOutput()`, `startRecord()`, `stopRecord()`,
   `addStateListener()`/`removeStateListener()`,
   `addEventListener()`/`removeEventListener()`.
 - `controller/RadioClient.java` — Activity-scoped `ServiceConnection` wrapper
@@ -210,9 +210,16 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 ## service/fm/ Contract
 
 - `FMEventCallback` — typed callbacks (`onStatusChanged`, `onFrequencyChanged`,
-  `onStatePatch`, `onSearchProgress`, `onSearchDone`, `onSearchFailed`,
+  `onStatePatch`,
   `onInvalidAntennaError`, `onError`, `onTunerDisabled`, `onUnexpectedExit`);
   implemented by `FMService`.
+- `FMEventCallback.Scan` belongs to one `searchhw` request. Start errors use
+  that callback directly. The stdout reader captures it under the session
+  lock before parsing progress or a terminal result. On the main looper the
+  service checks that the same scan is still active before delivery to its
+  original listeners. Unregistering drops that listener from the scan.
+  Cancel, replacement and playback teardown invalidate pending deliveries.
+  This ownership is local to Java and adds no ID to vendor events.
 - `RadioStatePatch.java` — nullable fields (frequency, ps, rt, pi, country,
   pty, af, stereo, rmssi, sinr, and RT+ fields indexed by content type
   with per-field update and deletion); `isEmpty()`. `NativeEventParser` reads
@@ -241,6 +248,9 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `TunerStatus.ROOT_ACCESS_DENIED`), stops any lingering previous session,
   `killall fmbin-*`, 150 ms sleep, `startNativeProcess(5000)` (ready
   handshake), then `Request("init", 10000)`.
+  Launch workers serialize root setup. Only the current launch publishes its
+  helper after the handshake. Cancellation during startup invalidates that
+  owner immediately and leaves cleanup on the worker.
 - Success test: `response.startsWith("ok")` — the JSON `ok` field is
   ignored throughout the Java bridge.
 - `enable()`: one atomic
@@ -255,11 +265,14 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   before mapping preferences to `set_spacing`, `set_region`,
   `set_stereo`, `set_soft_mute`, `set_notch_filter`, `set_signal_threshold`,
   `set_antenna` (emitting `onInvalidAntennaError()` on `ERR_UNV_ANT`),
-  `power_mode`, `auto_af`.
+  `auto_af`.
   `setupTunerByPreferences(changed)` reads `SharedPreferences` via `Storage`
   and applies; a spacing change re-applies stereo afterwards (vendor quirk).
 - `setFrequency`: `HCI_QCOM` only — suppresses a repeated tune within
-  `DUPLICATE_TUNE_WINDOW_MS` = 1500 ms.
+  `DUPLICATE_TUNE_WINDOW_MS` = 1500 ms (cleared on non-`ok` reply or error),
+  uses a 4000 ms timeout so native search cancellation + drain can complete, and
+  waits for the hardware `state` patch instead of optimistically updating
+  frequency on dispatch `ok`.
 - `refreshAudioRoute()`: `HCI_QCOM` only — `slimbus 0` then `slimbus 1` (2000 ms
   timeouts each); restarts the audio transport when the output device
   changes. No-op on V4L2 backends.
@@ -290,7 +303,9 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
 - `stop(timeoutMs)`: sets `stopping`, fails the queue, writes `shutdown`
   outside the queue, awaits the response, closes stdin, then escalates:
   `kill -TERM <pid>` → `destroy()` → `kill -KILL`. A repeated stop waits
-  for the in-flight one (+3500 ms).
+  for the in-flight one (+3500 ms). A failed detached stop logs the failure
+  and never signals by name. Name-based cleanup remains in serialized launch
+  preparation and the busy-binary installation retry.
 - Unexpected exit (after handshake, not a planned stop) fails all pending
   and queued requests and notifies the lifecycle listener.
 
@@ -308,15 +323,32 @@ An omitted key preserves the current value. `RadioState.hasTrafficProgramme()`
 defaults to false and returns to false on idle. The tuner card shows TP beside
 the PS label while the flag is true.
 
-For Qualcomm V4L2, `NativeTunerController.jump()` takes the displayed frequency
-from the tune event's `state` patch. The numeric command reply acknowledges the
-target and can arrive after the event. `HCI_QCOM` and Exynos also apply the frequency
-returned by `jump`.
+For Qualcomm V4L2, RTC6226, and `HCI_QCOM`, `NativeTunerController.jump()`
+takes the displayed frequency from the tune event's `state` patch. The numeric
+command reply acknowledges the target and can arrive before or after the event.
+Exynos also applies the frequency returned by `jump`.
 
 `Request.java` — command object: `command` + `timeout` (default 1000 ms),
 fluent `onResponse`/`onError`, `fire`/`fireError`. Per-command timeouts
 used by `NativeTunerController`: `init` 10000, `enable`/`disable` 5000,
-`seekhw` 4000, `jump` 1500, `searchhw` 60000, `slimbus` 2000 ms.
+`setfreq` 4000 on HCI (1000 otherwise), `seekhw` 4000, `jump` 4000 on HCI
+(1500 otherwise), `searchhw` 6000 on HCI (4000 otherwise), `slimbus` 2000 ms.
+
+The HCI scan start timer begins at dispatch, before writing stdin. Queue time
+is excluded. Rust handles `searchhw` synchronously. The remaining cancellation
+drain (up to 2000 ms from cancellation, including time spent awaiting its ACK)
+precedes mute and tune transmission. After tune submission the band-edge wait
+gets a fresh 2000 ms. Mute, tune, scan submission and error-path unmute use raw
+transmits without another completion wait. One additional 2000 ms command
+window provides margin for those calls, locks, scheduling and both pipe
+directions. These costs have no hard upper bound. The separate 60 s inactivity
+watchdog runs during scanning.
+
+HCI terminal events can precede the start reply. The session consumes the
+first terminal outcome and ignores late replies by request ID. If startup
+times out while still owned, queue cancellation before the next request so
+a late start can release mute. Events lack wire IDs. Rust still handles the
+cancel tail and pre-acceptance events after a retry is dispatched.
 
 ## service/audio/
 
@@ -376,8 +408,24 @@ used by `NativeTunerController`: `init` 10000, `enable`/`disable` 5000,
   1998, 44100) → `AudioTrack` (`STREAM_MUSIC`) loop on a thread; the same
   `PcmRecorderSession.append()` sits on the capture path; same pre-roll;
   retains `FOR_MEDIA` speaker toggle (and `HCI_QCOM` Slimbus callback if used).
-  Note: writes into `PcmRecorderSession` happen synchronously on the audio
-  thread (unlike `RoutingAudioService`'s queued writer).
+  Each worker owns and releases both devices. Stop detaches its history and
+  unblocks native I/O asynchronously. Partial output writes advance by shorts.
+  Both capture paths append once per read and use the same queued writer.
+
+The routed reader is shared by history, recording and the Bluetooth bridge.
+On API 30+ the service adds the microphone foreground type before opening it
+and drops it on failure or last close. A cold request needs RECORD_AUDIO and
+a visible activity or a direct notification/widget action. Android can still
+deny promotion. When playback starts in the background with pre-roll enabled,
+`RoutingAudioService` defers pre-roll silently (`RecordError.captureDeferred`)
+instead of showing an error toast and activates it via
+`RFMApplication.VisibilityListener` → `retryDeferredPreRoll()` on the next
+`0 → 1` activity visibility transition (guarded against duplicate readers,
+retry loops after genuine errors, missing permission, disabled history, or
+teardown). Explicit recording starts still require immediate eligibility and
+report failures visibly. On API 29+ the recording callback and active
+configuration query check client silencing for this session. Failure preserves
+partial PCM and discards history. Quiet samples alone carry no such information.
 
 ## service/recording/
 
@@ -418,6 +466,9 @@ RDS: FMService.onInternalStateChanged -> updateRds(RdsSnapshot)
   to the recording start, then streams PCM through the `FmPcmWriter`
   thread (`ArrayBlockingQueue` of 256 chunks, FINISH marker). `stop()`
   drains the queue before `stopRecord()`. `clearHistory()` only when idle.
+  Snapshot creation and file/encoder startup remain synchronous. A full queue
+  applies backpressure. RDS updates use an independent metadata lock. Finish
+  detaches the list before flushing, serializing or notifying listeners.
 - `RecordService.java` (abstract) — state machine
   IDLE/RECORDING/FINISHING/DONE. `startRecord` creates the file via
   `RecordingStorage.create()` and invokes `RecordingListener.onRecordingStarted(...)`. `record()` passes PCM to the selected writer and throttles
@@ -493,11 +544,10 @@ Storage: JSON files in `getExternalFilesDir()/favorites/<name>.json`
   for `su` only) and `TunerDriverDetector.isDeviceSupported()`; failure →
   `StartupBlockedActivity` (two reasons: root required / unsupported device).
   Uses `RadioClient` (bound in `onStart()`, unbound in `onStop()`) and
-  `FavoriteController.get(this)`. On `SET_INITIAL` snapshot: applies
-  `PowerMode.NORMAL` if `ENABLED` and evaluates `app_auto_startup` once when
-  `IDLE` (preventing re-trigger on recreation). In `onStop()`: if
-  `isLowPowerMode()` and `ENABLED`, applies `PowerMode.LOW` before
-  `disconnect()`; if `HW_SEARCH` is active while finishing or changing
+  `FavoriteController.get(this)`. On `SET_INITIAL`, evaluate `app_auto_startup`
+  once when `IDLE`. The retired power preference is ignored. Active reception
+  stays NORMAL through Home, disconnect and resume. In `onStop()`, if
+  `HW_SEARCH` is active while finishing or changing
   configurations, cancels search and dismisses `mSearchProgress` (and
   `onDestroy()` also dismisses `mSearchProgress` to avoid `WindowLeaked`).
   Runtime permissions: recording (`RECORD_AUDIO`, storage when needed) with a
@@ -563,7 +613,9 @@ Storage: JSON files in `getExternalFilesDir()/favorites/<name>.json`
   owns `SignalHistoryBuffer` (80 samples), the live stacked SINR/RMSSI
   `SignalGraphView` inspector bottom sheet (`bottom_sheet_signal_inspector`), and
   `extended_signal_info` polling (350 ms while open, 2000 ms normal),
-  `StationScanCoordinator` manages the band scan dialog/progress flow, and
+  `StationScanCoordinator` manages the band scan dialog/progress flow and tunes
+  non-empty scan results (`FMService` owns pre-scan frequency restoration on
+  cancel, failure, and empty scan completion), and
   `RadioPermissionHelper` encapsulates recording and legacy playback runtime
   permission requests.
 
@@ -596,7 +648,6 @@ inside `Storage.java`.
 | `tuner_notch_filter` | `"0"` (0) | 0=Auto, 1=Low, 2=High EMI notch filter |
 | `tuner_antenna` | `"0"` (0) | 0 headphones, 1 internal |
 | `tuner_signal_threshold` | `"weak"` | `very_weak` / `weak` / `strong` / `very_strong` seek sensitivity |
-| `tuner_power_mode` | false | false=normal, true=low |
 | `rds_auto_af` | false | automatic AF jump |
 | `rds_ct_display` | `"time"` | RDS CT display mode: `"hidden"`, `"time"`, `"full"` |
 | `recording_directory_template` | `{year}-{month}-{date}` | directory template |

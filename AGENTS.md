@@ -36,6 +36,12 @@ Deep references — open only for complex rework, they are long:
 - `fmbin-rs/ARCHITECTURE.md` — full native & vendor reverse-engineering specification (~1100 lines)
 - `app/ARCHITECTURE.md` — full app-side architecture map
 
+## Code Style
+
+Before writing or modifying source code or tests, read and follow
+[CODE_STYLE.md](CODE_STYLE.md). Apply formatting rules only to code
+you add or change. Preserve unrelated formatting.
+
 ## Hardware-specific development and research
 
 Use the smallest relevant path through [the engineering guide](docs/README.md).

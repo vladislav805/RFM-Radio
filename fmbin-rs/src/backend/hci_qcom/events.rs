@@ -2,7 +2,7 @@
 
 use crate::backend::hci_qcom::ffi::HciEventHandler;
 use crate::backend::hci_qcom::protocol;
-use crate::backend::hci_qcom::state::HciCore;
+use crate::backend::hci_qcom::state::{CancelKind, HciCore};
 use crate::log_msg;
 use crate::protocol::state::{MetricPatch, RadioStatePatch};
 use crate::radio::rmssi::decode_rmssi;
@@ -95,6 +95,17 @@ impl HciCore {
         let status = params[0];
         let opcode = u16::from_le_bytes([params[2], params[3]]);
 
+        if opcode == protocol::HCI_OP_SEARCH_STATIONS && status == protocol::FM_HC_STATUS_SUCCESS {
+            let mut s = self.state.lock().unwrap();
+
+            if s.seek_active || s.scan_active {
+                s.search_status_seen = true;
+                s.awaiting_search_status = false;
+            }
+
+            return;
+        }
+
         if status != protocol::FM_HC_STATUS_SUCCESS {
             log_msg!(
                 self.log,
@@ -107,6 +118,7 @@ impl HciCore {
         let mut notify_event = false;
         let mut emit_search_failed = false;
         let mut emit_seek_done = false;
+        let mut reconcile_khz: Option<i32> = None;
 
         if status != protocol::FM_HC_STATUS_SUCCESS {
             let mut s = self.state.lock().unwrap();
@@ -130,6 +142,19 @@ impl HciCore {
                             s.spectrum_tune_failed = true;
                         }
 
+                        let should_reconcile = s.scan_start_tune_freq_khz.is_none()
+                            && s.spectrum_tune_target_khz.is_none()
+                            && !s.is_busy()
+                            && s.confirmed_frequency_khz > 0
+                            && s.published_frequency_khz != Some(s.confirmed_frequency_khz);
+
+                        if should_reconcile {
+                            let confirmed = s.confirmed_frequency_khz;
+                            s.published_frequency_khz = Some(confirmed);
+                            s.reset_rds();
+                            reconcile_khz = Some(confirmed as i32);
+                        }
+
                         notify_event = true;
                     }
                     protocol::HCI_OP_SEARCH_STATIONS => {
@@ -141,6 +166,8 @@ impl HciCore {
                             s.reset_seek();
                             emit_seek_done = true;
                             notify_event = true;
+                        } else {
+                            s.awaiting_search_status = false;
                         }
                     }
                     protocol::HCI_OP_GET_STATION_PARAM => {
@@ -172,6 +199,12 @@ impl HciCore {
         if emit_seek_done {
             self.sink.send_native_event("seek_done");
         }
+
+        if let Some(freq) = reconcile_khz {
+            let mut patch = RadioStatePatch::station_metadata_reset();
+            patch.frequency_khz = Some(freq);
+            self.sink.send_radio_state_patch(&patch);
+        }
     }
 
     /// Handles `EV_TUNE_STATUS` across normal tunes, rapid jump coalescing, scan setup/collection,
@@ -188,6 +221,7 @@ impl HciCore {
         }
 
         let in_scan;
+        let refresh;
         let mut emit_seek_done = false;
         let mut stop_scan = false;
         let mut progress_count = 0usize;
@@ -210,6 +244,147 @@ impl HciCore {
                 return;
             }
 
+            if s.awaiting_search_status && (s.seek_active || s.scan_active) {
+                return;
+            }
+
+            if let Some(cancel) = s.cancel.as_mut() {
+                let limit_ms = cancel.timeout_ms(self.scan_tune_timeout_ms);
+                let cancel_expired =
+                    cancel.started.elapsed() >= std::time::Duration::from_millis(limit_ms);
+
+                if cancel_expired {
+                    s.cancel = None;
+                } else {
+                    match cancel.kind {
+                        CancelKind::LateSeekTune => {
+                            s.confirmed_frequency_khz = freq_khz as u32;
+
+                            if !s.tune_pending {
+                                s.current_frequency_khz = freq_khz as u32;
+                            }
+
+                            s.cancel = None;
+                            let publish = !s.is_busy() && !s.tune_pending;
+                            let is_refresh = s.published_frequency_khz == Some(freq_khz as u32);
+
+                            if publish && !is_refresh {
+                                s.published_frequency_khz = Some(freq_khz as u32);
+                                s.reset_rds();
+                            }
+
+                            drop(s);
+                            self.event_cond.notify_all();
+
+                            if publish {
+                                self.publish_tune_patch(&st, freq_khz, is_refresh);
+                            }
+
+                            return;
+                        }
+                        CancelKind::Seek => {
+                            if st.sub_event != 0 && st.sub_event != 2 {
+                                return;
+                            }
+
+                            cancel.restore_khz = Some(freq_khz);
+                            let terminal = cancel.terminal;
+                            s.confirmed_frequency_khz = freq_khz as u32;
+
+                            if !s.tune_pending {
+                                s.current_frequency_khz = freq_khz as u32;
+                            }
+
+                            if !terminal {
+                                return;
+                            }
+
+                            s.cancel = None;
+                            let publish = !s.is_busy() && !s.tune_pending;
+                            let is_refresh = s.published_frequency_khz == Some(freq_khz as u32);
+
+                            if publish && !is_refresh {
+                                s.published_frequency_khz = Some(freq_khz as u32);
+                                s.reset_rds();
+                            }
+
+                            drop(s);
+                            self.event_cond.notify_all();
+
+                            if publish {
+                                self.publish_tune_patch(&st, freq_khz, is_refresh);
+                            }
+
+                            return;
+                        }
+                        CancelKind::Scan => {
+                            let restore_complete = cancel.terminal
+                                && st.sub_event == 4
+                                && cancel.restore_khz == Some(freq_khz);
+
+                            if st.sub_event == 2 {
+                                cancel.restore_khz = Some(freq_khz);
+                                s.confirmed_frequency_khz = freq_khz as u32;
+
+                                if !s.tune_pending {
+                                    s.current_frequency_khz = freq_khz as u32;
+                                }
+
+                                return;
+                            }
+
+                            if !restore_complete {
+                                return;
+                            }
+
+                            s.confirmed_frequency_khz = freq_khz as u32;
+
+                            if !s.tune_pending {
+                                s.current_frequency_khz = freq_khz as u32;
+                            }
+
+                            s.cancel = None;
+                            let publish = !s.is_busy() && !s.tune_pending;
+                            let is_refresh = s.published_frequency_khz == Some(freq_khz as u32);
+
+                            if publish && !is_refresh {
+                                s.published_frequency_khz = Some(freq_khz as u32);
+                                s.reset_rds();
+                            }
+
+                            drop(s);
+                            self.event_cond.notify_all();
+
+                            if publish {
+                                self.publish_tune_patch(&st, freq_khz, is_refresh);
+                            }
+
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // A stray cancel-restore tune (sub_event 2) arriving after an explicit tune
+            // has already confirmed must not overwrite the settled station.
+            let stale_cancel_restore = !s.is_busy()
+                && !s.tune_pending
+                && st.sub_event == 2
+                && s.published_frequency_khz
+                    .is_some_and(|pub_f| pub_f != freq_khz as u32);
+
+            if stale_cancel_restore {
+                return;
+            }
+
+            if st.rds_sync_status != 0 {
+                s.sync_lost = None;
+            }
+
+            refresh = !s.is_busy()
+                && !s.tune_pending
+                && s.confirmed_frequency_khz == freq_khz as u32
+                && s.published_frequency_khz == Some(freq_khz as u32);
             if let Some(expected_khz) = s.scan_start_tune_freq_khz {
                 if freq_khz == expected_khz {
                     s.confirmed_frequency_khz = freq_khz as u32;
@@ -246,6 +421,7 @@ impl HciCore {
 
                     match s.scan_result.add(freq_khz) {
                         ScanAddResult::Added => {
+                            s.scan_activity = Some(std::time::Instant::now());
                             progress_count = s.scan_result.count();
 
                             if progress_count >= MAX_SCAN_STATIONS {
@@ -258,7 +434,8 @@ impl HciCore {
                         ScanAddResult::Duplicate | ScanAddResult::Invalid => {}
                     }
                 }
-            } else if !suppress_ui_tune {
+            } else if !suppress_ui_tune && !refresh {
+                s.published_frequency_khz = Some(freq_khz as u32);
                 s.reset_rds();
 
                 if s.seek_active {
@@ -290,6 +467,15 @@ impl HciCore {
             return;
         }
 
+        self.publish_tune_patch(&st, freq_khz, refresh);
+
+        if emit_seek_done {
+            log_msg!(self.log, "search", "seek done freq={freq_khz}");
+            self.sink.send_native_event("seek_done");
+        }
+    }
+
+    fn publish_tune_patch(&self, st: &protocol::HciEvTuneStatus, freq_khz: i32, refresh: bool) {
         log_msg!(
             self.log,
             "event",
@@ -300,17 +486,17 @@ impl HciCore {
             st.rssi
         );
 
-        let mut patch = RadioStatePatch::station_metadata_reset();
+        let mut patch = if refresh {
+            RadioStatePatch::empty()
+        } else {
+            RadioStatePatch::station_metadata_reset()
+        };
+
         patch.frequency_khz = Some(freq_khz);
         patch.stereo = Some(st.stereo_prg != 0);
         patch.sinr = MetricPatch::Value(st.sinr as i32);
         patch.rmssi = MetricPatch::Value(st.rssi as i32);
         self.sink.send_radio_state_patch(&patch);
-
-        if emit_seek_done {
-            log_msg!(self.log, "search", "seek done freq={freq_khz}");
-            self.sink.send_native_event("seek_done");
-        }
     }
 
     fn handle_stereo_status(&self, params: &[u8]) {
@@ -340,6 +526,40 @@ impl HciCore {
 
         {
             let mut s = self.state.lock().unwrap();
+
+            if let Some(cancel) = &mut s.cancel {
+                cancel.terminal = true;
+
+                if cancel.kind == CancelKind::Seek
+                    && let Some(freq_khz) = cancel.restore_khz
+                {
+                    s.cancel = None;
+                    let publish = !s.is_busy()
+                        && !s.tune_pending
+                        && s.published_frequency_khz != Some(freq_khz as u32);
+
+                    if publish {
+                        s.published_frequency_khz = Some(freq_khz as u32);
+                        s.reset_rds();
+                    }
+
+                    drop(s);
+                    self.event_cond.notify_all();
+
+                    if publish {
+                        let mut patch = RadioStatePatch::station_metadata_reset();
+                        patch.frequency_khz = Some(freq_khz);
+                        self.sink.send_radio_state_patch(&patch);
+                    }
+                }
+
+                return;
+            }
+
+            if s.awaiting_search_status && (s.seek_active || s.scan_active) {
+                return;
+            }
+
             current_freq = s.current_frequency_khz;
 
             if s.scan_active {
@@ -398,6 +618,28 @@ impl HciCore {
         log_msg!(self.log, "metric", "sinr={sinr} rmssi={rmssi}");
 
         let mut patch = RadioStatePatch::empty();
+
+        {
+            let mut s = self.state.lock().unwrap();
+
+            if !s.is_rds_event_active() {
+                return;
+            }
+
+            let has_sync = params[8] != 0;
+            let sync_loss_expired = !has_sync
+                && s.sync_lost.is_some_and(|at| {
+                    at.elapsed() >= crate::backend::qcom_controls::RDS_LOSS_GRACE
+                });
+
+            if has_sync {
+                s.sync_lost = None;
+            } else if sync_loss_expired {
+                s.reset_rds();
+                patch = RadioStatePatch::station_metadata_reset();
+            }
+        }
+
         patch.sinr = MetricPatch::Value(sinr);
         patch.rmssi = MetricPatch::Value(rmssi);
         self.sink.send_radio_state_patch(&patch);

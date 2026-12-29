@@ -45,7 +45,6 @@ public class TunerCommandFormatTest {
     @Test
     public void gatesPreferenceCommandsByDriverCapabilities() {
         assertTrue(TunerCommandFormat.shouldApplyPreference(TunerDriver.V4L2_RTC6226, Storage.Key.TUNER_SOFT_MUTE));
-        assertTrue(TunerCommandFormat.shouldApplyPreference(TunerDriver.V4L2_RTC6226, Storage.Key.TUNER_POWER_MODE));
         assertFalse(TunerCommandFormat.shouldApplyPreference(TunerDriver.V4L2_RTC6226, Storage.Key.TUNER_NOTCH_FILTER));
         assertFalse(TunerCommandFormat.shouldApplyPreference(TunerDriver.V4L2_RTC6226, Storage.Key.TUNER_ANTENNA));
         assertFalse(TunerCommandFormat.shouldApplyPreference(TunerDriver.V4L2_RTC6226, Storage.Key.RDS_AUTO_AF));

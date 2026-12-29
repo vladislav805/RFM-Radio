@@ -117,9 +117,9 @@ public class NativeEventParserTest {
         assertTrue(callback.patches.isEmpty());
         assertEquals(1, callback.tunerDisabledCount);
 
-        parser.handle(new MapJsonObject().put("type", "search_progress").put("count", 4));
-        parser.handle(new MapJsonObject().put("type", "search_done").put("stations", new ListJsonArray(88000, 101700)));
-        parser.handle(new MapJsonObject().put("type", "search_failed"));
+        NativeEventParser.handleSearch(new MapJsonObject().put("type", "search_progress").put("count", 4), callback);
+        NativeEventParser.handleSearch(new MapJsonObject().put("type", "search_done").put("stations", new ListJsonArray(88000, 101700)), callback);
+        NativeEventParser.handleSearch(new MapJsonObject().put("type", "search_failed"), callback);
 
         assertEquals(1, callback.searchProgressCounts.size());
         assertEquals(Integer.valueOf(4), callback.searchProgressCounts.get(0));
@@ -268,13 +268,75 @@ public class NativeEventParserTest {
         assertEquals(2, callback.patches.size());
     }
 
+    @Test
+    public void rtFirstPiAndZeroPiPsOmissionFlowThroughParserAndRadioState() {
+        final RadioState state = new RadioState();
+
+        // Fresh tune -> RT-only patch with PI (no PS) establishes RadioState PI immediately.
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("frequency", 103400)
+                .put("rds", new MapJsonObject()
+                        .put("rt", "First RT Only")
+                        .put("pi", "0A1B")));
+        final RadioStatePatch firstRtPatch = callback.patches.get(0);
+        final int firstMask = state.applyPatch(firstRtPatch);
+        assertTrue((firstMask & RadioState.SET_PI) != 0);
+        assertEquals("", state.getPs());
+        assertEquals("First RT Only", state.getRt());
+        assertEquals("0A1B", state.getPi());
+
+        // Zero-PI PS omits "pi" -> parser leaves patch.getPi() null and RadioState retains "0A1B".
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("rds", new MapJsonObject()
+                        .put("ps", "  DFM   ")
+                        .put("pty", 10)));
+        final RadioStatePatch zeroPsPatch = callback.patches.get(1);
+        assertNull(zeroPsPatch.getPi());
+        final int zeroPsMask = state.applyPatch(zeroPsPatch);
+        assertEquals(0, zeroPsMask & RadioState.SET_PI);
+        assertEquals("DFM", state.getPs());
+        assertEquals(10, state.getPty());
+        assertEquals("0A1B", state.getPi());
+
+        // Explicit retune reset clears PI; subsequent fresh zero-PI PS leaves PI empty.
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("frequency", 102800)
+                .put("rds", new MapJsonObject()
+                        .put("ps", "")
+                        .put("rt", "")
+                        .put("pi", "")));
+        state.applyPatch(callback.patches.get(2));
+        assertEquals("", state.getPi());
+
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("rds", new MapJsonObject()
+                        .put("ps", "ZERO PS ")
+                        .put("pty", 11)));
+        state.applyPatch(callback.patches.get(3));
+        assertEquals("ZERO PS", state.getPs());
+        assertEquals("", state.getPi());
+
+        // Iris lowercase unpadded hex PI on RT-first is preserved verbatim in RadioState.
+        parser.handle(new MapJsonObject()
+                .put("type", "state")
+                .put("rds", new MapJsonObject()
+                        .put("rt", "Iris RT")
+                        .put("pi", "a1b")));
+        state.applyPatch(callback.patches.get(4));
+        assertEquals("a1b", state.getPi());
+    }
+
     private void applyFields(final RadioState state, final MapJsonObject fields) {
         parser.handle(new MapJsonObject().put("type", "state")
                 .put("rds", new MapJsonObject().put("rt_plus", fields)));
         state.applyPatch(callback.patches.get(callback.patches.size() - 1));
     }
 
-    private static final class RecordingCallback implements FMEventCallback {
+    private static final class RecordingCallback implements FMEventCallback, FMEventCallback.Scan {
         final List<TunerStatus> statuses = new ArrayList<>();
         final List<RadioStatePatch> patches = new ArrayList<>();
         final List<Integer> searchProgressCounts = new ArrayList<>();

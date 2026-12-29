@@ -341,7 +341,7 @@ public final class PcmRecorderSession {
                 while (true) {
                     short[] data = queue.poll();
                     if (data == null) {
-                        if (finishRequested) {
+                        if (finishRequested && queue.isEmpty()) {
                             break;
                         }
                         data = queue.take();

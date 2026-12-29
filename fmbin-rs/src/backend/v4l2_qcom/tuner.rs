@@ -50,6 +50,18 @@ impl QcomCore {
             .set_ctrl(qcom_controls::V4L2_CTRL_ANTENNA, antenna as i32)
     }
 
+    fn iris_tuner(region: StartupRegion, mode: protocol::StereoMode) -> v4l2::V4l2Tuner {
+        let profile = get_region_profile(region);
+        v4l2::V4l2Tuner {
+            index: 0,
+            tuner_type: v4l2::V4L2_TUNER_RADIO,
+            rangelow: khz_to_freq(profile.lower_frequency_khz),
+            rangehigh: khz_to_freq(profile.upper_frequency_khz),
+            audmode: mode as u32,
+            ..Default::default()
+        }
+    }
+
     /// Configures V4L2 tuner band limits (and Iris region CID; on RTC6226 preserves `audmode`).
     pub(super) fn apply_band(&self, region: StartupRegion) -> bool {
         let Some(fd) = self.v4l2.fd() else {
@@ -60,13 +72,9 @@ impl QcomCore {
 
         match self.variant {
             QcomVariant::Iris => {
-                let tuner = v4l2::V4l2Tuner {
-                    index: 0,
-                    tuner_type: v4l2::V4L2_TUNER_RADIO,
-                    rangelow: khz_to_freq(profile.lower_frequency_khz),
-                    rangehigh: khz_to_freq(profile.upper_frequency_khz),
-                    ..v4l2::V4l2Tuner::default()
-                };
+                let mut current = self.current_region.lock().unwrap();
+                let mode = self.storage.lock().unwrap().stereo_type;
+                let tuner = Self::iris_tuner(region, mode);
 
                 if self.v4l2.dev.set_tuner(fd, &tuner).is_err() {
                     return false;
@@ -76,8 +84,22 @@ impl QcomCore {
                     .v4l2
                     .set_ctrl(qcom_controls::V4L2_CTRL_REGION, profile.legacy_band)
                 {
-                    *self.current_region.lock().unwrap() = region;
+                    *current = region;
                     return true;
+                }
+
+                let tuner_failed = self
+                    .v4l2
+                    .dev
+                    .set_tuner(fd, &Self::iris_tuner(*current, mode))
+                    .is_err();
+
+                if tuner_failed {
+                    log_msg!(
+                        self.log,
+                        "error",
+                        "failed to restore Iris tuner after REGION failure"
+                    );
                 }
 
                 false
@@ -179,9 +201,17 @@ impl QcomCore {
 
         // Update expected frequency and drop trusted PI immediately so any
         // queued AF list from the previous station is rejected as stale.
-        self.current_frequency_khz
-            .store(frequency_khz as i32, Ordering::Release);
-        self.trusted_pi.store(0, Ordering::Release);
+        // A synchronous completion can already have published a new PI.
+        {
+            let scan = self.scan_state.lock().unwrap();
+
+            if scan.tune_pending || scan.is_scan_in_progress() {
+                self.current_frequency_khz
+                    .store(frequency_khz as i32, Ordering::Release);
+                self.reset_pi_state();
+            }
+        }
+
         log_msg!(
             self.log,
             "tune",
@@ -278,9 +308,81 @@ impl QcomCore {
         self.v4l2.set_ctrl(v4l2::V4L2_CID_AUDIO_MUTE, mode as i32)
     }
 
+    fn reconcile_soft_mute(&self, desired: bool, initial: bool) -> bool {
+        let id = qcom_controls::V4L2_CTRL_SOFT_MUTE;
+        let actual = self.v4l2.get_ctrl(id);
+
+        if actual == Some(i32::from(desired)) {
+            return true;
+        }
+
+        // Known hard mute implementations either preserve the byte or force ON.
+        // With no usable readback, only OFF needs recovery after startup.
+        if desired && !initial && !matches!(actual, Some(0 | 1)) {
+            log_msg!(
+                self.log,
+                "audio",
+                "soft mute unavailable; retaining requested ON"
+            );
+            return true;
+        }
+
+        self.v4l2.set_ctrl(id, i32::from(desired))
+    }
+
+    pub(super) fn set_requested_soft_mute(&self, enabled: bool) -> bool {
+        if self.variant == QcomVariant::Rtc6226 {
+            return self
+                .v4l2
+                .set_ctrl(qcom_controls::V4L2_CTRL_SOFT_MUTE, i32::from(enabled));
+        }
+
+        let mut requested = self.requested_soft_mute.lock().unwrap();
+
+        if !self.reconcile_soft_mute(enabled, true) {
+            return false;
+        }
+
+        *requested = Some(enabled);
+        true
+    }
+
+    pub(super) fn unmute(&self, startup: Option<bool>) -> bool {
+        self.unmute_locked(startup, &mut self.requested_soft_mute.lock().unwrap())
+    }
+
+    fn unmute_locked(&self, startup: Option<bool>, requested: &mut Option<bool>) -> bool {
+        if !self.apply_mute(false) {
+            log_msg!(self.log, "error", "hard unmute failed");
+            return false;
+        }
+
+        let desired = startup
+            .or(*requested)
+            .filter(|_| self.variant == QcomVariant::Iris);
+
+        if let Some(desired) = desired {
+            if !self.reconcile_soft_mute(desired, startup.is_some()) {
+                log_msg!(
+                    self.log,
+                    "error",
+                    "soft mute restoration failed desired={desired}"
+                );
+                return false;
+            }
+
+            *requested = Some(desired);
+        }
+
+        true
+    }
+
     pub(super) fn unmute_after_scan(&self) {
-        if self.scan_muted.swap(false, Ordering::AcqRel) {
-            let _ = self.apply_mute(false);
+        let mut requested = self.requested_soft_mute.lock().unwrap();
+
+        if self.scan_muted.load(Ordering::Acquire) {
+            let _ = self.unmute_locked(None, &mut requested);
+            self.scan_muted.store(false, Ordering::Release);
         }
     }
 
@@ -297,7 +399,15 @@ impl QcomCore {
 
         match self.variant {
             QcomVariant::Iris => {
-                tuner.audmode = mode as u32;
+                let region = self.current_region.lock().unwrap();
+                tuner = Self::iris_tuner(*region, mode);
+
+                if self.v4l2.dev.set_tuner(fd, &tuner).is_err() {
+                    return false;
+                }
+
+                self.storage.lock().unwrap().stereo_type = mode;
+                return true;
             }
             QcomVariant::Rtc6226 => {
                 // Preserve the RTC6226 frequency range when changing only audmode.

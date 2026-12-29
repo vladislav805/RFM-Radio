@@ -14,6 +14,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 public class PcmRecorderSessionTest {
     @Test
@@ -308,6 +311,60 @@ public class PcmRecorderSessionTest {
             result[i] = (short) (start + i);
         }
         return result;
+    }
+
+    @Test
+    public void stopDuringRdsUpdateFinalizesOnceBeforeReplacement() throws Throwable {
+        final PcmRecorderSession session = new PcmRecorderSession(10, 2, 0);
+        final RdsSnapshot live = new RdsSnapshot(102400, "METRO", "", "7895");
+        final CountDownLatch accepted = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CountDownLatch stopping = new CountDownLatch(1);
+        final FakeRecorder first = new FakeRecorder() {
+            @Override
+            public void recordRds(long positionMillis, RdsSnapshot snapshot) {
+                if (snapshot == live) {
+                    accepted.countDown();
+
+                    try {
+                        assertTrue(release.await(3, TimeUnit.SECONDS));
+                    } catch (InterruptedException error) {
+                        throw new AssertionError(error);
+                    }
+                }
+
+                super.recordRds(positionMillis, snapshot);
+            }
+        };
+
+        session.start(first);
+        session.append(sequence(0, 2), 2);
+        final ExecutorService pool = Executors.newFixedThreadPool(2);
+
+        try {
+            Future<?> update = pool.submit(() -> session.updateRds(live));
+            assertTrue(accepted.await(1, TimeUnit.SECONDS));
+            Future<?> stop = pool.submit(() -> {
+                stopping.countDown();
+                session.stop();
+            });
+            assertTrue(stopping.await(1, TimeUnit.SECONDS));
+            release.countDown();
+            update.get(2, TimeUnit.SECONDS);
+            stop.get(2, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            session.stop();
+        }
+
+        session.clearHistory();
+        final FakeRecorder next = new FakeRecorder();
+        session.start(next);
+        session.stop();
+        assertEquals(1, first.stopCount());
+        assertEquals(java.util.Arrays.asList(0L, 100L), first.rdsTimes);
+        assertEquals(java.util.Collections.singletonList(RdsSnapshot.EMPTY), next.rdsStates);
     }
 
     private static class FakeRecorder implements IFMRecorder {

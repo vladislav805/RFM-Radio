@@ -484,6 +484,10 @@ pub fn parse_rds_ecc_payload(payload: &[u8]) -> Option<&'static str> {
 /// Parses standard V4L2 raw RDS blocks (3 bytes per block: lsb, msb, block_id)
 /// looking for RDS group 1A variant 0 and decoding the ISO country code.
 pub fn parse_v4l2_raw_rds_ecc(payload: &[u8]) -> Option<&'static str> {
+    parse_v4l2_raw_rds_ecc_with_pi(payload).map(|(_, iso)| iso)
+}
+
+pub fn parse_v4l2_raw_rds_ecc_with_pi(payload: &[u8]) -> Option<(u16, &'static str)> {
     if payload.len() < RDS_RAW_TUPLE_SIZE {
         return None;
     }
@@ -527,7 +531,7 @@ pub fn parse_v4l2_raw_rds_ecc(payload: &[u8]) -> Option<&'static str> {
                 let country_code = rds_decode_pi_country_code(pi);
 
                 if let Some(iso) = decode_rds_country_iso(ecc, country_code) {
-                    return Some(iso);
+                    return Some((pi, iso));
                 }
             }
 

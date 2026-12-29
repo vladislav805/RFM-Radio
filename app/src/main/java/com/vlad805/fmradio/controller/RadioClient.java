@@ -11,7 +11,6 @@ import androidx.annotation.Nullable;
 
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.enums.Direction;
-import com.vlad805.fmradio.enums.PowerMode;
 import com.vlad805.fmradio.service.FMService;
 import com.vlad805.fmradio.service.audio.AudioOutput;
 
@@ -178,10 +177,6 @@ public final class RadioClient {
 
     public boolean isSpectrumActive() {
         return mController != null && mController.isSpectrumActive();
-    }
-
-    public void setPowerMode(@NonNull final PowerMode mode) {
-        executeOrEnqueue(controller -> controller.setPowerMode(mode));
     }
 
     public void setExtendedSignalInfo(final boolean enabled) {

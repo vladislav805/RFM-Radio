@@ -38,8 +38,9 @@ import com.vlad805.fmradio.diagnostics.DiagnosticLogCollector;
 import com.vlad805.fmradio.recordings.RecordingAudioPlayer;
 import com.vlad805.fmradio.enums.ButtonAction;
 import com.vlad805.fmradio.enums.Direction;
-import com.vlad805.fmradio.enums.PowerMode;
 import com.vlad805.fmradio.enums.RecordingFormat;
+import com.vlad805.fmradio.RFMApplication;
+import com.vlad805.fmradio.service.fm.RecordError;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.models.FavoriteStation;
@@ -123,7 +124,12 @@ public class FMService extends Service implements RadioServiceController, FMEven
     private Storage mStorage;
     private RadioState mState;
     private boolean mSessionActive = false;
+    private Scan mScan;
+    private int mPendingScanRestoreKhz = 0;
+    private long mScanRestoreToken = 0L;
     private boolean mSpectrumActive = false;
+    private boolean mCaptureActive;
+    private boolean mRecordAction;
     private boolean mDestroyed = false;
     private boolean mLastNotifiedRecording = false;
     private Boolean mLastSessionPlaying;
@@ -141,6 +147,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
     };
 
     private final SharedPreferences.OnSharedPreferenceChangeListener mPreferenceChangeListener = this::onPreferenceChanged;
+    private final RFMApplication.VisibilityListener mAppVisibilityListener = () -> runOnMainThread(this::onAppBecameVisible);
 
     private final FavoriteController.OnFavoritesChangeListener mFavoritesListener =
             (currentListName, stations) -> runOnMainThread(() -> {
@@ -232,7 +239,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
     };
 
-    private void runOnMainThread(@NonNull final Runnable action) {
+    protected void runOnMainThread(@NonNull final Runnable action) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             action.run();
         } else {
@@ -256,6 +263,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
         createMediaSession();
 
         mStorage.registerOnChangeListener(mPreferenceChangeListener);
+
+        if (getApplication() instanceof RFMApplication) {
+            ((RFMApplication) getApplication()).addVisibilityListener(mAppVisibilityListener);
+        }
 
         mTunerDriverKind = TunerDriverDetector.getTunerDriver();
         mTunerDriver = mTunerDriverKind != TunerDriver.NONE
@@ -303,7 +314,16 @@ public class FMService extends Service implements RadioServiceController, FMEven
             }
 
             case ACTION_RECORD_START: {
-                startRecord();
+                // Private notification/widget PendingIntent. MediaSession commands
+                // and delayed binder calls do not inherit this exemption.
+                mRecordAction = true;
+
+                try {
+                    startRecord();
+                } finally {
+                    mRecordAction = false;
+                }
+
                 break;
             }
 
@@ -378,6 +398,11 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
     @Override
     public void setFrequency(final int kHz) {
+        cancelPendingScanRestore();
+        applyFrequencyCommand(kHz);
+    }
+
+    protected void applyFrequencyCommand(final int kHz) {
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
             mTunerDriver.setFrequency(kHz);
         }
@@ -385,6 +410,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
     @Override
     public void jump(@NonNull final Direction direction) {
+        cancelPendingScanRestore();
+
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
             mTunerDriver.jump(direction.getValue());
         }
@@ -392,6 +419,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
     @Override
     public void hwSeek(@NonNull final Direction direction) {
+        cancelPendingScanRestore();
+
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
             mWidgetSeeking = true;
             mMainHandler.removeCallbacks(mClearWidgetSeeking);
@@ -404,19 +433,66 @@ public class FMService extends Service implements RadioServiceController, FMEven
     @Override
     public void hwSearch() {
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
-            mTunerDriver.hwSearch();
+            final int restoreKhz = mPendingScanRestoreKhz > 0
+                    ? mPendingScanRestoreKhz
+                    : mState.getFrequency();
+            final long startToken = cancelPendingScanRestore();
+            mScan = new Scan(restoreKhz > 0 ? restoreKhz : 0, startToken);
+            mTunerDriver.hwSearch(mScan);
         }
     }
 
     @Override
     public void cancelHwSearch() {
+        final Scan cancelled = mScan;
+        mScan = null;
+        final int restoreKhz = cancelled != null && cancelled.restoreFrequencyKhz > 0
+                ? cancelled.restoreFrequencyKhz
+                : mPendingScanRestoreKhz;
+
         if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
-            mTunerDriver.cancelHwSearch();
+            if (restoreKhz > 0) {
+                final long token = ++mScanRestoreToken;
+                mPendingScanRestoreKhz = restoreKhz;
+                mTunerDriver.cancelHwSearch(() -> runOnMainThread(() -> {
+                    if (mScanRestoreToken != token || mPendingScanRestoreKhz != restoreKhz) {
+                        return;
+                    }
+
+                    mPendingScanRestoreKhz = 0;
+                    restorePreScanFrequency(restoreKhz);
+                }));
+            } else {
+                mTunerDriver.cancelHwSearch();
+            }
+        } else {
+            cancelPendingScanRestore();
         }
+    }
+
+    private long cancelPendingScanRestore() {
+        mPendingScanRestoreKhz = 0;
+        return ++mScanRestoreToken;
+    }
+
+    private void restorePreScanFrequency(final int targetKhz) {
+        if (
+                targetKhz <= 0 ||
+                mDestroyed ||
+                mTunerDriver == null ||
+                mState == null ||
+                mState.getStatus() != TunerStatus.ENABLED
+        ) {
+            return;
+        }
+
+        setFrequency(targetKhz);
     }
 
     @Override
     public void startSpectrum() {
+        cancelPendingScanRestore();
+
         if (mTunerDriver == null || mState.getStatus() != TunerStatus.ENABLED) {
             return;
         }
@@ -443,13 +519,6 @@ public class FMService extends Service implements RadioServiceController, FMEven
     @Override
     public boolean isSpectrumActive() {
         return mSpectrumActive;
-    }
-
-    @Override
-    public void setPowerMode(@NonNull final PowerMode mode) {
-        if (mTunerDriver != null && mState.getStatus() == TunerStatus.ENABLED) {
-            mTunerDriver.setPowerMode(mode.getValue());
-        }
     }
 
     @Override
@@ -529,6 +598,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
     @Override
     public void removeEventListener(@NonNull final EventListener listener) {
         mEventListeners.remove(listener);
+
+        if (mScan != null) {
+            mScan.listeners.remove(listener);
+        }
     }
 
     // --- Session & service teardown ---
@@ -538,6 +611,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
      * while keeping service-level listeners alive for bound UI clients.
      */
     private void stopPlaybackSession(final boolean gracefulTunerDisable) {
+        mScan = null;
+        cancelPendingScanRestore();
         final TunerStatus previousStatus = mState.getStatus();
         final boolean wasActive = mSessionActive
                 || previousStatus != TunerStatus.IDLE
@@ -642,6 +717,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
             mStorage.unregisterOnChangeListener(mPreferenceChangeListener);
         }
 
+        if (getApplication() instanceof RFMApplication) {
+            ((RFMApplication) getApplication()).removeVisibilityListener(mAppVisibilityListener);
+        }
+
         if (mFavoriteController != null) {
             mFavoriteController.removeOnChangeListener(mFavoritesListener);
         }
@@ -722,6 +801,9 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 case ROOT_ACCESS_DENIED:
                 case FATAL_ERROR: {
                     Log.e(TAG, "Session aborted with status=" + status);
+                    mScan = null;
+                    cancelPendingScanRestore();
+                    mSpectrumActive = false;
                     mSessionActive = false;
                     mAppliedAutoAf = null;
 
@@ -774,40 +856,64 @@ public class FMService extends Service implements RadioServiceController, FMEven
         });
     }
 
-    @Override
-    public void onSearchProgress(final int count) {
-        runOnMainThread(() -> {
-            if (mDestroyed) {
-                return;
-            }
-            for (final EventListener listener : mEventListeners) {
-                listener.onSearchProgress(count);
-            }
-        });
-    }
+    // Only the main thread reads or changes scan ownership and listener membership.
+    private final class Scan implements FMEventCallback.Scan {
+        final Set<EventListener> listeners = new CopyOnWriteArraySet<>(mEventListeners);
+        final int restoreFrequencyKhz;
+        final long startToken;
 
-    @Override
-    public void onSearchDone(@NonNull final int[] stations) {
-        runOnMainThread(() -> {
-            if (mDestroyed) {
-                return;
-            }
-            for (final EventListener listener : mEventListeners) {
-                listener.onSearchDone(stations);
-            }
-        });
-    }
+        Scan(final int restoreFrequencyKhz, final long startToken) {
+            this.restoreFrequencyKhz = restoreFrequencyKhz;
+            this.startToken = startToken;
+        }
 
-    @Override
-    public void onSearchFailed() {
-        runOnMainThread(() -> {
-            if (mDestroyed) {
-                return;
-            }
-            for (final EventListener listener : mEventListeners) {
-                listener.onSearchFailed();
-            }
-        });
+        @Override public void onSearchProgress(final int count) {
+            runOnMainThread(() -> {
+                if (mDestroyed || mScan != this) {
+                    return;
+                }
+
+                for (EventListener listener : listeners) {
+                    listener.onSearchProgress(count);
+                }
+            });
+        }
+
+        @Override public void onSearchDone(@NonNull final int[] stations) {
+            runOnMainThread(() -> {
+                if (mDestroyed || mScan != this) {
+                    return;
+                }
+
+                mScan = null;
+
+                for (EventListener listener : listeners) {
+                    listener.onSearchDone(stations);
+                }
+
+                if (stations.length == 0 && restoreFrequencyKhz > 0 && mScanRestoreToken == startToken) {
+                    restorePreScanFrequency(restoreFrequencyKhz);
+                }
+            });
+        }
+
+        @Override public void onSearchFailed() {
+            runOnMainThread(() -> {
+                if (mDestroyed || mScan != this) {
+                    return;
+                }
+
+                mScan = null;
+
+                for (EventListener listener : listeners) {
+                    listener.onSearchFailed();
+                }
+
+                if (restoreFrequencyKhz > 0 && mScanRestoreToken == startToken) {
+                    restorePreScanFrequency(restoreFrequencyKhz);
+                }
+            });
+        }
     }
 
     @Override
@@ -958,7 +1064,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         updateWidget();
     }
 
-    private void updateWidget() {
+    protected void updateWidget() {
         if (mState == null) {
             return;
         }
@@ -997,7 +1103,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                         !isHciQcom,
                         refreshAudioRoute
                 );
-                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy);
+                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy, this::setCaptureActive);
                 routingAudio.setRemoteVolumeHost(this::setMediaSessionRemoteVolume);
                 audioService = routingAudio;
                 break;
@@ -1020,7 +1126,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                             }
                         }
                 );
-                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy);
+                final RoutingAudioService routingAudio = new RoutingAudioService(this, policy, this::setCaptureActive);
                 routingAudio.setRemoteVolumeHost(this::setMediaSessionRemoteVolume);
                 audioService = routingAudio;
                 break;
@@ -1072,7 +1178,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
     }
 
-    private static RdsSnapshot createRdsSnapshot(final RadioState state) {
+    static RdsSnapshot createRdsSnapshot(final RadioState state) {
         return new RdsSnapshot(
                 state.getFrequency(),
                 state.getPs(),
@@ -1422,9 +1528,78 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 recording
         );
 
-        final int serviceType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                : 0;
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType);
+        ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification,
+                foregroundType(Build.VERSION.SDK_INT, mCaptureActive)
+        );
+    }
+
+    // The caller passes SDK_INT explicitly so the API boundaries can be tested on the JVM.
+    @android.annotation.SuppressLint("InlinedApi")
+    static int foregroundType(int sdk, boolean capturing) {
+        if (sdk < Build.VERSION_CODES.Q) {
+            return 0;
+        }
+
+        return ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK |
+                (sdk >= Build.VERSION_CODES.R && capturing ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0);
+    }
+
+    static boolean canOpenCapture(int sdk, boolean visible, boolean userAction) {
+        return sdk < Build.VERSION_CODES.R || visible || userAction;
+    }
+
+    private void onAppBecameVisible() {
+        if (
+                mDestroyed ||
+                !mSessionActive ||
+                mState == null ||
+                mState.getStatus() != TunerStatus.ENABLED ||
+                !(mAudioService instanceof RoutingAudioService)
+        ) {
+            return;
+        }
+
+        ((RoutingAudioService) mAudioService).retryDeferredPreRoll();
+    }
+
+    private void setCaptureActive(boolean active) throws RecordError {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || mCaptureActive == active) {
+            return;
+        }
+
+        if (
+                active &&
+                (
+                    mDestroyed ||
+                    !mSessionActive ||
+                    !canOpenCapture(
+                            Build.VERSION.SDK_INT,
+                            ((RFMApplication) getApplication()).hasVisibleActivity(),
+                            mRecordAction
+                    )
+                )
+        ) {
+            throw RecordError.captureDeferred("Open RFM Radio to start FM capture");
+        }
+
+        mCaptureActive = active;
+
+        if (mDestroyed || !mSessionActive) {
+            return;
+        }
+
+        try {
+            updateNotification();
+        } catch (RuntimeException denied) {
+            mCaptureActive = false;
+            Log.w(TAG, "Cannot update FM capture foreground type", denied);
+
+            if (active) {
+                throw new RecordError("Open RFM Radio and allow audio recording");
+            }
+        }
     }
 }
