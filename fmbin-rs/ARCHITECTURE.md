@@ -460,6 +460,10 @@ attempts `dlopen()` across those paths before falling back to `"libfm-hci.so"`.
 Changing region at runtime also updates emphasis and RDS standard. All
 backends clamp the current frequency to the new limits when necessary.
 
+On S610, `apply_band` requests `V4L2_CID_TUNE_DEEMPHASIS` (`0x00a10901`)
+on enable and region changes. The menu uses 1 for 50 µs and 2 for 75 µs.
+A failed de-emphasis write logs a warning and allows tuning to continue.
+
 Earlier reverse-engineering notes reported that a stock FM2 application was
 observed writing vendor region `4` while controlling actual limits through
 explicit lower/upper controls. Current code intentionally uses the table above.

@@ -12,8 +12,8 @@ pub const S610_CID_AUDIO_VOLUME: u32 = 0x0098_0905;
 /// Standard V4L2 audio mute control (S610 polarity: `0 = mute`, `1 = unmute`).
 pub const S610_CID_AUDIO_MUTE: u32 = 0x0098_0909;
 
-/// Standard V4L2 de-emphasis filter control (`1 = 50 us`, `2 = 75 us`).
-pub const S610_CID_TUNE_DEEMPHASIS: u32 = 0x0098_0932;
+/// `V4L2_CID_FM_RX_CLASS_BASE + 1` selects de-emphasis (`1 = 50 us`, `2 = 75 us`).
+pub const S610_CID_TUNE_DEEMPHASIS: u32 = 0x00a1_0901;
 
 /// S610 inverted mute polarity: `0` mutes hardware audio output.
 pub const S610_MUTE_ON: i32 = 0;

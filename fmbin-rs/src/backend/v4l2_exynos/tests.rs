@@ -185,6 +185,32 @@ impl V4l2Device for FakeS610Device {
 }
 
 #[test]
+fn uses_fm_rx_deemphasis_on_enable_and_region_changes() {
+    let dev = FakeS610Device::new();
+    let backend = V4l2ExynosBackend::with_deps(dev.clone(), RecordingEventSink::new());
+    let cfg = StartupConfig {
+        frequency_khz: 88_100,
+        region: StartupRegion::Europe,
+        spacing_khz: 100,
+        ..Default::default()
+    };
+
+    backend.enable(&cfg).unwrap();
+    backend.set_region(StartupRegion::UnitedStates).unwrap();
+    backend.set_region(StartupRegion::Japan).unwrap();
+    backend.disable().unwrap();
+
+    // Pin the Linux V4L2 control ID independently of the backend constant.
+    let ctrls = dev.ctrls.lock().unwrap();
+    let values: Vec<_> = ctrls
+        .iter()
+        .filter_map(|&(id, value)| (id == 0x00a1_0901).then_some(value))
+        .collect();
+    assert_eq!(values, [1, 2, 1]);
+    assert!(!ctrls.iter().any(|&(id, _)| id == 0x0098_0932));
+}
+
+#[test]
 fn enables_clamps_metrics_and_handles_volume_and_signal_threshold() {
     let dev = FakeS610Device::new();
     let sink = RecordingEventSink::new();
