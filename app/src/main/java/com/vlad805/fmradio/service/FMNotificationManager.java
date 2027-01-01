@@ -70,7 +70,7 @@ public final class FMNotificationManager {
                 mContext.getString(R.string.app_name) + " recordings",
                 NotificationManager.IMPORTANCE_LOW
         );
-        recordChannel.setDescription(mContext.getString(R.string.notification_recorded, "", 0f, ""));
+        recordChannel.setDescription(mContext.getString(R.string.toast_record_ended));
         makeChannelSilent(recordChannel);
 
         final NotificationChannel recordingChannel = new NotificationChannel(
@@ -245,7 +245,7 @@ public final class FMNotificationManager {
                 .setAutoCancel(false)
                 .setOngoing(true)
                 .setColor(mContext.getResources().getColor(R.color.record_active))
-                .addAction(R.drawable.ic_record_off, mContext.getString(R.string.seek_down), pendingRecordStop)
+                .addAction(R.drawable.ic_record_off, mContext.getString(R.string.record_stop), pendingRecordStop)
                 .setStyle(new androidx.media.app.NotificationCompat.MediaStyle().setShowActionsInCompactView(0));
 
         mNotificationManager.notify(NOTIFICATION_RECORD_ID, builder.build());
@@ -255,9 +255,18 @@ public final class FMNotificationManager {
         mNotificationManager.cancel(NOTIFICATION_RECORD_ID);
     }
 
-    public void showRecordingResult(@NonNull final RecordingResult result, final boolean showSavedNotification) {
-        final int size = result.getSizeBytes();
-        final int duration = result.getDurationSeconds();
+    public void showRecordingResult(
+            @NonNull final RecordingResult result,
+            final boolean interrupted,
+            final boolean showSavedNotification
+    ) {
+        final int outcome = interrupted ? R.string.record_interrupted_saved : R.string.toast_record_ended;
+        final String title = mContext.getString(outcome);
+        final String summary = mContext.getString(
+                R.string.recording_summary,
+                getTimeStringBySeconds(result.getDurationSeconds()),
+                result.getSizeBytes() / 1024f / 1024f
+        );
         final String filename = result.getDisplayName();
         final String uri = result.getRecordingUri();
         final String filePath = result.getRecordingFilePath();
@@ -288,19 +297,14 @@ public final class FMNotificationManager {
                     RecordingsActivity.createIntent(mContext, relativePath),
                     FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE
             );
+            final String details = mContext.getString(R.string.notification_recorded, summary, filename);
             final NotificationCompat.Builder builder = new NotificationCompat.Builder(mContext, CHANNEL_RECORD_ID)
                     .setSmallIcon(R.drawable.ic_radio)
                     .setContentIntent(pendingOpen)
                     .setAutoCancel(true)
-                    .setContentTitle(mContext.getString(R.string.app_name))
-                    .setContentText(
-                            mContext.getString(
-                                    R.string.notification_recorded,
-                                    getTimeStringBySeconds(duration),
-                                    size / 1024f / 1024f,
-                                    filename
-                            )
-                    )
+                    .setContentTitle(title)
+                    .setContentText(details)
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(details))
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .addAction(
@@ -312,13 +316,6 @@ public final class FMNotificationManager {
             mNotificationManager.notify(notificationTag, RecordingDeleteActivity.NOTIFICATION_ID, builder.build());
         }
 
-        final String message = mContext.getString(
-                R.string.toast_record_ended,
-                filename,
-                size / 1024f / 1024f,
-                getTimeStringBySeconds(duration)
-        );
-
-        Toast.makeText(mContext, message, Toast.LENGTH_LONG).show();
+        Toast.makeText(mContext, title + "\n" + summary, Toast.LENGTH_LONG).show();
     }
 }

@@ -1229,7 +1229,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 				configurePreRollEntries(preference, mEstimatedSampleRateHz);
 				applyPreRollValue(preference, pendingValue);
 			} else {
-				Toast.makeText(requireContext(), R.string.record_permissions_required, Toast.LENGTH_LONG).show();
+				Toast.makeText(requireContext(), R.string.record_permission_denied, Toast.LENGTH_LONG).show();
 			}
 
 			return;

@@ -2,6 +2,7 @@ package com.vlad805.fmradio.helper;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -75,7 +76,7 @@ public final class RadioPermissionHelper {
      * otherwise prompts the user and runs {@code onGranted} upon approval.
      */
     public void runWithRecordingPermissions(@NonNull final Runnable onGranted) {
-        if (hasRecordingPermissions()) {
+        if (hasRecordingPermissions(mActivity)) {
             onGranted.run();
             return;
         }
@@ -131,10 +132,10 @@ public final class RadioPermissionHelper {
                 return;
             }
 
-            if (hasRecordingPermissions()) {
+            if (hasRecordingPermissions(mActivity)) {
                 pending.run();
             } else {
-                mToast.text(mActivity.getString(R.string.record_permissions_required)).show();
+                mToast.text(mActivity.getString(R.string.record_permission_denied)).show();
             }
         }
 
@@ -169,17 +170,17 @@ public final class RadioPermissionHelper {
         }
     }
 
-    private boolean hasRecordingPermissions() {
+    public static boolean hasRecordingPermissions(@NonNull final Context context) {
         final boolean hasRecordAudio =
-                ContextCompat.checkSelfPermission(mActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
 
-        if (!RecordingStorage.requiresStoragePermission(mActivity)) {
+        if (!RecordingStorage.requiresStoragePermission(context)) {
             return hasRecordAudio;
         }
 
         return (
                 hasRecordAudio &&
-                ContextCompat.checkSelfPermission(mActivity, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         );
     }
 

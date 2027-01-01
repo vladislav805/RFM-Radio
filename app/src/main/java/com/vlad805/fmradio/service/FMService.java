@@ -42,6 +42,7 @@ import com.vlad805.fmradio.enums.RecordingFormat;
 import com.vlad805.fmradio.RFMApplication;
 import com.vlad805.fmradio.service.fm.RecordError;
 import com.vlad805.fmradio.enums.TunerDriver;
+import com.vlad805.fmradio.helper.RadioPermissionHelper;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.models.FavoriteStation;
 import com.vlad805.fmradio.service.audio.AudioLifecycle;
@@ -207,7 +208,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 onInternalStateChanged(mState.applyRecordingStopped());
                 syncEffectiveAutoAf();
                 mNotifications.cancelRecordingProgress();
-                mNotifications.showRecordingResult(result, mStorage.isRecordingShowNotify());
+                mNotifications.showRecordingResult(result, false, mStorage.isRecordingShowNotify());
+
                 for (final EventListener listener : mEventListeners) {
                     listener.onRecordingFinished(result);
                 }
@@ -226,8 +228,8 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 onInternalStateChanged(mState.applyRecordingStopped());
                 syncEffectiveAutoAf();
                 mNotifications.cancelRecordingProgress();
-                mNotifications.showRecordingResult(partialResult, mStorage.isRecordingShowNotify());
-                Toast.makeText(FMService.this, R.string.record_interrupted_saved, Toast.LENGTH_LONG).show();
+                mNotifications.showRecordingResult(partialResult, true, mStorage.isRecordingShowNotify());
+
                 for (final EventListener listener : mEventListeners) {
                     listener.onRecordingFailed(error.getMessage());
                 }
@@ -576,7 +578,16 @@ public class FMService extends Service implements RadioServiceController, FMEven
             } catch (final Throwable e) {
                 Log.e(TAG, "Failed to start recording", e);
                 mRecordingListener = null;
-                final String message = e.getMessage() != null ? e.getMessage() : "Recording start failed";
+                final int message;
+
+                if (!RadioPermissionHelper.hasRecordingPermissions(this)) {
+                    message = R.string.record_permission_denied;
+                } else if (e instanceof RecordError && ((RecordError) e).isCaptureDeferred()) {
+                    message = R.string.record_open_app;
+                } else {
+                    message = R.string.record_start_failed;
+                }
+
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             }
         } else {
@@ -1612,7 +1623,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
             Log.w(TAG, "Cannot update FM capture foreground type", denied);
 
             if (active) {
-                throw new RecordError("Open RFM Radio and allow audio recording");
+                throw RecordError.captureDeferred("Open RFM Radio and allow audio recording");
             }
         }
     }
