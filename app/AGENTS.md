@@ -286,8 +286,9 @@ acknowledges the target.
   `tuner_region` (1=EU, 2=JP, 3=JP wide, 4=US), `tuner_spacing` (1=50, 2=100,
   3=200 kHz), `tuner_stereo_mode`, `tuner_soft_mute`, `tuner_notch_filter`,
   `tuner_antenna`, `tuner_signal_threshold`, `rds_auto_af`,
-  `recording_directory`/`recording_filename` (templates `$f $y $m $d $h $i $s
-  $r`), `recording_mode`, `recording_save_past`,
+  `recording_directory_template`, `recording_filename_template`,
+  `recording_format`, `recording_bitrate_mp3`, `recording_bitrate_opus`,
+  `recording_channels`, `recording_pre_roll_seconds`, `recording_disable_auto_af`,
   `recording_show_notify`, `app_auto_startup`, `app_favorites_columns`, `app_theme`,
   `audio_stop_on_disconnect`, `app_button_notification`, `app_button_widget`,
   `app_button_headset`, `notification_show_ps`. Feature availability is driven by
@@ -297,6 +298,9 @@ acknowledges the target.
   `V4L2_RTC6226` disables no-op `notch_filter`, `antenna`, and `auto_af` controls
   while keeping `soft_mute`, `jp_wide`, stereo detection, and AF
   display; unresolved `NONE` does not disable UI controls.
+- Keep recording templates in sync with `RecordSchemaHelper`. Both templates
+  support `{year}`, `{month}`, `{date}`, `{hour}`, `{minute}`, `{second}`,
+  `{frequency}` and `{pi}`. Only the filename template offers `{counter}`.
 - Use `StereoMode` for saved reception policy. Only `supportsPreferStereo()`
   exposes the experimental option. Display and send auto on unsupported or
   unresolved drivers without persisting that fallback. Migrate the old Boolean once (true to auto, false to mono).

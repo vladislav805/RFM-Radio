@@ -513,9 +513,9 @@ RDS: FMService.onInternalStateChanged -> updateRds(RdsSnapshot)
 - `RecordingMetadataIO.java` / `OggOpusTagRewriter.java` / `OggCrc32.java` —
   container-level readers/writers for WAV `rfmr`, MP3 ID3v2 `PRIV`, and Ogg Opus `OpusTags`.
 - `RecordingStorage.java` — target factory: directory/filename templates
-  from `recording_directory`/`recording_filename` with
-  `RecordSchemaHelper.prepareString` (`$f` frequency×10, `$y $m $d $h $i
-  $s`, `$r` random); temp files in `cacheDir/recordings`; API ≥ 29 →
+  from `recording_directory_template` and `recording_filename_template` via
+  `RecordSchemaHelper.prepareString`. Legacy dollar templates remain unused.
+  Temporary files live in `cacheDir/recordings`. API ≥ 29 →
   MediaStore (`Music/RFM-Recordings/…`, IS_PENDING, copy after recording),
   below → direct file. Sanitizing rejects `..`, `/`, `\`.
   `requiresStoragePermission()`: `< Q` only. `deletePublished()` via ContentResolver or file (canonical
