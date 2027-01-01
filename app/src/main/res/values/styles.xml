@@ -111,4 +111,9 @@
 		<item name="cornerSizeBottomLeft">16dp</item>
 		<item name="cornerSizeBottomRight">16dp</item>
 	</style>
+
+	<!-- RemoteViews uses the platform TextView. Before API 26 it cannot autosize. -->
+	<style name="WidgetFrequency">
+		<item name="android:textSize">14sp</item>
+	</style>
 </resources>

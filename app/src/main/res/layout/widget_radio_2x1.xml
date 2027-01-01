@@ -66,12 +66,10 @@
     </LinearLayout>
 
     <!-- Bottom section: Signal bars (left) and Power button (right) -->
-    <LinearLayout
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_widget_2x1_bottom"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
         android:paddingStart="14dp"
         android:paddingTop="5dp"
         android:paddingEnd="12dp"
@@ -80,16 +78,13 @@
         <include
             layout="@layout/widget_signal_bars"
             android:layout_width="wrap_content"
-            android:layout_height="14dp" />
-
-        <View
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_height="16dp"
+            android:layout_gravity="start|center_vertical" />
 
         <FrameLayout
             android:layout_width="34dp"
-            android:layout_height="34dp">
+            android:layout_height="34dp"
+            android:layout_gravity="end|center_vertical">
 
             <ImageButton
                 android:id="@+id/widget_btn_power"
@@ -112,6 +107,6 @@
                 android:indeterminateTint="@color/widget_btn_power_on_icon"
                 android:visibility="gone" />
         </FrameLayout>
-    </LinearLayout>
+    </FrameLayout>
 
 </LinearLayout>
