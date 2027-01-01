@@ -24,11 +24,6 @@ public abstract class RecordService implements IFMRecorder {
         DONE
     }
 
-    /**
-     * Minimal delay for update
-     */
-    private static final int MIN_DELAY_PING = 750;
-
     private final Context mContext;
 
     /**
@@ -76,10 +71,7 @@ public abstract class RecordService implements IFMRecorder {
      */
     private long mStarted;
 
-    /**
-     * Last broadcasting
-     */
-    private long mLast;
+    private int mLastReportedSeconds;
 
     /** Number of interleaved PCM samples accepted by the encoder. */
     private long mRecordedPcmSamples;
@@ -133,8 +125,10 @@ public abstract class RecordService implements IFMRecorder {
         }
 
         mState = State.RECORDING;
+        mLastReportedSeconds = getDurationSeconds();
+
         if (mListener != null) {
-            mListener.onRecordingStarted(getDurationSeconds(), mRecordLength, getDisplayPath());
+            mListener.onRecordingStarted(mLastReportedSeconds, mRecordLength, getDisplayPath());
         }
     }
 
@@ -155,11 +149,13 @@ public abstract class RecordService implements IFMRecorder {
                 return;
             }
 
-            final long now = System.currentTimeMillis();
-            if (now - mLast > MIN_DELAY_PING) {
-                mLast = now;
+            final int seconds = getDurationSeconds();
+
+            if (seconds > mLastReportedSeconds) {
+                mLastReportedSeconds = seconds;
+
                 if (mListener != null) {
-                    mListener.onRecordingProgress(getDurationSeconds(), mRecordLength, getDisplayPath());
+                    mListener.onRecordingProgress(seconds, mRecordLength, getDisplayPath());
                 }
             }
         }

@@ -263,7 +263,7 @@ public class RadioStateTest {
 
         assertEquals(RadioState.SET_RECORDING, state.applyRecordingStopped());
         assertFalse(state.isRecording());
-        assertEquals(-1L, state.getRecordingStarted());
+        assertEquals(-1L, state.getRecordingDuration());
 
         assertEquals(AudioOutput.HEADPHONES, state.getAudioOutput());
         assertEquals(RadioState.SET_AUDIO_OUTPUT, state.applyAudioOutput(AudioOutput.SPEAKER));
@@ -272,5 +272,22 @@ public class RadioStateTest {
         assertEquals(AudioOutput.BLUETOOTH, state.getAudioOutput());
         assertEquals(RadioState.SET_AUDIO_OUTPUT, state.applyAudioOutput(AudioOutput.HEADPHONES));
         assertEquals(AudioOutput.HEADPHONES, state.getAudioOutput());
+    }
+
+    @Test
+    public void recordingFollowsAcceptedSecondsAcrossDelaysAndRestarts() {
+        final RadioState state = new RadioState();
+        state.applyRecordingStarted(5);
+        assertEquals(5L, state.getRecordingDuration());
+        assertEquals(0, state.applyRecordingProgress(4));
+        state.applyRecordingProgress(59);
+        assertEquals(59L, state.getRecordingDuration());
+        assertEquals(0, state.applyRecordingProgress(59));
+        state.applyRecordingProgress(60);
+        assertEquals(60L, state.getRecordingDuration());
+        state.applyRecordingStopped();
+        assertEquals(0, state.applyRecordingProgress(61));
+        state.applyRecordingStarted(0);
+        assertEquals(0L, state.getRecordingDuration());
     }
 }

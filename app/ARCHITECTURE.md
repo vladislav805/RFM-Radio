@@ -475,8 +475,11 @@ RDS: FMService.onInternalStateChanged -> updateRds(RdsSnapshot)
   detaches the list before flushing, serializing or notifying listeners.
 - `RecordService.java` (abstract) — state machine
   IDLE/RECORDING/FINISHING/DONE. `startRecord` creates the file via
-  `RecordingStorage.create()` and invokes `RecordingListener.onRecordingStarted(...)`. `record()` passes PCM to the selected writer and throttles
-  `onRecordingProgress(...)` (≥ 750 ms); `stopRecord()` flushes the encoder,
+  `RecordingStorage.create()` and invokes `RecordingListener.onRecordingStarted(...)`. `record()` passes PCM to the selected writer and emits
+  `onRecordingProgress(...)` when accepted PCM crosses a whole second.
+  `RadioState` keeps that duration for the controls and widget. The recording
+  notification uses the same count. The UI has no independent clock.
+  `stopRecord()` flushes the encoder,
   closes streams, `RecordingTarget.commit()`/`abort()`,
   and notifies `onRecordingCompleted(RecordingResult)` or
   `onRecordingFailed(IOException)`. Duration =

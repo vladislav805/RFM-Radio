@@ -6,6 +6,9 @@ import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.*;
 
 import static org.junit.Assert.*;
@@ -20,12 +23,19 @@ public class RecordConcurrencyTest {
         final CountDownLatch entered = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         final File output = new File(files.getRoot(), "out");
-        final short[] samples = new short[104];
+        final short[] samples;
         int count;
         boolean fail;
         RfmMetadata metadata;
 
-        Encoder() { super(null, 102400, null, 10, null); }
+        Encoder() {
+            this(null, 104);
+        }
+
+        Encoder(final RecordingListener listener, final int capacity) {
+            super(null, 102400, null, 10, listener);
+            samples = new short[capacity];
+        }
 
         @Override RecordingTarget createTarget() {
             return new RecordingTarget(null, new File(files.getRoot(), "temp"), output, "", "out", "", "");
@@ -53,6 +63,48 @@ public class RecordConcurrencyTest {
             System.arraycopy(data, 0, samples, count, length);
             count += length;
             return 0;
+        }
+    }
+
+    @Test
+    public void progressUsesAcceptedFramesEvenWhenChunksArriveInABurst() throws Throwable {
+        final List<Integer> seconds = new ArrayList<>();
+        final RecordingListener listener = new RecordingListener() {
+            @Override
+            public void onRecordingStarted(final int duration, final int size, final String path) {
+                seconds.add(duration);
+            }
+
+            @Override
+            public void onRecordingProgress(final int duration, final int size, final String path) {
+                seconds.add(duration);
+            }
+
+            @Override
+            public void onRecordingCompleted(final RecordingResult result) {
+                assertEquals(7, result.getDurationSeconds());
+            }
+
+            @Override
+            public void onRecordingFailed(final Throwable error) {
+                throw new AssertionError(error);
+            }
+        };
+
+        final Encoder encoder = new Encoder(listener, 144);
+        encoder.release.countDown();
+        encoder.startRecord(5000);
+
+        try {
+            // At 10 stereo frames per second the history accounts for 100 samples.
+            encoder.record(new short[100], 100);
+            encoder.record(new short[18], 18);
+            assertEquals(Arrays.asList(5), seconds);
+            encoder.record(new short[2], 2);
+            encoder.record(new short[24], 24);
+            assertEquals(Arrays.asList(5, 6, 7), seconds);
+        } finally {
+            encoder.stopRecord();
         }
     }
 

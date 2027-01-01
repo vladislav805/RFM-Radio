@@ -116,8 +116,8 @@ public final class RadioState {
     // Is recording started
     private boolean recording = false;
 
-    // Effective recording start timestamp, shifted back by included pre-roll
-    private long recordingStarted = -1L;
+    // Whole seconds accepted by the encoder, including the actual pre-roll.
+    private long recordingSeconds = -1L;
 
     // Active audio output route
     private AudioOutput audioOutput = AudioOutput.HEADPHONES;
@@ -350,18 +350,22 @@ public final class RadioState {
 
     public int applyRecordingStarted(final int durationSeconds) {
         recording = true;
-        recordingStarted = System.currentTimeMillis() - Math.max(0, durationSeconds) * 1000L;
+        recordingSeconds = Math.max(0, durationSeconds);
         return SET_RECORDING;
     }
 
     public int applyRecordingProgress(final int durationSeconds) {
-        recordingStarted = System.currentTimeMillis() - Math.max(0, durationSeconds) * 1000L;
+        if (!recording || durationSeconds <= recordingSeconds) {
+            return 0;
+        }
+
+        recordingSeconds = durationSeconds;
         return SET_RECORDING;
     }
 
     public int applyRecordingStopped() {
         recording = false;
-        recordingStarted = -1L;
+        recordingSeconds = -1L;
         return SET_RECORDING;
     }
 
@@ -403,20 +407,7 @@ public final class RadioState {
     }
 
     public long getRecordingDuration() {
-        return recording ? (System.currentTimeMillis() - recordingStarted) / 1000 : -1L;
-    }
-
-    public long getRecordingStarted() {
-        return recordingStarted;
-    }
-
-    /**
-     * Sets the effective recording start, including any pre-roll duration.
-     *
-     * @param recordingStarted Start timestamp in milliseconds
-     */
-    void setRecordingStarted(final long recordingStarted) {
-        this.recordingStarted = recordingStarted;
+        return recording ? recordingSeconds : -1L;
     }
 
     @NonNull
@@ -434,7 +425,7 @@ public final class RadioState {
                 // ", ps='" + ps + '\'' +
                 // ", rt='" + rt + '\'' +
                 ", rec_st=" + recording +
-                ", rec_be=" + recordingStarted +
+                ", rec_sec=" + recordingSeconds +
                 '}';
     }
 }

@@ -45,7 +45,6 @@ import static com.vlad805.fmradio.Utils.getTimeStringBySeconds;
  */
 public final class MainControlsView {
     private static final long SEEK_PROGRESS_TIMEOUT_MS = 4000L;
-    private static final long RECORD_TICK_INTERVAL_MS = 500L;
 
     private final View mRoot;
     private final Context mContext;
@@ -78,31 +77,12 @@ public final class MainControlsView {
     private Boolean mLastRecordingState;
     @Nullable
     private RadioState mLastState;
-    private boolean mRecordTickerRunning = false;
     private boolean mPowerSeeking = false;
 
     private final Runnable mClearPowerSeeking = () -> {
         if (mPowerSeeking) {
             mPowerSeeking = false;
             updatePowerButtonProgress(mLastState != null ? mLastState.getStatus() : TunerStatus.IDLE);
-        }
-    };
-
-    private final Runnable mRecordTicker = new Runnable() {
-        @Override
-        public void run() {
-            if (mLastState == null || !mLastState.isRecording()) {
-                mRecordTickerRunning = false;
-                return;
-            }
-
-            final long durationSec = Math.max(0L, mLastState.getRecordingDuration());
-
-            if (mRecordDuration != null) {
-                mRecordDuration.setText(getTimeStringBySeconds(durationSec));
-            }
-
-            mUiHandler.postDelayed(this, RECORD_TICK_INTERVAL_MS);
         }
     };
 
@@ -323,14 +303,7 @@ public final class MainControlsView {
 
         if (isRecording) {
             startRecordPulseAnimation();
-
-            if (!mRecordTickerRunning) {
-                mRecordTickerRunning = true;
-                mUiHandler.post(mRecordTicker);
-            }
         } else {
-            mUiHandler.removeCallbacks(mRecordTicker);
-            mRecordTickerRunning = false;
             stopRecordPulseAnimation();
         }
     }
@@ -472,9 +445,7 @@ public final class MainControlsView {
     }
 
     public void release() {
-        mUiHandler.removeCallbacks(mRecordTicker);
         mUiHandler.removeCallbacks(mClearPowerSeeking);
-        mRecordTickerRunning = false;
         stopRecordPulseAnimation();
 
         if (mPowerColorAnimator != null) {
