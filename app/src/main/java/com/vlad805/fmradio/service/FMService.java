@@ -156,7 +156,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 }
             });
 
-    private final RecordingListener mRecordingListener = new RecordingListener() {
+    @Nullable
+    private RecordingListener mRecordingListener;
+
+    private final class SessionRecordingListener implements RecordingListener {
         @Override
         public void onRecordingStarted(
                 final int initialDurationSeconds,
@@ -164,9 +167,10 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 @NonNull final String displayPath
         ) {
             runOnMainThread(() -> {
-                if (mDestroyed || !mSessionActive) {
+                if (mDestroyed || mRecordingListener != this || !mSessionActive) {
                     return;
                 }
+
                 onInternalStateChanged(mState.applyRecordingStarted(initialDurationSeconds));
                 syncEffectiveAutoAf();
             });
@@ -179,9 +183,14 @@ public class FMService extends Service implements RadioServiceController, FMEven
                 @NonNull final String displayPath
         ) {
             runOnMainThread(() -> {
-                if (mDestroyed || !mState.isRecording()) {
+                if (
+                        mDestroyed ||
+                        mRecordingListener != this ||
+                        !mState.isRecording()
+                ) {
                     return;
                 }
+
                 onInternalStateChanged(mState.applyRecordingProgress(durationSeconds));
                 mNotifications.showRecordingProgress(durationSeconds, sizeBytes);
             });
@@ -190,9 +199,11 @@ public class FMService extends Service implements RadioServiceController, FMEven
         @Override
         public void onRecordingCompleted(@NonNull final RecordingResult result) {
             runOnMainThread(() -> {
-                if (mDestroyed) {
+                if (mDestroyed || mRecordingListener != this) {
                     return;
                 }
+
+                mRecordingListener = null;
                 onInternalStateChanged(mState.applyRecordingStopped());
                 syncEffectiveAutoAf();
                 mNotifications.cancelRecordingProgress();
@@ -207,9 +218,11 @@ public class FMService extends Service implements RadioServiceController, FMEven
         public void onRecordingInterrupted(@NonNull final RecordingResult partialResult, @NonNull final Throwable error) {
             Log.e(TAG, "Recording interrupted", error);
             runOnMainThread(() -> {
-                if (mDestroyed) {
+                if (mDestroyed || mRecordingListener != this) {
                     return;
                 }
+
+                mRecordingListener = null;
                 onInternalStateChanged(mState.applyRecordingStopped());
                 syncEffectiveAutoAf();
                 mNotifications.cancelRecordingProgress();
@@ -225,19 +238,22 @@ public class FMService extends Service implements RadioServiceController, FMEven
         public void onRecordingFailed(@NonNull final Throwable error) {
             Log.e(TAG, "Recording failed", error);
             runOnMainThread(() -> {
-                if (mDestroyed) {
+                if (mDestroyed || mRecordingListener != this) {
                     return;
                 }
+
+                mRecordingListener = null;
                 onInternalStateChanged(mState.applyRecordingStopped());
                 syncEffectiveAutoAf();
                 mNotifications.cancelRecordingProgress();
                 Toast.makeText(FMService.this, R.string.record_save_failed, Toast.LENGTH_LONG).show();
+
                 for (final EventListener listener : mEventListeners) {
                     listener.onRecordingFailed(error.getMessage());
                 }
             });
         }
-    };
+    }
 
     protected void runOnMainThread(@NonNull final Runnable action) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -544,7 +560,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
     @Override
     public void startRecord() {
-        if (mState.getStatus() != TunerStatus.ENABLED) {
+        if (mState.getStatus() != TunerStatus.ENABLED || mRecordingListener != null) {
             return;
         }
 
@@ -554,14 +570,12 @@ public class FMService extends Service implements RadioServiceController, FMEven
         }
         if (mAudioService instanceof IAudioRecordable) {
             try {
-                final RecordService recorder = getPreferredRecorder();
-                if (recorder == null) {
-                    Toast.makeText(this, R.string.service_record_unsupported, Toast.LENGTH_LONG).show();
-                    return;
-                }
+                mRecordingListener = new SessionRecordingListener();
+                final RecordService recorder = getPreferredRecorder(mRecordingListener);
                 ((IAudioRecordable) mAudioService).startRecord(recorder);
             } catch (final Throwable e) {
                 Log.e(TAG, "Failed to start recording", e);
+                mRecordingListener = null;
                 final String message = e.getMessage() != null ? e.getMessage() : "Recording start failed";
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             }
@@ -1198,7 +1212,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
      * Returns preferred by user audio recorder (WAV / MP3 / Opus)
      * @return Recorder
      */
-    private RecordService getPreferredRecorder() {
+    private RecordService getPreferredRecorder(@NonNull final RecordingListener listener) {
         final RecordingFormat format = mStorage.getRecordingFormat();
         final int channels = mStorage.getRecordingChannels();
         final int kHz = mState.getFrequency() > 0 ? mState.getFrequency() : mStorage.getLastFrequency();
@@ -1208,7 +1222,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
 
         switch (format) {
             case WAV:
-                return new RecordRawService(this, kHz, pi, sampleRate, channels, mRecordingListener);
+                return new RecordRawService(this, kHz, pi, sampleRate, channels, listener);
 
             case OPUS:
                 return new RecordOpusService(
@@ -1218,7 +1232,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                         sampleRate,
                         mStorage.getRecordingOpusBitrateKbps(),
                         channels,
-                        mRecordingListener
+                        listener
                 );
 
             case MP3:
@@ -1230,7 +1244,7 @@ public class FMService extends Service implements RadioServiceController, FMEven
                         sampleRate,
                         mStorage.getRecordingMp3BitrateKbps(),
                         channels,
-                        mRecordingListener
+                        listener
                 );
         }
     }

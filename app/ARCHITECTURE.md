@@ -145,7 +145,9 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `PCM_LOOPBACK` (`LightAudioService`), `NONE` → no hardware audio.
 - `getPreferredRecorder()`: `recording_format` + bitrate + `recording_channels` →
   WAV (`RecordRawService`) / MP3 96–320 kbps (`RecordLameService`) / Opus 48–160 kbps (`RecordOpusService`),
-  each supporting stereo (2 ch) or downmixed mono (1 ch) and receiving `mRecordingListener` + initial RDS PI.
+  each supporting stereo (2 ch) or downmixed mono (1 ch). Each recording has
+  its own listener. The service checks listener identity on the main thread
+  and blocks another start until the current recording finishes.
   The sample rate comes from `mAudioService.getPcmFormat().sampleRateHz()` (48000 on
   routed capture, 44100 on loopback).
 - Notifications (`service/FMNotificationManager.java`): playback id 1027
