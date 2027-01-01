@@ -4,7 +4,7 @@
 
 ## Summary
 
-**Conclusion for one Poco X3 Pro.** Disabling signal-dependent blending removed many long intervals of identical channels and sometimes increased output width even when the stereo status stayed high. It left short collapses, could increase high-frequency energy and could not recover missing stereo. The evidence supports studying an opt-in preference.
+**Conclusion for one Poco X3 Pro.** Disabling signal-dependent blending removed many long intervals of identical channels and sometimes increased output width even when the stereo status stayed high. It left short collapses, could increase high-frequency energy and could not recover missing stereo. RFM exposes this request as an [experimental preference](../fm/stereo-blend.md#settings-and-backend-support) on Qualcomm HCI.
 
 ## Test environment
 
@@ -19,7 +19,7 @@ The [control blocks](controls.csv) use these labels for the four bytes of `SET_S
 | Name | Payload in wire order | Origin and test scope |
 |---|---|---|
 |A|`00 01 00 00`|RFM and public Helium automatic baseline|
-|B|`00 00 00 00`|A with signal blending disabled. Diagnostic only.|
+|B|`00 00 00 00`|A with signal blending disabled. Now available as `prefer_stereo`.|
 |M|`01 01 00 00`|RFM mono request, positive PCM control|
 |C|`00 01 01 01`|Iris default|
 |L|`00 00 01 01`|Iris lab combination with signal blending off|

@@ -66,6 +66,14 @@ public enum TunerDriver {
         return mSupportsJapanWide;
     }
 
+    public boolean supportsPreferStereo() {
+        return this == HCI_QCOM;
+    }
+
+    public boolean needsStereoAfterSpacing() {
+        return this != HCI_QCOM;
+    }
+
     public boolean supportsStereoDetection() {
         return mSupportsStereoDetection;
     }

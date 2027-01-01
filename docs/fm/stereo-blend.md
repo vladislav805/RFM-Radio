@@ -6,7 +6,7 @@
 
 A receiver can narrow the stereo image by reducing the difference between channels when reception deteriorates. This can suppress noise at the cost of spatial detail. See [how blending works](fundamentals.md).
 
-RFM [set_stereo](../../fmbin-rs/src/backend/hci_qcom/mod.rs) converts a Boolean preference to `SET_STEREO_MODE` (`0x4C06`). For `set_stereo 1` the first wire byte is **0**. For `set_stereo 0` it is **1**. See the [Helium structure](https://github.com/LineageOS/android_hardware_qcom_fm/blob/3253b05eba14f36a90058da25627013e354d4f76/helium/radio-helium.h#L374-L379), [Helium sender](https://github.com/LineageOS/android_hardware_qcom_fm/blob/3253b05eba14f36a90058da25627013e354d4f76/helium/radio_helium_hal_cmds.c#L277-L291) and [Iris structure](https://android.googlesource.com/kernel/msm/+/254332cac02452764e4f8a7757dd5d3e64e8d84e/include/uapi/media/radio-iris.h#272).
+RFM [set_stereo](../../fmbin-rs/src/backend/hci_qcom/mod.rs) converts a reception mode to `SET_STEREO_MODE` (`0x4C06`). For `set_stereo auto` the first wire byte is **0**. For `set_stereo mono` it is **1**. See the [Helium structure](https://github.com/LineageOS/android_hardware_qcom_fm/blob/3253b05eba14f36a90058da25627013e354d4f76/helium/radio-helium.h#L374-L379), [Helium sender](https://github.com/LineageOS/android_hardware_qcom_fm/blob/3253b05eba14f36a90058da25627013e354d4f76/helium/radio_helium_hal_cmds.c#L277-L291) and [Iris structure](https://android.googlesource.com/kernel/msm/+/254332cac02452764e4f8a7757dd5d3e64e8d84e/include/uapi/media/radio-iris.h#272).
 
 | Byte | Field | Evidence |
 |---:|---|---|
@@ -20,7 +20,7 @@ RFM [set_stereo](../../fmbin-rs/src/backend/hci_qcom/mod.rs) converts a Boolean 
 | Mode | Payload in wire order | Scope |
 |---|---|---|
 | Automatic (`auto`) | `00 01 00 00` | Current RFM default and public Helium baseline |
-| Prefer stereo (`prefer_stereo`) | `00 00 00 00` | Tested HCI alternative, unavailable through the Boolean preference |
+| Prefer stereo (`prefer_stereo`) | `00 00 00 00` | HCI only, may increase noise |
 | Mono (`mono`) | `01 01 00 00` | Current RFM mono choice |
 | Legacy Iris default | `00 01 01 01` | Historical reference |
 | Legacy Iris laboratory configuration | `00 00 01 01` | Research only |
@@ -40,7 +40,7 @@ Disabling signal blending reduced long intervals of identical channels on some s
 
 ## Preference and backend support
 
-Check the [storage getter](../../app/src/main/java/com/vlad805/fmradio/Storage.java) and [native request](../../fmbin-rs/src/backend/hci_qcom/mod.rs) together. In the Boolean implementation here, `tuner_stereo=true` selects Automatic and false selects Mono. The identifiers above describe the three-choice implementation in revision `131b3615af57e374dee40b83ed13da6f8bd446ff`. There, only `HCI_QCOM` offers Prefer stereo. For an unknown or unsupported driver that choice resolves to Automatic. Preserve both saved Boolean meanings when moving between implementations. [Qualcomm V4L2 and RTC6226](../backends/v4l2_qcom.md) and [Samsung S610](../backends/v4l2_exynos.md) use driver-specific stereo/mono controls.
+Only HCI exposes Prefer stereo. [Storage](../../app/src/main/java/com/vlad805/fmradio/Storage.java) migrates `tuner_stereo` true to Automatic and false to Mono. Unknown drivers and V4L2 use Automatic for a saved Prefer stereo choice without rewriting it.
 
 Automatic retains the Helium noise protection. Prefer stereo changes only byte 1, accepting potentially more hiss in exchange for less narrowing. Mono changes only byte 0 from Automatic, keeping the known baseline for the other fields. [Soft Mute](soft-mute.md) controls common gain independently.
 

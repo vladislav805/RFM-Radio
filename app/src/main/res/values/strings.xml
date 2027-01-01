@@ -185,9 +185,11 @@
 	<string name="main_error_launching_title">Fatal error</string>
     <string name="pref_header_rds">RDS (Radio Data System)</string>
 	<string name="pref_tuner_region">Region / band</string>
-    <string name="pref_tuner_stereo">Stereo</string>
-	<string name="pref_tuner_stereo_on">Use stereo if available</string>
-	<string name="pref_tuner_stereo_off">Always mono</string>
+    <string name="pref_tuner_stereo">Stereo mode</string>
+	<string name="pref_stereo_auto">Automatic</string>
+	<string name="pref_stereo_prefer">Prefer stereo</string>
+	<string name="pref_stereo_mono">Mono</string>
+	<string name="pref_stereo_prefer_description">Experimental. Reduces automatic stereo blending. Noise may increase. Stereo is not guaranteed.</string>
 	<string name="pref_tuner_soft_mute">Soft mute</string>
 	<string name="pref_tuner_soft_mute_on">Suppress noise when the FM signal is weak</string>
 	<string name="pref_tuner_soft_mute_off">Do not suppress weak-signal noise</string>

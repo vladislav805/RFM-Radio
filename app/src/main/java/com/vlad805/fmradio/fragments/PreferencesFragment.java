@@ -78,6 +78,7 @@ import com.vlad805.fmradio.diagnostics.DiagnosticLogCollector;
 import com.vlad805.fmradio.diagnostics.DiagnosticLogExporter;
 import com.vlad805.fmradio.enums.AppTheme;
 import com.vlad805.fmradio.enums.RecordingFormat;
+import com.vlad805.fmradio.enums.StereoMode;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.ProgressDialog;
 import com.vlad805.fmradio.helper.RecordSchemaHelper;
@@ -166,6 +167,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 
 		setPreferencesFromResource(R.xml.preferences, rootKey);
 
+		configureStereoMode(storage, driver);
 		configureBackendCapabilities(driver);
 		configureInteractivePreferences(driver);
 	}
@@ -618,6 +620,44 @@ public class PreferencesFragment extends PreferenceFragmentCompat implements Pre
 			final int color = token.valid ? validColor : errorColor;
 			editable.setSpan(new PlaceholderSpan(color), token.start, token.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 		}
+	}
+
+	private void configureStereoMode(final Storage storage, final TunerDriver driver) {
+		final ListPreference stereo = findPreference(Storage.Key.TUNER_STEREO_MODE);
+
+		if (stereo == null) {
+			return;
+		}
+
+		final String auto = getString(R.string.pref_stereo_auto);
+		final String mono = getString(R.string.pref_stereo_mono);
+		final String prefer = getString(R.string.pref_stereo_prefer);
+
+		if (driver.supportsPreferStereo()) {
+			stereo.setEntries(new String[]{auto, prefer, mono});
+			stereo.setEntryValues(
+					new String[]{
+							StereoMode.AUTO.getPreferenceValue(),
+							StereoMode.PREFER_STEREO.getPreferenceValue(),
+							StereoMode.MONO.getPreferenceValue()
+					}
+			);
+		} else {
+			stereo.setEntries(new String[]{auto, mono});
+			stereo.setEntryValues(new String[]{StereoMode.AUTO.getPreferenceValue(), StereoMode.MONO.getPreferenceValue()});
+		}
+
+		// The displayed fallback must never overwrite a saved choice on another backend.
+		stereo.setValue(storage.getStereoMode().effectiveFor(driver).getPreferenceValue());
+		stereo.setSummaryProvider(
+				pref -> StereoMode.PREFER_STEREO.getPreferenceValue().equals(stereo.getValue())
+						? prefer + "\n" + getString(R.string.pref_stereo_prefer_description)
+						: stereo.getEntry()
+		);
+		stereo.setOnPreferenceChangeListener((pref, value) -> {
+			storage.setStereoMode(StereoMode.fromPreferenceValue((String) value));
+			return true;
+		});
 	}
 
 	private void configureBackendCapabilities(final TunerDriver driver) {

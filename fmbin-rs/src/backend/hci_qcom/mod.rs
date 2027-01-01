@@ -29,7 +29,7 @@ use crate::backend::hci_qcom::state::{
 use crate::backend::{Backend, BackendKind, BackendResult};
 use crate::log_msg;
 use crate::protocol::state::{EventSink, RadioStatePatch};
-use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion};
+use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion, StereoMode};
 
 pub struct HciQcomBackend {
     core: Arc<HciCore>,
@@ -226,11 +226,11 @@ impl Backend for HciQcomBackend {
         log_msg!(
             self.core.log,
             "enable",
-            "startup freq={} region={} spacing={} stereo={} soft_mute={} antenna={} af={}",
+            "startup freq={} region={} spacing={} stereo={:?} soft_mute={} antenna={} af={}",
             config.frequency_khz,
             config.region.as_str(),
             config.spacing_khz,
-            i32::from(config.stereo),
+            config.stereo,
             i32::from(config.soft_mute),
             config.antenna,
             i32::from(config.auto_af)
@@ -759,10 +759,10 @@ impl Backend for HciQcomBackend {
         self.core.apply_rds_config(low_power, af)
     }
 
-    fn set_stereo(&self, enabled: bool) -> BackendResult {
+    fn set_stereo(&self, mode: StereoMode) -> BackendResult {
         let is_enabled = {
             let mut s = self.core.state.lock().unwrap();
-            s.stereo_requested = enabled;
+            s.stereo_requested = mode;
             s.enabled
         };
 
@@ -772,8 +772,8 @@ impl Backend for HciQcomBackend {
 
         // Helium HCI encodes 0 = stereo, 1 = mono.
         let req = protocol::HciFmStereoModeReq {
-            stereo_mode: if enabled { 0 } else { 1 },
-            sig_blend: 1,
+            stereo_mode: u8::from(mode == StereoMode::Mono),
+            sig_blend: u8::from(mode != StereoMode::PreferStereo),
             intf_blend: 0,
             most_switch: 0,
         };

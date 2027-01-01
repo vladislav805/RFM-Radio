@@ -97,12 +97,39 @@ impl SignalThreshold {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StereoMode {
+    #[default]
+    Auto,
+    PreferStereo,
+    Mono,
+}
+
+impl StereoMode {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "prefer_stereo" => Some(Self::PreferStereo),
+            "mono" => Some(Self::Mono),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn v4l2_stereo(self) -> Result<bool, &'static str> {
+        match self {
+            Self::Auto => Ok(true),
+            Self::Mono => Ok(false),
+            Self::PreferStereo => Err("ERR_UNSUPPORTED"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StartupConfig {
     pub frequency_khz: u32,
     pub region: StartupRegion,
     pub spacing_khz: i32,
-    pub stereo: bool,
+    pub stereo: StereoMode,
     pub soft_mute: bool,
     pub antenna: i32,
     pub auto_af: bool,
@@ -114,7 +141,7 @@ impl Default for StartupConfig {
             frequency_khz: 0,
             region: StartupRegion::Europe,
             spacing_khz: 0,
-            stereo: false,
+            stereo: StereoMode::Auto,
             soft_mute: true,
             antenna: 0,
             auto_af: false,
@@ -151,7 +178,7 @@ pub fn parse_startup_config<S: AsRef<str>>(args: &[S]) -> Result<StartupConfig, 
     let mut frequency_khz: Option<u32> = None;
     let mut region: Option<StartupRegion> = None;
     let mut spacing_khz: Option<i32> = None;
-    let mut stereo: Option<bool> = None;
+    let mut stereo: Option<StereoMode> = None;
     let mut soft_mute: Option<bool> = None;
     let mut antenna: Option<i32> = None;
     let mut auto_af: Option<bool> = None;
@@ -200,7 +227,7 @@ pub fn parse_startup_config<S: AsRef<str>>(args: &[S]) -> Result<StartupConfig, 
                     return Err("duplicate stereo");
                 }
 
-                stereo = Some(parse_bool_flag(value).ok_or("invalid stereo")?);
+                stereo = Some(StereoMode::parse(value).ok_or("invalid stereo")?);
             }
             "soft_mute" => {
                 if soft_mute.is_some() {

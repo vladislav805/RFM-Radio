@@ -9,7 +9,7 @@ use crate::backend::hci_qcom::ffi::FmHciTransport;
 use crate::backend::qcom_controls::{PiDecision, SameFreqPiGuard};
 use crate::log::Logger;
 use crate::protocol::state::{EventSink, RadioStatePatch};
-use crate::radio::config::{SignalThreshold, StartupRegion};
+use crate::radio::config::{SignalThreshold, StartupRegion, StereoMode};
 use crate::radio::region::{FM_EMPHASIS_50_US, FM_RDS_STANDARD_RDS, get_region_profile};
 use crate::radio::scan::ScanResultCollector;
 use crate::rds::parser::RdsPtynAssembler;
@@ -105,7 +105,7 @@ pub(super) struct HciState {
     pub(super) slimbus_enabled: bool,
 
     pub(super) low_power: bool,
-    pub(super) stereo_requested: bool,
+    pub(super) stereo_requested: StereoMode,
     pub(super) auto_af: bool,
     pub(super) soft_mute: bool,
     pub(super) antenna: i32,
@@ -180,7 +180,7 @@ impl HciState {
             close_done: false,
             slimbus_enabled: false,
             low_power: false,
-            stereo_requested: true,
+            stereo_requested: StereoMode::Auto,
             auto_af: false,
             soft_mute: true,
             antenna: 0,

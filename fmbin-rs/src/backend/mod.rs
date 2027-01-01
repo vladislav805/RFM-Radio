@@ -5,7 +5,7 @@ pub mod v4l2_base;
 pub mod v4l2_exynos;
 pub mod v4l2_qcom;
 
-use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion};
+use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion, StereoMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -40,7 +40,7 @@ pub trait Backend: Send + Sync {
     fn jump(&self, direction: i32) -> BackendResult<u32>;
     fn seek(&self, direction: i32) -> BackendResult;
     fn set_power_mode(&self, low_power: bool) -> BackendResult;
-    fn set_stereo(&self, enabled: bool) -> BackendResult;
+    fn set_stereo(&self, mode: StereoMode) -> BackendResult;
     fn set_volume(&self, _volume: i32) -> BackendResult {
         Ok(())
     }

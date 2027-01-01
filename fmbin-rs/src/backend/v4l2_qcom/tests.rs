@@ -514,12 +514,23 @@ fn direct_enable_preserves_rds_before_band_and_switches_sinr_to_rmssi() {
         frequency_khz: 101_100,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: true,
     };
+    assert_eq!(
+        backend.enable(&StartupConfig {
+            stereo: StereoMode::PreferStereo,
+            ..cfg
+        }),
+        Err("ERR_UNSUPPORTED")
+    );
     backend.enable(&cfg).unwrap();
+    assert_eq!(
+        backend.set_stereo(StereoMode::PreferStereo),
+        Err("ERR_UNSUPPORTED")
+    );
     assert!(backend.is_event_thread_started());
 
     // Verify RDS_ON precedes REGION and unmute (AUDIO_MUTE=0) is last.
@@ -578,7 +589,7 @@ fn firmware_fallback_to_direct_and_rollback_on_rds_error() {
         frequency_khz: 90_000,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -601,7 +612,7 @@ fn rtc6226_switches_to_fifo_read_on_enotty_and_reports_rxsubchans_stereo() {
         frequency_khz: 98_500,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -705,7 +716,7 @@ fn only_rtc6226_collects_a_final_unpaired_tune_at_the_lower_edge() {
                 frequency_khz: 90_000,
                 region,
                 spacing_khz: 100,
-                stereo: true,
+                stereo: StereoMode::Auto,
                 soft_mute: true,
                 antenna: 0,
                 auto_af: false,
@@ -757,7 +768,7 @@ fn search_starts_from_region_upper_edge_with_wrap_around() {
         frequency_khz: 98_500,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -827,7 +838,7 @@ fn spectrum_sweeps_50khz_and_restores_spacing_and_mute() {
         frequency_khz: 101_100,
         region: StartupRegion::Japan, // 76000..95000 kHz -> 381 points
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: false,
         antenna: 0,
         auto_af: false,
@@ -908,7 +919,7 @@ fn rtc6226_spectrum_does_not_publish_or_mutate_stereo_state() {
         frequency_khz: 82_500,
         region: StartupRegion::Japan,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -960,7 +971,7 @@ fn iris_signal_threshold_prefers_sinr_and_falls_back_to_legacy_signal_th() {
         frequency_khz: 98_500,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -1090,7 +1101,7 @@ fn rtc6226_skips_unsupported_antenna_af_and_oda_controls() {
         frequency_khz: 101_100,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 1,
         auto_af: true,
@@ -1166,7 +1177,7 @@ fn event_loop_retries_eintr_eagain_and_empty_reads_while_running() {
             frequency_khz: 101_100,
             region: StartupRegion::Europe,
             spacing_khz: 100,
-            stereo: true,
+            stereo: StereoMode::Auto,
             soft_mute: true,
             antenna: 0,
             auto_af: false,
@@ -1229,7 +1240,7 @@ fn fatal_event_read_during_muted_scan_cleans_up_and_allows_reenable() {
             frequency_khz: 98_500,
             region: StartupRegion::Europe,
             spacing_khz: 100,
-            stereo: true,
+            stereo: StereoMode::Auto,
             soft_mute: true,
             antenna: 0,
             auto_af: false,
@@ -1310,7 +1321,7 @@ fn disable_followed_by_reenable_succeeds_for_iris_and_rtc6226() {
             frequency_khz: 101_100,
             region: StartupRegion::Europe,
             spacing_khz: 100,
-            stereo: true,
+            stereo: StereoMode::Auto,
             soft_mute: true,
             antenna: 0,
             auto_af: false,
@@ -1360,7 +1371,7 @@ fn rtc6226_af_list_rejects_stale_and_malformed_and_clears_on_valid_empty() {
         frequency_khz: 101_100,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -1541,22 +1552,22 @@ fn iris_complete_tuner_writes_preserve_policy() {
         );
     };
 
-    backend.set_stereo(true).unwrap();
+    backend.set_stereo(StereoMode::Auto).unwrap();
     check(87500, 108000, 1);
     backend.core.on_stereo_mode_event(false);
     backend.set_region(StartupRegion::Europe).unwrap();
     check(87500, 108000, 1);
-    backend.set_stereo(false).unwrap();
+    backend.set_stereo(StereoMode::Mono).unwrap();
     backend.core.on_stereo_mode_event(true);
     backend.set_region(StartupRegion::Japan).unwrap();
     check(76000, 95000, 0);
     dev.reject_tuner.store(true, Ordering::SeqCst);
-    assert!(backend.set_stereo(true).is_err());
+    assert!(backend.set_stereo(StereoMode::Auto).is_err());
     dev.reject_tuner.store(false, Ordering::SeqCst);
     dev.reject_region.store(true, Ordering::SeqCst);
     assert!(backend.set_region(StartupRegion::Europe).is_err());
     check(76000, 95000, 0);
-    backend.set_stereo(true).unwrap();
+    backend.set_stereo(StereoMode::Auto).unwrap();
     check(76000, 95000, 1);
 }
 
@@ -1615,7 +1626,7 @@ fn legacy_rx_probes_before_mute_and_consumes_ready_without_tx() {
                 frequency_khz: 102400,
                 region: StartupRegion::Europe,
                 spacing_khz: 100,
-                stereo: true,
+                stereo: StereoMode::Auto,
                 soft_mute: true,
                 antenna: 0,
                 auto_af: false,
@@ -1648,7 +1659,7 @@ fn iris_soft_mute_reconciles_after_unmute_only_when_needed() {
                     frequency_khz: 102400,
                     region: StartupRegion::Europe,
                     spacing_khz: 100,
-                    stereo: true,
+                    stereo: StereoMode::Auto,
                     soft_mute: desired,
                     antenna: 0,
                     auto_af: false,
@@ -1731,7 +1742,11 @@ fn iris_region_round_trip_preserves_legal_station_and_reanchors_shifted_band() {
             frequency_khz: 88_400,
             region: StartupRegion::Europe,
             spacing_khz: 100,
-            stereo,
+            stereo: if stereo {
+                StereoMode::Auto
+            } else {
+                StereoMode::Mono
+            },
             soft_mute: true,
             antenna: 0,
             auto_af: false,
@@ -1946,7 +1961,7 @@ fn iris_rt_first_publishes_initial_pi_and_preserves_identity_on_followups() {
         frequency_khz: 103_400,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -2027,7 +2042,7 @@ fn iris_zero_pi_omits_pi_update_and_guard_preserves_change_and_retune_invariants
         frequency_khz: 102_800,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,

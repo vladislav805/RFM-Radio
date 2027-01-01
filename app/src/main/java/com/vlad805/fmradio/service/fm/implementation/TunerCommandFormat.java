@@ -1,6 +1,7 @@
 package com.vlad805.fmradio.service.fm.implementation;
 
 import com.vlad805.fmradio.Storage;
+import com.vlad805.fmradio.enums.StereoMode;
 import com.vlad805.fmradio.enums.TunerDriver;
 
 import java.util.Locale;
@@ -71,12 +72,16 @@ final class TunerCommandFormat {
         }
     }
 
+    static String stereoArgument(final TunerDriver driver, final StereoMode mode) {
+        return mode.effectiveFor(driver).getPreferenceValue();
+    }
+
     static String enable(
             final TunerDriver driver,
             final int frequencyKhz,
             final int regionId,
             final int spacingId,
-            final boolean stereo,
+            final StereoMode stereo,
             final boolean softMute,
             final int antenna,
             final boolean autoAf
@@ -86,36 +91,16 @@ final class TunerCommandFormat {
         final int effectiveAntenna = (!known || driver.supportsAntenna()) ? antenna : 0;
         final boolean effectiveAutoAf = (!known || driver.supportsAutoAf()) && autoAf;
 
-        return enable(
-                frequencyKhz,
-                regionId,
-                spacingId,
-                stereo,
-                effectiveSoftMute,
-                effectiveAntenna,
-                effectiveAutoAf
-        );
-    }
-
-    static String enable(
-            final int frequencyKhz,
-            final int regionId,
-            final int spacingId,
-            final boolean stereo,
-            final boolean softMute,
-            final int antenna,
-            final boolean autoAf
-    ) {
         return String.format(
                 Locale.US,
-                "enable freq=%d region=%s spacing=%d stereo=%d soft_mute=%d antenna=%d af=%d",
+                "enable freq=%d region=%s spacing=%d stereo=%s soft_mute=%d antenna=%d af=%d",
                 frequencyKhz,
                 regionName(regionId),
                 spacingKhz(spacingId),
-                stereo ? 1 : 0,
-                softMute ? 1 : 0,
-                antenna,
-                autoAf ? 1 : 0
+                stereoArgument(driver, stereo),
+                effectiveSoftMute ? 1 : 0,
+                effectiveAntenna,
+                effectiveAutoAf ? 1 : 0
         );
     }
 }

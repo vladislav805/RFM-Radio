@@ -182,9 +182,11 @@
 	<string name="main_error_launching_title">Schwerwiegender Fehler</string>
 	<string name="pref_header_rds">RDS (Radio Data System)</string>
 	<string name="pref_tuner_region">Region / Frequenzband</string>
-	<string name="pref_tuner_stereo">Stereo</string>
-	<string name="pref_tuner_stereo_on">Stereo verwenden, wenn verfügbar</string>
-	<string name="pref_tuner_stereo_off">Immer Mono</string>
+	<string name="pref_tuner_stereo">Stereomodus</string>
+	<string name="pref_stereo_auto">Automatisch</string>
+	<string name="pref_stereo_prefer">Stereo bevorzugen</string>
+	<string name="pref_stereo_mono">Mono</string>
+	<string name="pref_stereo_prefer_description">Experimentell. Reduziert die automatische Stereoverengung. Mehr Rauschen möglich. Stereo ist nicht garantiert.</string>
 	<string name="pref_tuner_soft_mute">Soft Mute</string>
 	<string name="pref_tuner_soft_mute_on">Rauschen bei schwachem FM-Signal unterdrücken</string>
 	<string name="pref_tuner_soft_mute_off">Rauschen bei schwachem Signal nicht unterdrücken</string>

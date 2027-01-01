@@ -111,8 +111,7 @@ relevant measurements when evaluating a hardware-dependent claim.
   The [stereo mapping](docs/fm/stereo-blend.md#configuration-by-purpose)
   for Qualcomm HCI `0x4C06` is Automatic (`auto`) = `00 01 00 00`,
   Prefer stereo (`prefer_stereo`) = `00 00 00 00`, Mono (`mono`) = `01 01 00 00`.
-  This checkout's Boolean preference exposes only Automatic (true) and
-  Mono (false). Preserve both meanings on migration. Only HCI has verified
+  Migrate tuner_stereo true to auto and false to mono. Only HCI has verified
   signal-blend control here. Keep Automatic as the fallback for unsupported
   Prefer stereo requests on V4L2 drivers. Disabling blending can increase
   hiss and cannot guarantee stereo. Changing the two trailing flags needs

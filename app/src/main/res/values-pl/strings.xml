@@ -206,9 +206,11 @@
 	<string name="main_error_launching_title">Fatalny bład</string>
     <string name="pref_header_rds">RDS (Radio Data System)</string>
 	<string name="pref_tuner_region">Region / zespół</string>
-    <string name="pref_tuner_stereo">Stereo</string>
-	<string name="pref_tuner_stereo_on">Używaj stereo jeśli dostępne</string>
-	<string name="pref_tuner_stereo_off">Zawsze mono</string>
+    <string name="pref_tuner_stereo">Tryb stereo</string>
+	<string name="pref_stereo_auto">Automatycznie</string>
+	<string name="pref_stereo_prefer">Preferuj stereo</string>
+	<string name="pref_stereo_mono">Mono</string>
+	<string name="pref_stereo_prefer_description">Tryb eksperymentalny. Ogranicza automatyczne zwężanie bazy stereo. Szum może wzrosnąć. Brak gwarancji stereo.</string>
 	<string name="pref_tuner_soft_mute">Wyciszanie szumów</string>
 	<string name="pref_tuner_soft_mute_on">Tłum szum przy słabym sygnale FM</string>
 	<string name="pref_tuner_soft_mute_off">Nie tłum szumu słabego sygnału</string>

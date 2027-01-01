@@ -263,11 +263,15 @@ and `libopusencoder.so` (libopus 1.6.1 and libopusenc 0.3).
   `NativeProcessSession` on `"NativeTunerStop"` so no root `fmbin` lingers.
 - `applyPreference` checks `TunerCommandFormat.shouldApplyPreference(mDriverKind, key)`
   before mapping preferences to `set_spacing`, `set_region`,
-  `set_stereo`, `set_soft_mute`, `set_notch_filter`, `set_signal_threshold`,
+  `set_soft_mute`, `set_notch_filter`, `set_signal_threshold`,
   `set_antenna` (emitting `onInvalidAntennaError()` on `ERR_UNV_ANT`),
   `auto_af`.
   `setupTunerByPreferences(changed)` reads `SharedPreferences` via `Storage`
-  and applies; a spacing change re-applies stereo afterwards (vendor quirk).
+  and calls `applyStereoMode` for live stereo edits (3 s timeout). V4L2 also
+  reapplies the mode after spacing changes. Startup and live commands use
+  `stereoArgument` to send `auto`, `mono` or (on HCI only) `prefer_stereo`.
+  The helper ships in the APK. An older helper rejecting the new argument
+  triggers normal enable or request error handling.
 - `setFrequency`: `HCI_QCOM` only — suppresses a repeated tune within
   `DUPLICATE_TUNE_WINDOW_MS` = 1500 ms (cleared on non-`ok` reply or error),
   uses a 4000 ms timeout so native search cancellation + drain can complete, and
@@ -627,6 +631,11 @@ theme uses `res/layout/pref_row.xml` for section links and settings, with
 themed circular icons and a trailing Material switch for toggle settings.
 Section navigation slides and fades the list with a horizontal Material
 shared-axis transition. Back reverses the motion under the fixed toolbar.
+The stereo list delegates persistence to `Storage` so displaying an effective
+fallback never overwrites the saved mode. `StereoMode.effectiveFor` maps
+`prefer_stereo` to auto unless `supportsPreferStereo()` is true. The detector
+uses the last known backend while off. Unknown drivers offer auto and mono.
+
 The fragment applies `TunerDriver` capability gating (disabling unsupported options and
 filtering Exynos to narrow 76–90 MHz Japan band), antenna numeric validation,
 pre-roll warning/permission prompt, and version check clicks in Java.
@@ -643,7 +652,7 @@ inside `Storage.java`.
 | --- | --- | --- |
 | `tuner_region` | `"1"` (1) | 1=EU, 2=JP std, 3=JP wide, 4=US |
 | `tuner_spacing` | `"2"` (2) | 1=50, 2=100, 3=200 kHz |
-| `tuner_stereo` | true | stereo mode |
+| `tuner_stereo_mode` | `"auto"` | `auto`, `prefer_stereo` (HCI only), `mono`. Missing, mistyped or invalid values use auto. Migrate the old Boolean once (true to auto, false to mono). |
 | `tuner_soft_mute` | true | weak-signal attenuation |
 | `tuner_notch_filter` | `"0"` (0) | 0=Auto, 1=Low, 2=High EMI notch filter |
 | `tuner_antenna` | `"0"` (0) | 0 headphones, 1 internal |

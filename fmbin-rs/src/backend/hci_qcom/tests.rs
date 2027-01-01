@@ -17,6 +17,7 @@ struct FakeHciTransport {
     auto_complete: AtomicBool,
     reject_disable_tx: AtomicBool,
     drop_disable_complete: AtomicBool,
+    stereo_status_error: AtomicBool,
     antenna_status_error: AtomicBool,
     auto_station_param: AtomicBool,
     fail_next_send: AtomicBool,
@@ -33,6 +34,7 @@ impl FakeHciTransport {
             auto_complete: AtomicBool::new(true),
             reject_disable_tx: AtomicBool::new(false),
             drop_disable_complete: AtomicBool::new(false),
+            stereo_status_error: AtomicBool::new(false),
             antenna_status_error: AtomicBool::new(false),
             auto_station_param: AtomicBool::new(false),
             fail_next_send: AtomicBool::new(false),
@@ -228,8 +230,10 @@ impl FmHciTransport for FakeHciTransport {
             return Ok(());
         }
 
-        let status = if opcode == protocol::HCI_OP_SET_ANTENNA
-            && self.antenna_status_error.load(Ordering::SeqCst)
+        let status = if (opcode == protocol::HCI_OP_SET_ANTENNA
+            && self.antenna_status_error.load(Ordering::SeqCst))
+            || (opcode == protocol::HCI_OP_SET_STEREO_MODE
+                && self.stereo_status_error.load(Ordering::SeqCst))
         {
             18
         } else {
@@ -280,7 +284,7 @@ fn enable_configures_band_stereo_raw_rds_and_tolerates_antenna_error() {
         frequency_khz: 102_800,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: true,
@@ -299,7 +303,7 @@ fn enable_configures_band_stereo_raw_rds_and_tolerates_antenna_error() {
         if cmd.opcode == protocol::HCI_OP_SET_STEREO_MODE && cmd.params.len() == 4 {
             saw_stereo = true;
             // Helium HCI uses 0 = stereo, 1 = mono.
-            assert_eq!(cmd.params[0], 0);
+            assert_eq!(cmd.params, [0, 1, 0, 0]);
         } else if cmd.opcode == protocol::HCI_OP_SET_RDS_GRP_MASK && cmd.params.len() == 12 {
             saw_raw_mask = true;
             let mask =
@@ -2073,4 +2077,62 @@ fn jump_supersedes_active_seek_handles_delayed_cancel_rejection_and_missing_tune
     transport.emit_tune_status(99300, -55, 1, 24);
     let out_993 = sink.take_lines().join("");
     assert!(out_993.contains(r#""frequency":99300"#), "{out_993}");
+}
+
+#[test]
+fn stereo_transitions_and_reenable_preserve_soft_mute() {
+    let transport = FakeHciTransport::new();
+    let backend = HciQcomBackend::with_transport(transport.clone(), RecordingEventSink::new());
+    let mut cfg = StartupConfig {
+        frequency_khz: 98_500,
+        spacing_khz: 100,
+        soft_mute: false,
+        ..Default::default()
+    };
+    backend.enable(&cfg).unwrap();
+    transport.cmds.lock().unwrap().clear();
+    for mode in [StereoMode::PreferStereo, StereoMode::Mono, StereoMode::Auto] {
+        backend.set_stereo(mode).unwrap();
+    }
+    let cmds = transport.cmds.lock().unwrap().clone();
+    assert_eq!(cmds.len(), 3);
+    for (cmd, bytes) in cmds.iter().zip([[0, 0, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]]) {
+        assert_eq!(cmd.opcode, protocol::HCI_OP_SET_STEREO_MODE);
+        assert_eq!(cmd.params, bytes);
+    }
+    backend.disable().unwrap();
+    transport.cmds.lock().unwrap().clear();
+    cfg.stereo = StereoMode::PreferStereo;
+    backend.enable(&cfg).unwrap();
+    let cmds = transport.cmds.lock().unwrap().clone();
+    assert_eq!(
+        cmds.iter()
+            .find(|c| c.opcode == protocol::HCI_OP_SET_STEREO_MODE)
+            .unwrap()
+            .params,
+        [0, 0, 0, 0]
+    );
+    assert_eq!(
+        cmds.iter()
+            .find(|c| c.opcode == protocol::HCI_OP_SET_MUTE_MODE)
+            .unwrap()
+            .params,
+        [0, 0]
+    );
+}
+
+#[test]
+fn rejected_stereo_request_fails_at_runtime_and_rolls_back_enable() {
+    let (backend, transport, _) = make_enabled_hci();
+    transport.stereo_status_error.store(true, Ordering::SeqCst);
+    assert!(backend.set_stereo(StereoMode::PreferStereo).is_err());
+    backend.disable().unwrap();
+    let cfg = StartupConfig {
+        frequency_khz: 98_500,
+        spacing_khz: 100,
+        stereo: StereoMode::PreferStereo,
+        ..Default::default()
+    };
+    assert!(backend.enable(&cfg).is_err());
+    assert!(!backend.core.state.lock().unwrap().enabled);
 }

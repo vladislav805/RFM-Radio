@@ -14,6 +14,7 @@ import com.vlad805.fmradio.BuildConfig;
 import com.vlad805.fmradio.Storage;
 import com.vlad805.fmradio.Utils;
 import com.vlad805.fmradio.controller.TunerStatus;
+import com.vlad805.fmradio.enums.StereoMode;
 import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.helper.TunerDriverDetector;
 import com.vlad805.fmradio.preferences.BandUtils;
@@ -440,6 +441,16 @@ public final class NativeTunerController {
         sendCommand(new Request("auto_af " + (enabled ? "1" : "0")));
     }
 
+    private void applyStereoMode(final StereoMode mode) {
+        final String argument = TunerCommandFormat.stereoArgument(mDriverKind, mode);
+
+        sendCommand(new Request("set_stereo " + argument, 3000).onResponse(result -> {
+            if (!isOkResponse(result)) {
+                notifyError("Failed to set stereo mode: " + result);
+            }
+        }).onError(error -> notifyError("Failed to set stereo mode: " + error.getMessage())));
+    }
+
     public void applyPreference(final String key, final String value) {
         if (!TunerCommandFormat.shouldApplyPreference(mDriverKind, key)) {
             return;
@@ -451,9 +462,6 @@ public final class NativeTunerController {
                 break;
             case Storage.Key.TUNER_SPACING:
                 sendCommand(new Request("set_spacing " + TunerCommandFormat.spacingKhz(Utils.parseInt(value))));
-                break;
-            case Storage.Key.TUNER_STEREO:
-                sendCommand(new Request("set_stereo " + value));
                 break;
             case Storage.Key.TUNER_SOFT_MUTE:
                 sendCommand(new Request("set_soft_mute " + value));
@@ -486,7 +494,7 @@ public final class NativeTunerController {
         switch (key) {
             case Storage.Key.TUNER_REGION:
             case Storage.Key.TUNER_SPACING:
-            case Storage.Key.TUNER_STEREO:
+            case Storage.Key.TUNER_STEREO_MODE:
             case Storage.Key.TUNER_SOFT_MUTE:
             case Storage.Key.TUNER_NOTCH_FILTER:
             case Storage.Key.TUNER_SIGNAL_THRESHOLD:
@@ -506,8 +514,8 @@ public final class NativeTunerController {
                     value = String.valueOf(mStorage.getRegion());
                     break;
                 }
-                case Storage.Key.TUNER_STEREO: {
-                    value = mStorage.isStereoEnabled() ? "1" : "0";
+                case Storage.Key.TUNER_STEREO_MODE: {
+                    applyStereoMode(mStorage.getStereoMode());
                     break;
                 }
                 case Storage.Key.TUNER_SOFT_MUTE: {
@@ -524,7 +532,9 @@ public final class NativeTunerController {
                 }
                 case Storage.Key.TUNER_SPACING: {
                     applyPreference(key, String.valueOf(mStorage.getSpacing()));
-                    applyPreference(Storage.Key.TUNER_STEREO, mStorage.isStereoEnabled() ? "1" : "0");
+                    if (mDriverKind.needsStereoAfterSpacing()) {
+                        applyStereoMode(mStorage.getStereoMode());
+                    }
                     break;
                 }
                 case Storage.Key.TUNER_ANTENNA: {
@@ -692,7 +702,7 @@ public final class NativeTunerController {
         final int region = mStorage.getRegion();
         final int frequency = getStartupFrequency(region);
         final int spacing = mStorage.getSpacing();
-        final boolean stereo = mStorage.isStereoEnabled();
+        final StereoMode stereo = mStorage.getStereoMode();
         final int antenna = mStorage.getAntenna();
         final boolean autoAf = mStorage.isAutoAfEnabled();
         final boolean softMute = mStorage.isSoftMuteEnabled();

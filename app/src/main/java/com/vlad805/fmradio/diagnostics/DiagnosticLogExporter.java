@@ -257,7 +257,7 @@ public final class DiagnosticLogExporter {
                 + "region=" + storage.getRegion() + '\n'
                 + "spacing=" + storage.getSpacing() + '\n'
                 + "antenna=" + storage.getAntenna() + '\n'
-                + "stereo=" + storage.isStereoEnabled() + '\n'
+                + "stereo_mode=" + storage.getStereoMode().getPreferenceValue() + '\n'
                 + "soft_mute=" + storage.isSoftMuteEnabled() + '\n'
                 + "notch_filter=" + storage.getNotchFilter() + '\n'
                 + "signal_threshold=" + storage.getSignalThreshold() + '\n'

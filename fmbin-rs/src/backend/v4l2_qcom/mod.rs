@@ -26,7 +26,7 @@ use crate::backend::v4l2_qcom::state::{
 use crate::backend::{Backend, BackendKind, BackendResult};
 use crate::log_msg;
 use crate::protocol::state::EventSink;
-use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion};
+use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion, StereoMode};
 use crate::radio::deadline::monotonic_ms;
 use crate::radio::region::{clamp_frequency_to_region, get_region_profile};
 use crate::sys::v4l2::{RealV4l2Device, V4l2Device};
@@ -109,6 +109,7 @@ impl Backend for V4l2QcomBackend {
     }
 
     fn enable(&self, config: &StartupConfig) -> BackendResult {
+        let stereo = config.stereo.v4l2_stereo()?;
         if self.core.variant == QcomVariant::Rtc6226 {
             self.core
                 .rtc6226_reported_stereo
@@ -151,7 +152,7 @@ impl Backend for V4l2QcomBackend {
             cfg_data.spacing as i32,
             cfg_data.emphasis,
             profile.rds_standard,
-            i32::from(config.stereo),
+            i32::from(stereo),
             i32::from(config.soft_mute),
             config.antenna
         );
@@ -169,7 +170,7 @@ impl Backend for V4l2QcomBackend {
         }
 
         if self.core.variant == QcomVariant::Iris {
-            self.core.storage.lock().unwrap().stereo_type = if config.stereo {
+            self.core.storage.lock().unwrap().stereo_type = if stereo {
                 protocol::StereoMode::Stereo
             } else {
                 protocol::StereoMode::Mono
@@ -333,7 +334,9 @@ impl Backend for V4l2QcomBackend {
         }
     }
 
-    fn set_stereo(&self, enabled: bool) -> BackendResult {
+    fn set_stereo(&self, mode: StereoMode) -> BackendResult {
+        let enabled = mode.v4l2_stereo()?;
+
         log_msg!(self.core.log, "audio", "set stereo={}", i32::from(enabled));
 
         let mode = if enabled {

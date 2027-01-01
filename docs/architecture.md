@@ -27,7 +27,7 @@ The [Rust backend trait](../fmbin-rs/src/backend/mod.rs) is shared. Its implemen
 
 ## Follow one stereo request
 
-1. Stored intent is a user choice. It can survive service shutdown. On HCI the Boolean is translated to a [four-byte request](fm/stereo-blend.md). A spacing update in `setupTunerByPreferences` also reapplies stereo, so a new mode design must inspect both startup and live updates.
+1. Stored intent is a user choice. It can survive service shutdown. Android resolves `tuner_stereo_mode` against the detected driver at startup and on live changes. HCI translates it to a [four-byte request](fm/stereo-blend.md). Only V4L2 repeats the stereo request after a spacing change.
 2. The helper can acknowledge or reject a command. An accepted opcode only shows that the corresponding command path returned success. Without a getter, language such as “requested” is more accurate than “read back”.
 3. [Tuner observations](fm/signal-metrics.md) arrive at several rates. Native deduplication and Android state merging mean omitted fields generally retain prior values. An explicit clear is different. Never overwrite user intent with a momentary report.
 4. A recording carries decoded audio plus sampled state history. Rapid audio changes may be absent from that history. Trace the [PCM route](fm/audio-routing.md) before attributing a channel change to the receiver.

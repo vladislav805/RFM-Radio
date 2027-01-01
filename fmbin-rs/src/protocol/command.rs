@@ -3,7 +3,7 @@ use crate::log::Logger;
 use crate::log_msg;
 use crate::protocol::state::Response;
 use crate::radio::config::{
-    SignalThreshold, StartupRegion, parse_spacing_khz, parse_startup_config,
+    SignalThreshold, StartupRegion, StereoMode, parse_spacing_khz, parse_startup_config,
 };
 use crate::radio::region::{MAX_SUPPORTED_FREQUENCY_KHZ, MIN_SUPPORTED_FREQUENCY_KHZ};
 use crate::sys::android::set_audio_force_use;
@@ -208,7 +208,7 @@ pub fn route_command(request: &str, host: &dyn CommandHost) -> Response {
                 return Response::err(ERR_INVALID_CONFIG);
             }
 
-            let Some(enabled) = parse_bool_arg(args[1]) else {
+            let Some(mode) = StereoMode::parse(args[1]) else {
                 return Response::err(ERR_INVALID_CONFIG);
             };
 
@@ -216,7 +216,7 @@ pub fn route_command(request: &str, host: &dyn CommandHost) -> Response {
                 return Response::err(ERR_UNSUPPORTED);
             };
 
-            map_backend_result(backend.set_stereo(enabled))
+            map_backend_result(backend.set_stereo(mode))
         }
         "set_antenna" => {
             if args.len() < 2 {

@@ -39,12 +39,11 @@
             app:key="tuner_group_audio"
             app:title="@string/pref_tuner_group_audio">
 
-            <SwitchPreferenceCompat
-                app:defaultValue="true"
+            <com.vlad805.fmradio.preferences.ExpandableListPreference
+                app:defaultValue="auto"
                 app:icon="@drawable/ic_stereo"
-                app:key="tuner_stereo"
-                app:summaryOff="@string/pref_tuner_stereo_off"
-                app:summaryOn="@string/pref_tuner_stereo_on"
+                app:key="tuner_stereo_mode"
+                app:persistent="false"
                 app:title="@string/pref_tuner_stereo" />
 
             <SwitchPreferenceCompat

@@ -10,7 +10,7 @@ use fmbin::backend::factory::{
 use fmbin::backend::v4l2_qcom::state::{V4l2ScanState, V4l2ScanTerminal};
 use fmbin::backend::{Backend, BackendKind, BackendResult};
 use fmbin::protocol::command::{CommandHost, route_command};
-use fmbin::radio::config::{SignalThreshold, StartupConfig, StartupRegion};
+use fmbin::radio::config::{SignalThreshold, StartupConfig, StartupRegion, StereoMode};
 
 #[test]
 fn backend_factory_classification_matches_allowlist() {
@@ -77,12 +77,14 @@ fn backend_factory_classification_matches_allowlist() {
 }
 
 struct StubBackend {
+    stereo: Mutex<Option<StereoMode>>,
     last_signal_threshold: Mutex<SignalThreshold>,
 }
 
 impl StubBackend {
     fn new() -> Self {
         Self {
+            stereo: Mutex::new(None),
             last_signal_threshold: Mutex::new(SignalThreshold::Weak),
         }
     }
@@ -114,7 +116,8 @@ impl Backend for StubBackend {
     fn set_power_mode(&self, _: bool) -> BackendResult {
         Ok(())
     }
-    fn set_stereo(&self, _: bool) -> BackendResult {
+    fn set_stereo(&self, mode: StereoMode) -> BackendResult {
+        *self.stereo.lock().unwrap() = Some(mode);
         Ok(())
     }
     fn set_volume(&self, volume: i32) -> BackendResult {
@@ -234,7 +237,11 @@ fn command_router_validates_and_dispatches() {
         ("set_stereo", "ERR_IVD_FRQ"),
         ("set_stereo invalid", "ERR_IVD_CFG"),
         ("set_stereo 2", "ERR_IVD_CFG"),
-        ("set_stereo 1 extra", "ERR_IVD_CFG"),
+        ("set_stereo 0", "ERR_IVD_CFG"),
+        ("set_stereo 1", "ERR_IVD_CFG"),
+        ("set_stereo false", "ERR_IVD_CFG"),
+        ("set_stereo true", "ERR_IVD_CFG"),
+        ("set_stereo auto extra", "ERR_IVD_CFG"),
         ("set_antenna", "ERR_IVD_FRQ"),
         ("set_antenna abc", "ERR_IVD_CFG"),
         ("set_antenna -1", "ERR_IVD_CFG"),
@@ -292,6 +299,14 @@ fn command_router_validates_and_dispatches() {
     let host = MockHost {
         backend: Some(&stub),
     };
+    for (arg, expected) in [
+        ("prefer_stereo", StereoMode::PreferStereo),
+        ("mono", StereoMode::Mono),
+        ("auto", StereoMode::Auto),
+    ] {
+        assert!(route_command(&format!("set_stereo {arg}"), &host).ok);
+        assert_eq!(*stub.stereo.lock().unwrap(), Some(expected));
+    }
     let res = route_command("  jump   -1 ", &host);
     assert!(res.ok);
     assert_eq!(res.data, "98700");
@@ -302,10 +317,6 @@ fn command_router_validates_and_dispatches() {
         "seekhw -1",
         "power_mode low",
         "power_mode normal",
-        "set_stereo 0",
-        "set_stereo 1",
-        "set_stereo false",
-        "set_stereo true",
         "auto_af 0",
         "auto_af 1",
         "auto_af false",

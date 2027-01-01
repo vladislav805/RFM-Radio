@@ -196,11 +196,17 @@ Normal enable sequence sends one complete command assembled from preferences:
 
 ```text
 enable freq=<kHz> region=<eu|us|jp|jp_wide> spacing=<50|100|200> \
-       stereo=<0|1> soft_mute=<0|1> antenna=<0..255> af=<0|1>
+       stereo=<auto|prefer_stereo|mono> soft_mute=<0|1> antenna=<0..255> af=<0|1>
 ```
 
 `NativeTunerController.enable()` sends this complete command atomically so all
 startup configuration is applied in one step without separate follow-up calls.
+
+`StartupConfig.stereo` and `Backend::set_stereo` carry `StereoMode`.
+Both commands require a mode name. V4L2 rejects explicit `prefer_stereo` before I/O.
+On HCI the [payload table](../docs/fm/stereo-blend.md#configuration-by-purpose)
+applies at enable and runtime. Failure during setup triggers rollback.
+The receiver's Boolean stereo patch is independent of this request.
 
 Normal shutdown is owned by `NativeProcessSession`:
 
@@ -274,7 +280,7 @@ NUL behavior.
 | `jump <-1\|1>` | Move one configured spacing step | Numeric frequency |
 | `seekhw <-1\|1>` | Begin hardware seek | `ok` |
 | `power_mode <low\|normal>` | Set low or normal power | `ok` |
-| `set_stereo <0\|1\|false\|true>` | Select mono/stereo mode | `ok` |
+| `set_stereo <auto\|prefer_stereo\|mono>` | Select reception mode | `ok` |
 | `set_soft_mute <0\|1\|false\|true>` | Enable or disable weak-signal attenuation | `ok` |
 | `set_notch_filter <0\|1\|2>` | Set hardware notch filter (0=auto, 1=low, 2=high) | `ok` |
 | `set_signal_threshold <very_weak\|weak\|strong\|very_strong>` | Set seek/scan sensitivity preset (Qualcomm HCI writes `SIGNAL_TH` 0..3 and `SINR` 0/3/8/16 dB; Qualcomm V4L2 writes `SINR_THRESHOLD` 0/3/8/16 dB first and falls back to legacy `SIGNAL_TH` 0..3 if unsupported; RTC6226 writes `SIGNAL_TH` 4/8/16/24 dBµV; S610 maps to unsigned RSSI byte 151/156/160/166) | `ok` |
@@ -1101,10 +1107,9 @@ HAL configuration uses cumulative `ok &= vendor_set(...)`, so setup continues
 after an individual failure. Later successful controls and diagnostic reads can
 overwrite the original `last_error`; callers may receive only `ERR_FAILED`.
 
-Several HAL setters update software state before hardware control success. A
-failed stereo update is especially notable: cached mode can make a repeated
-request appear already applied. When changing setters, update cached state only
-at a point consistent with callback and failure semantics.
+The HCI field `stereo_requested` records intent before transmission. An enabled
+receiver sends the command even on a repeated request, so a failed attempt
+can be retried. Only the command completion establishes acceptance.
 
 ## Tests and Verification Boundaries
 

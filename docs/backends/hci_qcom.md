@@ -51,6 +51,8 @@ On the controller side, startup can supply a **patch** (executable overrides) an
 | Slimbus | `FC0E` | Audio path setup, separate from RF lock |
 | Diagnostic reads | `FC07` / `4C1C` | Station debug and blend table, isolated builds only |
 
+The [three reception modes](../fm/stereo-blend.md#configuration-by-purpose) differ only in the first two payload bytes. Enable applies the request after receiver configuration. Live changes send only `0x4C06`. Tuning, seek, scanning, region and spacing changes require no additional stereo command on the tested stack.
+
 For example, `06 4C 04 00 01 00 00` requests automatic stereo. `0F 04 01 06 4C 00` acknowledges it. There are no returned mode bytes in this example. The [event parser](../../fmbin-rs/src/backend/hci_qcom/events.rs) also handles nonzero status on asynchronous commands. Clear the appropriate pending flag, roll a rejected tune back to the last confirmed frequency and wake waiters. Never treat an unrelated credit or a stale station event as the pending response.
 
 ## Receiver configuration

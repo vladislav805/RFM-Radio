@@ -8,6 +8,8 @@ import com.vlad805.fmradio.enums.AppTheme;
 import com.vlad805.fmradio.enums.ButtonAction;
 import com.vlad805.fmradio.enums.RdsCtDisplayMode;
 import com.vlad805.fmradio.enums.RecordingFormat;
+import com.vlad805.fmradio.enums.StereoMode;
+import com.vlad805.fmradio.enums.TunerDriver;
 import com.vlad805.fmradio.service.fm.implementation.NativeTunerController;
 
 import org.junit.Before;
@@ -85,6 +87,35 @@ public class StorageTest {
     }
 
     @Test
+    public void migratesStereoBooleanOnce() {
+        prefs.edit().putBoolean("tuner_stereo", true).apply();
+        assertEquals(StereoMode.AUTO, new Storage(prefs).getStereoMode());
+        assertEquals("auto", prefs.getString(Storage.Key.TUNER_STEREO_MODE, null));
+        prefs.edit().putBoolean("tuner_stereo", false).apply();
+        assertEquals(StereoMode.AUTO, new Storage(prefs).getStereoMode());
+        prefs.edit().remove(Storage.Key.TUNER_STEREO_MODE).apply();
+        assertEquals(StereoMode.MONO, new Storage(prefs).getStereoMode());
+        assertEquals("mono", prefs.getString(Storage.Key.TUNER_STEREO_MODE, null));
+    }
+
+    @Test
+    public void stereoModeUsesStableStringsAndPreservesUnsupportedChoice() {
+        prefs.edit().putBoolean("tuner_stereo", false).apply();
+        assertEquals(StereoMode.AUTO, storage.getStereoMode());
+        for (final String value : new String[]{"mono", "auto", "prefer_stereo"}) {
+            storage.setStereoMode(StereoMode.fromPreferenceValue(value));
+            assertEquals(value, prefs.getString(Storage.Key.TUNER_STEREO_MODE, null));
+            assertEquals(value, new Storage(prefs).getStereoMode().getPreferenceValue());
+        }
+        assertEquals(StereoMode.AUTO, storage.getStereoMode().effectiveFor(TunerDriver.NONE));
+        assertEquals(StereoMode.PREFER_STEREO, storage.getStereoMode().effectiveFor(TunerDriver.HCI_QCOM));
+        prefs.edit().putString(Storage.Key.TUNER_STEREO_MODE, "invalid").apply();
+        assertEquals(StereoMode.AUTO, storage.getStereoMode());
+        prefs.edit().putBoolean(Storage.Key.TUNER_STEREO_MODE, false).apply();
+        assertEquals(StereoMode.AUTO, storage.getStereoMode());
+    }
+
+    @Test
     public void validatesNonNegativeIntegers() {
         assertTrue(Storage.isValidNonNegativeInt("0"));
         assertTrue(Storage.isValidNonNegativeInt("1"));
@@ -101,7 +132,7 @@ public class StorageTest {
     public void typedGettersReturnExpectedDefaults() {
         assertEquals(Storage.Default.TUNER_REGION, storage.getRegion());
         assertEquals(Storage.Default.TUNER_SPACING, storage.getSpacing());
-        assertEquals(Storage.Default.TUNER_STEREO, storage.isStereoEnabled());
+        assertEquals(Storage.Default.TUNER_STEREO_MODE, storage.getStereoMode());
         assertEquals(Storage.Default.TUNER_SOFT_MUTE, storage.isSoftMuteEnabled());
         assertEquals(Storage.Default.TUNER_NOTCH_FILTER, storage.getNotchFilter());
         assertEquals(Storage.Default.TUNER_SIGNAL_THRESHOLD, storage.getSignalThreshold());
@@ -156,7 +187,7 @@ public class StorageTest {
         final Map<String, String> storageDefaults = new LinkedHashMap<>();
         storageDefaults.put(Storage.Key.TUNER_REGION, String.valueOf(storage.getRegion()));
         storageDefaults.put(Storage.Key.TUNER_SPACING, String.valueOf(storage.getSpacing()));
-        storageDefaults.put(Storage.Key.TUNER_STEREO, String.valueOf(storage.isStereoEnabled()));
+        storageDefaults.put(Storage.Key.TUNER_STEREO_MODE, storage.getStereoMode().getPreferenceValue());
         storageDefaults.put(Storage.Key.TUNER_SOFT_MUTE, String.valueOf(storage.isSoftMuteEnabled()));
         storageDefaults.put(Storage.Key.TUNER_NOTCH_FILTER, String.valueOf(storage.getNotchFilter()));
         storageDefaults.put(Storage.Key.AUDIO_STOP_ON_DISCONNECT, String.valueOf(storage.isStopOnHeadsetDisconnect()));
@@ -229,7 +260,7 @@ public class StorageTest {
         prefs.edit()
                 .putString(Storage.Key.TUNER_REGION, "4")
                 .putString(Storage.Key.TUNER_SPACING, "1")
-                .putBoolean(Storage.Key.TUNER_STEREO, false)
+                .putString(Storage.Key.TUNER_STEREO_MODE, "mono")
                 .putBoolean(Storage.Key.TUNER_SOFT_MUTE, false)
                 .putString(Storage.Key.TUNER_NOTCH_FILTER, "2")
                 .putString(Storage.Key.TUNER_ANTENNA, " 1 ")
@@ -256,7 +287,7 @@ public class StorageTest {
 
         assertEquals(4, storage.getRegion());
         assertEquals(1, storage.getSpacing());
-        assertFalse(storage.isStereoEnabled());
+        assertEquals(StereoMode.MONO, storage.getStereoMode());
         assertFalse(storage.isSoftMuteEnabled());
         assertEquals(2, storage.getNotchFilter());
         assertEquals(1, storage.getAntenna());
@@ -358,7 +389,7 @@ public class StorageTest {
     public void identifiesTunerPreferenceKeysForServiceListenerFiltering() {
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_REGION));
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_SPACING));
-        assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_STEREO));
+        assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_STEREO_MODE));
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_SOFT_MUTE));
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_NOTCH_FILTER));
         assertTrue(NativeTunerController.isTunerPreferenceKey(Storage.Key.TUNER_ANTENNA));

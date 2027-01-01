@@ -53,14 +53,14 @@ fmbin-rs/
 ### Supported Commands
 
 - `init`
-- `enable freq=<khz> region=<eu|us|jp|jp_wide> spacing=<50|100|200> stereo=<0|1> soft_mute=<0|1> antenna=<0..255> af=<0|1>`
+- `enable freq=<khz> region=<eu|us|jp|jp_wide> spacing=<50|100|200> stereo=<auto|prefer_stereo|mono> soft_mute=<0|1> antenna=<0..255> af=<0|1>`
 - `disable`
 - `shutdown` / `exit`
 - `setfreq <khz>`
 - `jump <direction>`
 - `seekhw <direction>`
 - `power_mode <low|normal>`
-- `set_stereo <0|1>`
+- `set_stereo <auto|prefer_stereo|mono>`
 - `set_soft_mute <0|1>`
 - `set_notch_filter <0|1|2>`
 - `set_signal_threshold <very_weak|weak|strong|very_strong>`
@@ -76,6 +76,13 @@ fmbin-rs/
 - `spectrum_cancel`
 - `auto_af <0|1>`
 - `slimbus <0|1>`
+
+Both commands accept only `auto` (default policy), `prefer_stereo` (HCI only)
+and `mono`. The startup field remains mandatory.
+Unknown modes return `ERR_IVD_CFG`. Explicit `prefer_stereo` on V4L2 returns
+`ERR_UNSUPPORTED`. Command success acknowledges a request. The Boolean
+`state.stereo` remains a separate receiver observation. See the
+[wire bytes and limitations](../docs/fm/stereo-blend.md).
 
 ## Prerequisites
 

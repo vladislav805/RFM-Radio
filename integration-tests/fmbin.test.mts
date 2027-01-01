@@ -19,7 +19,7 @@ const secondaryFreqKhz = Number(process.env.RFM_SECONDARY_FREQ ?? "100000");
 function buildEnableCommand(freqKhz = initialFreqKhz): string {
     return (
         `enable freq=${freqKhz} region=${region} spacing=100 ` +
-        `stereo=1 soft_mute=1 antenna=0 af=1`
+        `stereo=auto soft_mute=1 antenna=0 af=1`
     );
 }
 

@@ -8,7 +8,7 @@ use fmbin::protocol::json::{
     build_spectrum_point_json,
 };
 use fmbin::protocol::state::{MetricPatch, RadioStateCache, RadioStatePatch, Response};
-use fmbin::radio::config::{StartupConfig, StartupRegion, parse_startup_config};
+use fmbin::radio::config::{StartupConfig, StartupRegion, StereoMode, parse_startup_config};
 use fmbin::radio::deadline::PeriodicDeadline;
 use fmbin::radio::region::{clamp_frequency_to_region, get_region_profile};
 use fmbin::radio::rmssi::{decode_rmssi, format_frequency_list_khz, format_hex_dump};
@@ -24,7 +24,7 @@ fn parses_valid_startup_config_in_any_order() {
         "af=1",
         "antenna=2",
         "soft_mute=0",
-        "stereo=1",
+        "stereo=auto",
         "spacing=100",
         "region=jp",
         "freq=82500",
@@ -36,7 +36,7 @@ fn parses_valid_startup_config_in_any_order() {
             frequency_khz: 82_500,
             region: StartupRegion::Japan,
             spacing_khz: 100,
-            stereo: true,
+            stereo: StereoMode::Auto,
             soft_mute: false,
             antenna: 2,
             auto_af: true,
@@ -56,7 +56,7 @@ fn rejects_invalid_startup_configs() {
             "freq=82500",
             "region=eu",
             "spacing=100",
-            "stereo=1",
+            "stereo=auto",
             "soft_mute=1",
             "antenna=0",
             "af=0",
@@ -69,7 +69,7 @@ fn rejects_invalid_startup_configs() {
             "freq=87500",
             "freq=88000",
             "spacing=100",
-            "stereo=1",
+            "stereo=auto",
             "soft_mute=1",
             "antenna=0",
             "af=0",
@@ -82,7 +82,7 @@ fn rejects_invalid_startup_configs() {
             "freq=+87500",
             "region=eu",
             "spacing=100",
-            "stereo=1",
+            "stereo=auto",
             "soft_mute=1",
             "antenna=0",
             "af=0",
@@ -95,33 +95,41 @@ fn rejects_invalid_startup_configs() {
             "freq=87500",
             "region=eu",
             "spacing=75",
-            "stereo=1",
+            "stereo=auto",
             "soft_mute=1",
             "antenna=0",
             "af=0",
         ]),
         Err("invalid spacing")
     );
+    for arg in [
+        "stereo=0",
+        "stereo=1",
+        "stereo=2",
+        "stereo=false",
+        "stereo=true",
+    ] {
+        assert_eq!(
+            parse_startup_config(&[
+                "enable",
+                "freq=87500",
+                "region=eu",
+                "spacing=100",
+                arg,
+                "soft_mute=1",
+                "antenna=0",
+                "af=0",
+            ]),
+            Err("invalid stereo")
+        );
+    }
     assert_eq!(
         parse_startup_config(&[
             "enable",
             "freq=87500",
             "region=eu",
             "spacing=100",
-            "stereo=2",
-            "soft_mute=1",
-            "antenna=0",
-            "af=0",
-        ]),
-        Err("invalid stereo")
-    );
-    assert_eq!(
-        parse_startup_config(&[
-            "enable",
-            "freq=87500",
-            "region=eu",
-            "spacing=100",
-            "stereo=1",
+            "stereo=auto",
             "soft_mute=1",
             "antenna=256",
             "af=0",
@@ -438,4 +446,28 @@ fn periodic_deadline_shortening_triggers_immediately_and_lengthening_restarts() 
     assert_eq!(deadline.interval_ms(), 2000);
     assert!(!deadline.is_due());
     assert_eq!(deadline.remaining_ms(), 2000);
+}
+
+#[test]
+fn startup_accepts_named_stereo_modes() {
+    assert_eq!(StartupConfig::default().stereo, StereoMode::Auto);
+    for (flag, mode) in [
+        ("auto", StereoMode::Auto),
+        ("mono", StereoMode::Mono),
+        ("prefer_stereo", StereoMode::PreferStereo),
+    ] {
+        let arg = format!("stereo={flag}");
+        let cfg = parse_startup_config(&[
+            "enable",
+            "freq=98500",
+            "region=eu",
+            "spacing=100",
+            &arg,
+            "soft_mute=1",
+            "antenna=0",
+            "af=0",
+        ])
+        .unwrap();
+        assert_eq!(cfg.stereo, mode);
+    }
 }

@@ -12,6 +12,7 @@ import com.vlad805.fmradio.enums.AppTheme;
 import com.vlad805.fmradio.enums.ButtonAction;
 import com.vlad805.fmradio.enums.RdsCtDisplayMode;
 import com.vlad805.fmradio.enums.RecordingFormat;
+import com.vlad805.fmradio.enums.StereoMode;
 import com.vlad805.fmradio.service.audio.AudioRouteController;
 
 /**
@@ -29,7 +30,7 @@ public final class Storage {
 		public static final String TUNER_REGION = "tuner_region";
 		public static final String TUNER_SPACING = "tuner_spacing";
 		public static final String TUNER_ANTENNA = "tuner_antenna";
-		public static final String TUNER_STEREO = "tuner_stereo";
+		public static final String TUNER_STEREO_MODE = "tuner_stereo_mode";
 		public static final String TUNER_SOFT_MUTE = "tuner_soft_mute";
 		public static final String TUNER_NOTCH_FILTER = "tuner_notch_filter";
 		public static final String TUNER_SIGNAL_THRESHOLD = "tuner_signal_threshold";
@@ -84,7 +85,7 @@ public final class Storage {
 		static final int TUNER_REGION = 1;
 		static final int TUNER_SPACING = 2;
 		static final int TUNER_ANTENNA = 0;
-		static final boolean TUNER_STEREO = true;
+		static final StereoMode TUNER_STEREO_MODE = StereoMode.AUTO;
 		static final boolean TUNER_SOFT_MUTE = true;
 		static final int TUNER_NOTCH_FILTER = DEFAULT_NOTCH_FILTER;
 		static final String TUNER_SIGNAL_THRESHOLD = DEFAULT_SIGNAL_THRESHOLD;
@@ -125,6 +126,11 @@ public final class Storage {
 	@VisibleForTesting
 	public Storage(@NonNull final SharedPreferences preferences) {
 		mPreferences = preferences;
+
+		if (!preferences.contains(Key.TUNER_STEREO_MODE) && preferences.contains("tuner_stereo")) {
+			final StereoMode mode = getPrefBoolean("tuner_stereo", true) ? StereoMode.AUTO : StereoMode.MONO;
+			setStereoMode(mode);
+		}
 	}
 
 	@NonNull
@@ -175,8 +181,15 @@ public final class Storage {
 		return getPrefInt(Key.TUNER_SPACING, Default.TUNER_SPACING);
 	}
 
-	public boolean isStereoEnabled() {
-		return getPrefBoolean(Key.TUNER_STEREO, Default.TUNER_STEREO);
+	@NonNull
+	public StereoMode getStereoMode() {
+		return StereoMode.fromPreferenceValue(
+				getPrefString(Key.TUNER_STEREO_MODE, Default.TUNER_STEREO_MODE.getPreferenceValue())
+		);
+	}
+
+	public void setStereoMode(@NonNull final StereoMode mode) {
+		putString(Key.TUNER_STEREO_MODE, mode.getPreferenceValue());
 	}
 
 	public boolean isSoftMuteEnabled() {

@@ -19,7 +19,7 @@ use crate::backend::v4l2_exynos::tuner::get_exynos_band_bounds;
 use crate::backend::{Backend, BackendKind, BackendResult};
 use crate::log_msg;
 use crate::protocol::state::{EventSink, MetricPatch};
-use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion};
+use crate::radio::config::{SignalThreshold, StartupConfig, StartupRegion, StereoMode};
 use crate::sys::v4l2::{self, RealV4l2Device, V4l2Device};
 
 const ERR_FAILED: &str = "ERR_FAILED";
@@ -74,6 +74,8 @@ impl Backend for V4l2ExynosBackend {
     }
 
     fn enable(&self, config: &StartupConfig) -> BackendResult {
+        let stereo = config.stereo.v4l2_stereo()?;
+
         log_msg!(
             self.core.log,
             "enable",
@@ -81,7 +83,7 @@ impl Backend for V4l2ExynosBackend {
             config.frequency_khz,
             config.region.as_str(),
             config.spacing_khz,
-            i32::from(config.stereo),
+            i32::from(stereo),
             i32::from(config.soft_mute)
         );
 
@@ -144,7 +146,7 @@ impl Backend for V4l2ExynosBackend {
             if let Some(fd) = self.core.v4l2.fd() {
                 let tuner = v4l2::V4l2Tuner {
                     index: 0,
-                    audmode: if config.stereo {
+                    audmode: if stereo {
                         v4l2::V4L2_TUNER_MODE_STEREO
                     } else {
                         v4l2::V4L2_TUNER_MODE_MONO
@@ -196,7 +198,7 @@ impl Backend for V4l2ExynosBackend {
         self.core.start_rds_thread();
         self.core.publish_state(
             Some(self.core.current_frequency_khz.load(Ordering::Acquire) as i32),
-            Some(config.stereo),
+            Some(stereo),
             MetricPatch::Absent,
             MetricPatch::Absent,
         );
@@ -327,7 +329,9 @@ impl Backend for V4l2ExynosBackend {
         }
     }
 
-    fn set_stereo(&self, enabled: bool) -> BackendResult {
+    fn set_stereo(&self, mode: StereoMode) -> BackendResult {
+        let enabled = mode.v4l2_stereo()?;
+
         if self.core.is_busy() {
             return Err(ERR_FAILED);
         }

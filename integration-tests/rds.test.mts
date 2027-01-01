@@ -83,7 +83,7 @@ describe("fmbin RDS integration", () => {
 
         const enableCmd =
             `enable freq=${initialFreqKhz} region=${region} spacing=100 ` +
-            `stereo=1 soft_mute=1 antenna=0 af=1`;
+            `stereo=auto soft_mute=1 antenna=0 af=1`;
         assert.equal((await client.sendCommand(enableCmd, 15000)).ok, true);
 
         const checklist: RdsChecklist = {

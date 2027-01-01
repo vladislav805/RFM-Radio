@@ -220,12 +220,23 @@ fn enables_clamps_metrics_and_handles_volume_and_signal_threshold() {
         frequency_khz: 101_100,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: false,
         antenna: 0,
         auto_af: false,
     };
+    assert_eq!(
+        backend.enable(&StartupConfig {
+            stereo: StereoMode::PreferStereo,
+            ..cfg
+        }),
+        Err("ERR_UNSUPPORTED")
+    );
     backend.enable(&cfg).unwrap();
+    assert_eq!(
+        backend.set_stereo(StereoMode::PreferStereo),
+        Err("ERR_UNSUPPORTED")
+    );
 
     let ctrls = dev.ctrls.lock().unwrap().clone();
     assert!(ctrls.contains(&(protocol::S610_CID_RDS_ON, protocol::S610_RDS_ENABLE_RAW)));
@@ -275,7 +286,7 @@ fn bounded_scan_completes_on_einval_at_upper_edge_and_fails_mid_band() {
         frequency_khz: 95_000,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -342,7 +353,7 @@ fn bounded_scan_fails_on_persistent_eagain_and_fd_flag_errors_and_restores_nonbl
         frequency_khz: 95_000,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: true,
         antenna: 0,
         auto_af: false,
@@ -513,7 +524,7 @@ fn rds_worker_cannot_publish_stale_ps_after_station_reset() {
         frequency_khz: 101_100,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: false,
         antenna: 0,
         auto_af: false,
@@ -613,7 +624,7 @@ fn hung_seek_ioctl_respects_stop_timeout_and_prevents_fd_close_or_overlap() {
         frequency_khz: 95_000,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: false,
         antenna: 0,
         auto_af: false,
@@ -666,7 +677,7 @@ fn seek_does_not_emit_done_when_get_frequency_fails() {
         frequency_khz: 95_000,
         region: StartupRegion::Europe,
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: false,
         antenna: 0,
         auto_af: false,
@@ -705,7 +716,7 @@ fn spectrum_sweeps_at_50khz_and_restores_spacing_and_frequency() {
         frequency_khz: 82_500,
         region: StartupRegion::Japan, // 76000..90000 kHz -> 281 points
         spacing_khz: 100,
-        stereo: true,
+        stereo: StereoMode::Auto,
         soft_mute: false,
         antenna: 0,
         auto_af: false,

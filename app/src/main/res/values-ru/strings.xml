@@ -183,9 +183,11 @@
 	<string name="main_error_launching_title">Критическая ошибка</string>
 	<string name="pref_header_rds">RDS (Radio Data System)</string>
 	<string name="pref_tuner_region">Регион</string>
-	<string name="pref_tuner_stereo">Стерео</string>
-	<string name="pref_tuner_stereo_on">Воспроизводить стерео, когда доступно</string>
-	<string name="pref_tuner_stereo_off">Всегда воспроизводить моно</string>
+	<string name="pref_tuner_stereo">Режим стерео</string>
+	<string name="pref_stereo_auto">Автоматически</string>
+	<string name="pref_stereo_prefer">Предпочитать стерео</string>
+	<string name="pref_stereo_mono">Моно</string>
+	<string name="pref_stereo_prefer_description">Экспериментальный режим. Уменьшает автоматическое сужение стереобазы. Шум может усилиться. Стерео не гарантировано.</string>
 	<string name="pref_tuner_soft_mute">Подавление шума</string>
 	<string name="pref_tuner_soft_mute_on">Подавлять шум при слабом FM-сигнале</string>
 	<string name="pref_tuner_soft_mute_off">Не подавлять шум слабого сигнала</string>

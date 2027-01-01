@@ -1,6 +1,7 @@
 package com.vlad805.fmradio.service.fm.implementation;
 
 import com.vlad805.fmradio.Storage;
+import com.vlad805.fmradio.enums.StereoMode;
 import com.vlad805.fmradio.enums.TunerDriver;
 
 import org.junit.Test;
@@ -11,34 +12,48 @@ import static org.junit.Assert.assertTrue;
 
 public class TunerCommandFormatTest {
     @Test
+    public void stereoModeUsesTheSameCapabilityAtStartupAndRuntime() {
+        for (final TunerDriver driver : TunerDriver.values()) {
+            final String expected = driver == TunerDriver.HCI_QCOM ? "prefer_stereo" : "auto";
+            assertEquals(expected, TunerCommandFormat.stereoArgument(driver, StereoMode.PREFER_STEREO));
+            assertEquals("mono", TunerCommandFormat.stereoArgument(driver, StereoMode.MONO));
+            assertEquals("auto", TunerCommandFormat.stereoArgument(driver, StereoMode.AUTO));
+            assertEquals(
+                    "enable freq=98500 region=eu spacing=100 stereo=" + expected + " soft_mute=1 antenna=0 af=0",
+                    TunerCommandFormat.enable(driver, 98500, 1, 2, StereoMode.PREFER_STEREO, true, 0, false)
+            );
+        }
+    }
+
+    @Test
     public void formatsAtomicEnable() {
         assertEquals(
-                "enable freq=76100 region=jp_wide spacing=50 stereo=1 soft_mute=0 antenna=2 af=1",
-                TunerCommandFormat.enable(76100, 3, 1, true, false, 2, true)
+                "enable freq=76100 region=jp_wide spacing=50 stereo=auto soft_mute=0 antenna=2 af=1",
+                TunerCommandFormat.enable(TunerDriver.HCI_QCOM, 76100, 3, 1, StereoMode.AUTO, false, 2, true)
         );
         assertEquals(
-                "enable freq=87500 region=eu spacing=100 stereo=0 soft_mute=1 antenna=0 af=0",
-                TunerCommandFormat.enable(87500, 1, 2, false, true, 0, false)
+                "enable freq=87500 region=eu spacing=100 stereo=mono soft_mute=1 antenna=0 af=0",
+                TunerCommandFormat.enable(TunerDriver.HCI_QCOM, 87500, 1, 2, StereoMode.MONO, true, 0, false)
         );
     }
 
     @Test
     public void sanitizesUnsupportedStartupPreferencesByDriver() {
         assertEquals(
-                "enable freq=98500 region=eu spacing=100 stereo=1 soft_mute=0 antenna=0 af=0",
-                TunerCommandFormat.enable(TunerDriver.V4L2_RTC6226, 98500, 1, 2, true, false, 1, true)
+                "enable freq=98500 region=eu spacing=100 stereo=auto soft_mute=0 antenna=0 af=0",
+                TunerCommandFormat.enable(TunerDriver.V4L2_RTC6226, 98500, 1, 2, StereoMode.AUTO, false, 1, true)
         );
         assertEquals(
-                "enable freq=98500 region=eu spacing=100 stereo=1 soft_mute=1 antenna=0 af=0",
-                TunerCommandFormat.enable(TunerDriver.V4L2_EXYNOS, 98500, 1, 2, true, false, 1, true)
+                "enable freq=98500 region=eu spacing=100 stereo=auto soft_mute=1 antenna=0 af=0",
+                TunerCommandFormat.enable(TunerDriver.V4L2_EXYNOS, 98500, 1, 2, StereoMode.AUTO, false, 1, true)
         );
         assertEquals(
-                "enable freq=98500 region=eu spacing=100 stereo=1 soft_mute=0 antenna=1 af=1",
-                TunerCommandFormat.enable(TunerDriver.V4L2_QCOM, 98500, 1, 2, true, false, 1, true)
+                "enable freq=98500 region=eu spacing=100 stereo=auto soft_mute=0 antenna=1 af=1",
+                TunerCommandFormat.enable(TunerDriver.V4L2_QCOM, 98500, 1, 2, StereoMode.AUTO, false, 1, true)
         );
         assertEquals(
-                "enable freq=98500 region=eu spacing=100 stereo=1 soft_mute=0 antenna=1 af=1",
-                TunerCommandFormat.enable(TunerDriver.NONE, 98500, 1, 2, true, false, 1, true)
+                "enable freq=98500 region=eu spacing=100 stereo=auto soft_mute=0 antenna=1 af=1",
+                TunerCommandFormat.enable(TunerDriver.NONE, 98500, 1, 2, StereoMode.AUTO, false, 1, true)
         );
     }
 
