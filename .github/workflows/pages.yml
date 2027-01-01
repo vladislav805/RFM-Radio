@@ -27,7 +27,7 @@ jobs:
           # Release events point to a tag, which can predate the website.
           ref: master
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Build static site and app_version.json
@@ -38,7 +38,7 @@ jobs:
           cp -R web _site
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" |
             node .github/scripts/generate-releases.ts _site
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
@@ -53,4 +53,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
